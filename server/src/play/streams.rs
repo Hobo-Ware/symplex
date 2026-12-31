@@ -101,11 +101,9 @@ async fn original(app: &App, source: &Source, stream: &Stream) -> Result<(Vec<u8
         return Ok((extract(app, &source.part, stream, wanted).await?, wanted));
     }
     let path = external_file(app, source.kind, &source.guid, &stream.url).ok_or(Fail::MISSING)?;
-    if tokio::fs::metadata(&path).await?.len() > UPLOAD_LIMIT as u64 * 4 {
-        return Err(Fail::MISSING);
-    }
     let format = format.or_else(|| path.extension().and_then(|e| e.to_str()).and_then(Format::parse));
-    Ok((tokio::fs::read(&path).await?, format.ok_or(NOT_SERVED)?))
+    let data = tokio::task::spawn_blocking(move || util::read_file(&path, UPLOAD_LIMIT as u64 * 4)).await.map_err(|_| Fail::BROKEN)?;
+    Ok((data.map_err(|_| Fail::MISSING)?, format.ok_or(NOT_SERVED)?))
 }
 
 /// Cues of a text stream with its stored delay applied, for burning in and for HLS.

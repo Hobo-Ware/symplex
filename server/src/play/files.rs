@@ -88,11 +88,12 @@ fn http_date(secs: i64) -> String {
 
 /// Sends a file from disk with ranges and validators, without reading it into memory.
 pub async fn send(req: &Req, path: &Path, kind: &str, download: Option<&str>) -> R {
-    let mut file = tokio::fs::File::open(path).await?;
-    let meta = file.metadata().await?;
-    if !meta.is_file() {
+    // Opening a named pipe would wait for someone to write into it.
+    if !tokio::fs::metadata(path).await?.is_file() {
         return Err(Fail::MISSING);
     }
+    let mut file = tokio::fs::File::open(path).await?;
+    let meta = file.metadata().await?;
     let length = meta.len();
     let modified = meta.modified().ok().and_then(|m| m.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
     let tag = format!("\"{}\"", util::sha1_hex(format!("{}:{length}:{modified}", path.display())));

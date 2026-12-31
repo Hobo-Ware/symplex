@@ -98,11 +98,7 @@ impl Ignores {
     }
 
     fn read(&mut self, dir: &Path, rel: &str) {
-        let Ok(meta) = std::fs::metadata(dir.join(".plexignore")) else { return };
-        if meta.len() > 64 * 1024 {
-            return;
-        }
-        let Ok(text) = std::fs::read_to_string(dir.join(".plexignore")) else { return };
+        let Ok(Ok(text)) = util::read_file(&dir.join(".plexignore"), 64 * 1024).map(String::from_utf8) else { return };
         self.0.extend(text.lines().filter_map(names::ignore_pattern).map(|re| (rel.to_owned(), re)));
     }
 }

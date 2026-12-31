@@ -294,7 +294,8 @@ fn sidecars(path: &Path, stored: &str) -> Vec<Stream> {
     for sub in ["", "Subs", "Subtitles"] {
         let Some(dir) = path.parent().map(|p| p.join(sub)) else { continue };
         let Ok(entries) = std::fs::read_dir(dir) else { continue };
-        let mut found: Vec<String> = entries.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| names::is_sidecar(video_stem, n)).collect();
+        let files = entries.flatten().filter(|e| e.path().is_file());
+        let mut found: Vec<String> = files.filter_map(|e| e.file_name().into_string().ok()).filter(|n| names::is_sidecar(video_stem, n)).collect();
         found.sort();
         out.extend(found.into_iter().map(|name| {
             let mut s = sidecar(video_stem, &name);

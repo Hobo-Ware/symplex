@@ -453,11 +453,12 @@ pub async fn upload(app: &Shared, req: &Req) -> R {
         return Err(Fail::BAD);
     }
     let real = app.real_path(path);
-    let size = tokio::fs::metadata(&real).await.map_err(|_| Fail::MISSING)?.len();
-    if size > LARGEST_M3U {
+    let meta = tokio::fs::metadata(&real).await.map_err(|_| Fail::MISSING)?;
+    if meta.len() > LARGEST_M3U {
         return Err(Fail(StatusCode::PAYLOAD_TOO_LARGE));
     }
-    let text = String::from_utf8_lossy(&tokio::fs::read(&real).await?).into_owned();
+    let data = tokio::task::spawn_blocking(move || crate::util::read_file(&real, LARGEST_M3U)).await.map_err(|_| Fail::BROKEN)?;
+    let text = String::from_utf8_lossy(&data.map_err(|_| Fail::MISSING)?).into_owned();
     let wanted = m3u_paths(&text, path.rsplit_once('/').map_or("/", |p| p.0));
     let title = file.file_stem().and_then(|s| s.to_str()).unwrap_or("Playlist");
     let mut lib = app.store.lib.write();

@@ -1,6 +1,9 @@
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use sha1::{Digest, Sha1};
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 
 const URL_SAFE: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'~');
@@ -16,6 +19,18 @@ pub fn url_decode(s: &str) -> String {
 
 pub fn path_decode(s: &str) -> String {
     percent_decode_str(s).decode_utf8_lossy().into_owned()
+}
+
+/// The content of a regular file of at most `limit` bytes. Anything else, such as a named pipe or a device, is refused without waiting on it.
+pub fn read_file(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.len() > limit {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    let mut data = Vec::new();
+    file.take(limit).read_to_end(&mut data)?;
+    Ok(data)
 }
 
 pub fn now() -> i64 {
@@ -93,6 +108,17 @@ pub fn slugify(title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_small_regular_files_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, pipe) = (dir.path().join("a"), dir.path().join("pipe"));
+        std::fs::write(&file, "text").unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+        assert_eq!(read_file(&file, 4).unwrap(), b"text");
+        assert!(read_file(&file, 3).is_err() && read_file(&pipe, 100).is_err());
+        assert!(read_file(Path::new("/dev/zero"), 100).is_err() && read_file(dir.path(), 100).is_err());
+    }
 
     #[test]
     fn dates_round_trip() {

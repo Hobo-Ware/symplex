@@ -70,11 +70,8 @@ pub async fn keep(app: &App, kind: u8, guid: &str, folder: &str, source: &str) -
             None => net::bytes(app, Get::url(&smaller(source)?)).await.ok()??,
         }
     } else {
-        let meta = tokio::fs::metadata(source).await.ok()?;
-        if meta.len() > LOCAL_LIMIT {
-            return None;
-        }
-        tokio::fs::read(source).await.ok()?
+        let file = std::path::PathBuf::from(source);
+        tokio::task::spawn_blocking(move || util::read_file(&file, LOCAL_LIMIT)).await.ok()?.ok()?
     };
     store(app, kind, guid, folder, &format!("{}_{}", origin(source), util::sha1_hex(source)), bytes)
 }
