@@ -1,3 +1,4 @@
+mod artwork;
 mod fields;
 mod items;
 mod sections;
@@ -68,6 +69,22 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ["library", "sections", id, "intros"] if delete => number(id).and_then(|id| sections::delete_intros(app, req, id)),
         ["library", "clean", "bundles"] if put => sections::clean_bundles(app, req).await,
         ["library", "optimize"] if put => sections::optimize(app, req),
+        ["library", "metadata", id, "file"] => match number(id) {
+            Ok(id) => artwork::file(app, req, id).await,
+            Err(f) => Err(f),
+        },
+        ["library", "metadata", id, name] if req.method == Method::POST || put => match (artwork::collection(name), artwork::single(name)) {
+            (Some(element), _) => match number(id) {
+                Ok(id) => artwork::upload(app, req, id, element).await,
+                Err(f) => Err(f),
+            },
+            (None, Some(element)) if put => number(id).and_then(|id| artwork::select(app, req, id, element)),
+            _ => return None,
+        },
+        ["library", "metadata", id, name] if delete => match artwork::single(name) {
+            Some(element) => number(id).and_then(|id| artwork::clear(app, req, id, element)),
+            None => return None,
+        },
         _ => return None,
     })
 }

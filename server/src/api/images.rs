@@ -162,13 +162,13 @@ pub fn choices(app: &App, i: &Item, what: &str) -> Vec<crate::el::El> {
         .into_iter()
         .map(|u| {
             let key = if u.starts_with("http") { u.clone() } else { format!("/library/metadata/{}/file?url={}", i.id, crate::util::url_encode(&u)) };
-            let provider = provider_of(&u);
-            crate::el::El::new("Photo")
+            let provider = (!u.starts_with("upload://")).then(|| provider_of(&u));
+            crate::el::El::new(if folder == "themes" { "Track" } else { "Photo" })
                 .a("key", key.clone())
                 .a("ratingKey", u.clone())
                 .a("thumb", key)
                 .a("selected", u == current)
-                .a("provider", provider)
+                .opt("provider", provider)
         })
         .collect()
 }
