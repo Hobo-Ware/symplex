@@ -1,0 +1,54 @@
+<script lang="ts">
+  import { rate } from '../lib/actions.svelte';
+  import type { Item } from '../lib/types';
+  import Icon from './Icon.svelte';
+
+  let { item }: { item: Item } = $props();
+
+  let aimed = $state(0);
+  const stars = $derived((item.userRating ?? 0) / 2);
+  const shown = $derived(aimed || stars);
+</script>
+
+<div class="stars" role="group" aria-label={stars ? `Your rating: ${stars} of 5` : 'Rate this'} onpointerleave={() => (aimed = 0)}>
+  {#each [1, 2, 3, 4, 5] as n (n)}
+    <button
+      class={{ on: shown >= n, half: shown === n - 0.5 }}
+      aria-label={`${n} of 5`}
+      title={stars === n ? 'Remove your rating' : `Rate ${n} of 5`}
+      onpointerenter={(event) => event.pointerType === 'mouse' && (aimed = n)}
+      onclick={() => {
+        aimed = 0;
+        rate(item, stars === n ? null : n);
+      }}
+    >
+      <Icon name="star" size={22} fill={shown >= n} />
+    </button>
+  {/each}
+</div>
+
+<style>
+  .stars {
+    display: flex;
+  }
+
+  button {
+    width: 1.875rem;
+    height: var(--control);
+    display: grid;
+    place-items: center;
+    color: var(--faint);
+    transition:
+      color var(--quick),
+      scale var(--quick) var(--ease);
+  }
+
+  button:active {
+    scale: 0.85;
+  }
+
+  .on,
+  .half {
+    color: var(--gold);
+  }
+</style>
