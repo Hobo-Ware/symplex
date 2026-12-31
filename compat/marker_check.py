@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import NamedTuple
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOME = pathlib.Path.home()
@@ -50,26 +51,30 @@ MP3 = ["-c:a", "libmp3lame", "-b:a", "96k", "-ar", "44100"]
 def cut(film, start, end, volume=None):
     return (film, start, end, volume)
 
+class Episode(NamedTuple):
+    pieces: list
+    sound: list
+    intro: tuple | None = None
+    credits: tuple | None = None
 
-# name: (sound pieces in order, sound settings, intro, credits)
+
 EPISODES = {
     "Lantern Road": {
-        (1, 1): ([cut(BBB, 0, 20), cut(*THEME), cut(BBB, 20, 200)], AAC, (20.0, 65.0), None),
-        (1, 2): ([cut(SINTEL, 0, 63.5), cut(*THEME), cut(SINTEL, 63.5, 250)], AAC, (63.5, 108.5), None),
-        (1, 3): ([cut(TEARS, 0, 5), cut(*THEME), cut(TEARS, 5, 220)], THIN_AAC, (5.0, 50.0), None),
-        (1, 4): ([cut(TEARS, 220, 290.3), cut(*THEME), cut(TEARS, 290.3, 470)], MP3, (70.3, 115.3), None),
-        (1, 5): ([cut(SINTEL, 560, 800)], AAC, None, None),
-        (1, 6): ([cut(BBB, 200, 240), cut(*THEME, volume="-26dB"), cut(BBB, 240, 420)], AAC, (40.0, 85.0), None),
-        (1, 7): ([cut(*THEME), cut(BBB, 420, 596), cut(CAM, 0, 60)], AAC, (0.0, 45.0), None),
-        (2, 1): ([cut(SPRING, 0, 30), cut(*SECOND_THEME), cut(SPRING, 30, 190), cut(*END_MUSIC)], AAC, (30.0, 62.0), (222.0, 262.0)),
-        (2, 2): ([cut(TEARS, 470, 560), cut(*SECOND_THEME), cut(TEARS, 640, 734), cut(*END_MUSIC)], AAC, (90.0, 122.0), (216.0, 256.0)),
-        (2, 3): ([cut(SPRING, 232, 300), cut(*SECOND_THEME), cut(SPRING, 300, 418), cut(*END_MUSIC)], THIN_AAC, (68.0, 100.0), (218.0, 258.0)),
+        (1, 1): Episode([cut(BBB, 0, 20), cut(*THEME), cut(BBB, 20, 200)], AAC, (20.0, 65.0)),
+        (1, 2): Episode([cut(SINTEL, 0, 63.5), cut(*THEME), cut(SINTEL, 63.5, 250)], AAC, (63.5, 108.5)),
+        (1, 3): Episode([cut(TEARS, 0, 5), cut(*THEME), cut(TEARS, 5, 220)], THIN_AAC, (5.0, 50.0)),
+        (1, 4): Episode([cut(TEARS, 220, 290.3), cut(*THEME), cut(TEARS, 290.3, 470)], MP3, (70.3, 115.3)),
+        (1, 5): Episode([cut(SINTEL, 560, 800)], AAC),
+        (1, 6): Episode([cut(BBB, 200, 240), cut(*THEME, volume="-26dB"), cut(BBB, 240, 420)], AAC, (40.0, 85.0)),
+        (1, 7): Episode([cut(*THEME), cut(BBB, 420, 596), cut(CAM, 0, 60)], AAC, (0.0, 45.0)),
+        (2, 1): Episode([cut(SPRING, 0, 30), cut(*SECOND_THEME), cut(SPRING, 30, 190), cut(*END_MUSIC)], AAC, (30.0, 62.0), (222.0, 262.0)),
+        (2, 2): Episode([cut(TEARS, 470, 560), cut(*SECOND_THEME), cut(TEARS, 640, 734), cut(*END_MUSIC)], AAC, (90.0, 122.0), (216.0, 256.0)),
+        (2, 3): Episode([cut(SPRING, 232, 300), cut(*SECOND_THEME), cut(SPRING, 300, 418), cut(*END_MUSIC)], THIN_AAC, (68.0, 100.0), (218.0, 258.0)),
     },
-    # The same recording twice and one stranger: nothing here is a title theme.
-    "Echo Chamber": {
-        (1, 1): ([cut(SINTEL, 100, 340)], AAC, None, None),
-        (1, 2): ([cut(SINTEL, 100, 340)], AAC, None, None),
-        (1, 3): ([cut(CAM, 0, 150)], AAC, None, None),
+    "No Title Theme": {
+        (1, 1): Episode([cut(SINTEL, 100, 340)], AAC),
+        (1, 2): Episode([cut(SINTEL, 100, 340)], AAC),
+        (1, 3): Episode([cut(CAM, 0, 150)], AAC),
     },
 }
 
