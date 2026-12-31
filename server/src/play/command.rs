@@ -327,8 +327,15 @@ fn map_video(args: &mut Args, job: &Job, from: &Inputs) {
     let Some(v) = &job.conversion.video else { return };
     if v.action == Action::Copy {
         args.pair("-map", format!("0:{}", v.index)).pair("-c:v", "copy");
-        if v.codec == "hevc" && job.conversion.container == "mp4" {
-            args.pair("-tag:v", "hvc1");
+        match (v.codec.as_str(), job.conversion.container.as_str()) {
+            // Left to the muxer, one damaged packet ends the whole run; as a named filter it only drops the packet.
+            (codec @ ("h264" | "hevc"), "mpegts") => {
+                args.pair("-bsf:v", format!("{codec}_mp4toannexb"));
+            }
+            ("hevc", "mp4") => {
+                args.pair("-tag:v", "hvc1");
+            }
+            _ => {}
         }
         return;
     }
@@ -548,6 +555,7 @@ mod tests {
         let cmd = text(&c, &layout, 2);
         assert!(cmd.contains("-copyts") && cmd.contains("-ss 10.500000 -i") && cmd.contains("-ss 9.984000 -i"), "{cmd}");
         assert!(cmd.contains("-map 1:1") && cmd.contains("lt(pts\\,479232)") && cmd.contains("-segment_times 10.000000,20.000000"), "{cmd}");
+        assert!(cmd.contains("-c:v copy -bsf:v h264_mp4toannexb"), "{cmd}");
     }
 
     #[test]

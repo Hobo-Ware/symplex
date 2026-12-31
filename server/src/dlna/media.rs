@@ -243,7 +243,7 @@ async fn arguments(app: &Shared, file: &File, path: &Path, from: f64, work: &Pat
     }
     add(&mut args, &["-map", "0:v:0", "-map", "0:a:0?"]);
     if copied {
-        add(&mut args, &["-c:v", "copy"]);
+        add(&mut args, &["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"]);
     } else {
         args.extend(video);
     }
