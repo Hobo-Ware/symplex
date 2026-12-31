@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { applyChange, changes } from '../lib/actions.svelte';
   import { get, send } from '../lib/api';
   import { count } from '../lib/format';
+  import { newsCount, touchesSection } from '../lib/live.svelte';
   import { setPageGlow } from '../lib/look.svelte';
   import { PagedList } from '../lib/pages.svelte';
   import { route, setQuery } from '../lib/router.svelte';
@@ -41,13 +43,23 @@
 
   $effect(() => {
     const [section, type, sort, filters] = JSON.parse(listKey) as [string, string, string | null, [string, string][]];
+    const byTitle = type !== '18' && !filters.length && (!sort || sort === 'titleSort');
     const path = type === '18' ? `/library/sections/${section}/collections` : `/library/sections/${section}/all`;
     const next = new PagedList(path, { ...(type === '18' ? {} : { type }), ...(sort ? { sort } : {}), ...Object.fromEntries(filters) });
     list = next;
     void next.load(0);
     letters = [];
-    if (type !== '18' && !filters.length && (!sort || sort === 'titleSort')) void loadLetters(section, type);
+    if (byTitle) void loadLetters(section, type);
     return () => next.stop();
+  });
+
+  $effect(() => {
+    if (!newsCount()) return;
+    untrack(() => {
+      if (!touchesSection(id)) return;
+      list?.refresh();
+      if (letters.length) void loadLetters(id, type.key);
+    });
   });
 
   async function loadLetters(section: string, type: string) {

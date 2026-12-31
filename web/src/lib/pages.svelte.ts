@@ -9,6 +9,7 @@ export class PagedList {
   meta = $state<Container['Meta']>();
   pages = $state<Record<number, Item[]>>({});
   #asked = new Set<number>();
+  #inView = [0, 0] as [number, number];
   #stop = new AbortController();
 
   constructor(
@@ -42,8 +43,14 @@ export class PagedList {
   }
 
   want = (from: number, to: number) => {
-    for (let page = Math.floor(from / PAGE); page <= Math.floor(Math.max(from, to - 1) / PAGE); page++) void this.load(page);
+    this.#inView = [Math.floor(from / PAGE), Math.floor(Math.max(from, to - 1) / PAGE)];
+    for (let page = this.#inView[0]; page <= this.#inView[1]; page++) void this.load(page);
   };
+
+  refresh() {
+    this.#asked.clear();
+    for (let page = this.#inView[0]; page <= this.#inView[1]; page++) void this.load(page);
+  }
 
   at = (index: number) => this.pages[Math.floor(index / PAGE)]?.[index % PAGE];
 

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { listen } from './lib/live.svelte';
   import { route } from './lib/router.svelte';
   import { session, start } from './lib/session.svelte';
   import Glow from './parts/Glow.svelte';
@@ -24,6 +26,10 @@
   const parts = $derived(route.path.split('/').filter(Boolean));
 
   start();
+
+  $effect(() => {
+    if (session.stage === 'ready') return untrack(listen);
+  });
 </script>
 
 <Glow />

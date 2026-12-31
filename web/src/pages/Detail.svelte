@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { applyChange, changes, isWatched, menuFor, play, progressOf, toggleWatched } from '../lib/actions.svelte';
   import { get, item as loadItem, send } from '../lib/api';
   import { clock, count, episodeCode, longDate, resolution, runtime, timeLeft } from '../lib/format';
+  import { newsCount, touchesItem } from '../lib/live.svelte';
   import { imageOf, posterOf, setPageGlow } from '../lib/look.svelte';
   import { href, route, setQuery } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
@@ -82,6 +84,14 @@
       .then((answer) => (episodes = answer.Metadata ?? []))
       .catch((error) => !stop.signal.aborted && report(error));
     return () => stop.abort();
+  });
+
+  $effect(() => {
+    if (!newsCount()) return;
+    untrack(() => {
+      const shown = [id, ...[seasons, episodes ?? [], albums, tracks ?? []].flat().map((child) => child.ratingKey)];
+      if (shown.some(touchesItem)) void load();
+    });
   });
 
   $effect(() => setPageGlow(item?.UltraBlurColors));

@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { applyChange, changes, play } from '../lib/actions.svelte';
   import { get, remembered } from '../lib/api';
   import { imageOf, setPageGlow } from '../lib/look.svelte';
   import { episodeCode, resolution, runtime, timeLeft } from '../lib/format';
+  import { newsCount } from '../lib/live.svelte';
   import { href } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import type { Hub, Item } from '../lib/types';
@@ -35,13 +37,20 @@
   async function load() {
     failure = '';
     try {
-      hubs = (await get('/hubs/promoted', REQUEST)).Hub ?? [];
+      const found = (await get('/hubs/promoted', REQUEST)).Hub ?? [];
+      const showing = lead?.ratingKey;
+      hubs = found;
+      chosen = Math.max(0, spotlight.findIndex((item) => item.ratingKey === showing));
     } catch (error) {
       if (!hubs) failure = (error as Error).message;
     }
   }
 
   load();
+
+  $effect(() => {
+    if (newsCount()) untrack(load);
+  });
 
   $effect(() => setPageGlow(lead?.UltraBlurColors));
 
