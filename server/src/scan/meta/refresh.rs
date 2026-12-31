@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 
 const PERSONAL_AGENT: &str = "tv.plex.agents.none";
 const FRAME_WIDTH: u32 = 1280;
-const POSTER_FRAME: f64 = 0.1;
-const BACKDROP_FRAME: f64 = 0.3;
+/// How far into the video to look for a picture, best guess first.
+const POSTER_FRAMES: [f64; 4] = [0.1, 0.18, 0.26, 0.42];
+const BACKDROP_FRAMES: [f64; 4] = [0.3, 0.38, 0.5, 0.62];
 
 #[derive(Default, Clone)]
 pub struct Options {
@@ -213,10 +214,11 @@ async fn choose(app: &App, t: &Target, local_poster: Option<String>, local_art: 
 }
 
 /// A frame from the video itself, the last resort for something with no picture.
-async fn frame(app: &App, item: &Item, folder: &str, part_way: f64) -> Option<Kept> {
+async fn frame(app: &App, item: &Item, folder: &str, part_way: &[f64]) -> Option<Kept> {
     let part = item.parts().next()?;
+    let shown = if folder == "posters" && item.kind == kind::MOVIE { art::Shown::Poster } else { art::Shown::Whole };
     let seconds = item.media.first()?.duration.unwrap_or(0) as f64 / 1000.0;
-    let bytes = art::frame(&app.real_path(&part.file), seconds * part_way, FRAME_WIDTH).await?;
+    let bytes = art::frame(&app.real_path(&part.file), &part_way.iter().map(|p| seconds * p).collect::<Vec<_>>(), FRAME_WIDTH, shown).await?;
     pictures::store(app, item.kind, &item.guid, folder, &format!("frame_{}", util::sha1_hex(&*part.file)), bytes)
 }
 
@@ -283,10 +285,10 @@ async fn movie(app: &App, t: Target, options: &Options) -> Result<(), Offline> {
     }
     let mut chosen = choose(app, &t, poster, backdrop, &details).await;
     if chosen.thumb.is_none() && t.item.thumb.is_empty() {
-        chosen.thumb = frame(app, &t.item, "posters", POSTER_FRAME).await;
+        chosen.thumb = frame(app, &t.item, "posters", &POSTER_FRAMES).await;
     }
     if chosen.art.is_none() && t.item.art.is_empty() {
-        chosen.art = frame(app, &t.item, "art", BACKDROP_FRAME).await;
+        chosen.art = frame(app, &t.item, "art", &BACKDROP_FRAMES).await;
     }
     save(app, &t, &details, chosen, complete);
     found.map(|_| ())
@@ -327,7 +329,7 @@ async fn episode(app: &App, show: &Details, season: i32, id: Id, complete: bool)
     }
     let thumb = match first_of(app, &t.item, "posters", poster.into_iter().chain(Some(found.thumb).filter(|u| !u.is_empty()))).await {
         Some(kept) => Some(kept),
-        None if t.item.thumb.is_empty() => frame(app, &t.item, "posters", POSTER_FRAME).await,
+        None if t.item.thumb.is_empty() => frame(app, &t.item, "posters", &POSTER_FRAMES).await,
         None => None,
     };
     save(app, &t, &d, Chosen { thumb, ..Default::default() }, complete);
@@ -442,7 +444,7 @@ async fn artist(app: &App, t: Target, options: &Options) -> Result<(), Offline> 
 async fn personal(app: &App, t: Target) -> Result<(), Offline> {
     let mut thumb = None;
     if t.item.thumb.is_empty() && !t.item.media.is_empty() {
-        thumb = frame(app, &t.item, "posters", POSTER_FRAME).await;
+        thumb = frame(app, &t.item, "posters", &POSTER_FRAMES).await;
     }
     let cover = thumb.as_ref().map(|k| k.bytes.clone()).or_else(|| {
         let lib = app.store.lib.read();

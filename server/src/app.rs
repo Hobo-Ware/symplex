@@ -135,7 +135,7 @@ impl App {
             activities: Mutex::new(Vec::new()),
             tokens: RwLock::new(tokens),
             refreshing: Mutex::default(),
-            http: reqwest::Client::builder().user_agent(concat!("SymPlex/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(20)).build()?,
+            http: reqwest::Client::builder().user_agent(concat!("SymPlex/", env!("CARGO_PKG_VERSION"))).connect_timeout(std::time::Duration::from_secs(5)).timeout(std::time::Duration::from_secs(20)).build()?,
             path_map: path_map.iter().filter_map(|p| p.split_once('=')).map(|(a, b)| (a.to_owned(), b.to_owned())).collect(),
             play: Default::default(),
             scan: Default::default(),

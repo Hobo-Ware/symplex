@@ -6,6 +6,9 @@ use crate::model::Id;
 use http::{HeaderValue, Method, StatusCode, header};
 
 const CHAPTER_WIDTH: u32 = 320;
+/// How far into a chapter to look for a picture: near its start, but past a fade from black.
+const CHAPTER_FRAMES: [f64; 4] = [0.02, 0.06, 0.15, 0.35];
+const CHAPTER_FALLBACK: f64 = 60.0;
 
 pub fn id_of(text: &str) -> Result<Id, Fail> {
     text.parse().map_err(|_| Fail::BAD)
@@ -65,19 +68,21 @@ pub fn picture(bytes: Vec<u8>) -> R {
 
 /// A frame from the start of a chapter, made the first time it is asked for.
 pub async fn chapter_picture(app: &Shared, media: Id, chapter: usize) -> Option<Vec<u8>> {
-    let (file, hash, start) = {
+    let (file, hash, moments) = {
         let lib = app.store.lib.read();
         let item = lib.media_owner.get(&media).and_then(|i| lib.items.get(i))?;
         let part = item.media.iter().find(|m| m.id == media)?.parts.first()?;
         let chapters: serde_json::Value = serde_json::from_str(part.extra.get("pv:chapters")?).ok()?;
-        let start = chapters["Chapters"]["Chapter"][chapter.checked_sub(1)?]["start"].as_f64()?;
-        (part.file.clone(), part.hash.clone(), start)
+        let chapter = &chapters["Chapters"]["Chapter"][chapter.checked_sub(1)?];
+        let start = chapter["start"].as_f64()?;
+        let length = chapter["end"].as_f64().map_or(CHAPTER_FALLBACK, |end| (end - start).max(1.0));
+        (part.file.clone(), part.hash.clone(), CHAPTER_FRAMES.map(|p| start + (length * p).max(0.5)))
     };
     let cached = (!hash.is_empty()).then(|| app.dirs.media_bundle(&hash).join(format!("Contents/Chapters/chapter{chapter}.jpg")));
     if let Some(bytes) = cached.as_ref().and_then(|p| std::fs::read(p).ok()) {
         return Some(bytes);
     }
-    let bytes = art::frame(&app.real_path(&file), start + 0.5, CHAPTER_WIDTH).await?;
+    let bytes = art::frame(&app.real_path(&file), &moments, CHAPTER_WIDTH, art::Shown::Whole).await?;
     if let Some(path) = cached {
         let _ = path.parent().map(std::fs::create_dir_all);
         let _ = std::fs::write(path, &bytes);
