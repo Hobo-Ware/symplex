@@ -141,8 +141,7 @@ pub fn set_prefs(app: &Shared, req: &Req, id: Id) -> R {
     empty()
 }
 
-/// Removes the library from the database. Media files stay where they are.
-pub fn delete(app: &Shared, req: &Req, id: Id) -> R {
+pub fn delete_keeping_files(app: &Shared, req: &Req, id: Id) -> R {
     req.admin()?;
     let mut lib = app.store.lib.write();
     if !req.user.can_see(id) || lib.section(id).is_none() {
@@ -184,7 +183,7 @@ pub fn empty_trash(app: &Shared, req: &Req, id: Id) -> R {
         }
         i.media.retain(|m| m.deleted_at.is_none() && !m.parts.is_empty());
         if i.deleted_at.is_some() || (had_media && i.media.is_empty()) {
-            items::forget(app, &mut lib, item);
+            items::remove_with_empty_parents(app, &mut lib, item);
         } else {
             app.store.save(&mut lib, i.clone());
             announce(app, &i, super::UPDATED);
@@ -193,8 +192,7 @@ pub fn empty_trash(app: &Shared, req: &Req, id: Id) -> R {
     empty()
 }
 
-/// Deletes artwork folders that no item refers to any more.
-pub async fn clean_bundles(app: &Shared, req: &Req) -> R {
+pub async fn delete_unused_artwork(app: &Shared, req: &Req) -> R {
     req.admin()?;
     let live: std::collections::HashSet<String> = {
         let lib = app.store.lib.read();
@@ -241,7 +239,6 @@ fn section_parts(app: &Shared, req: &Req, id: Id) -> Result<Vec<String>, Fail> {
     Ok(lib.items.values().filter(|i| i.section == id).flat_map(|i| i.parts()).map(|p| p.hash.to_string()).filter(|h| !h.is_empty()).collect())
 }
 
-/// Deletes the generated video preview thumbnails of a library.
 pub async fn delete_previews(app: &Shared, req: &Req, id: Id) -> R {
     req.admin()?;
     let folders: Vec<_> = section_parts(app, req, id)?.iter().map(|h| app.dirs.media_bundle(h).join("Contents/Indexes")).collect();

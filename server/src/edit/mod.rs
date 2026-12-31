@@ -106,7 +106,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ["library", "metadata", ids, "prefs"] if put => items::set_prefs(app, req, &id_list(ids)),
         ["library", "sections"] | ["library", "sections", "all"] if req.method == Method::POST => sections::create(app, req),
         ["library", "sections", id] if put => number(id).and_then(|id| sections::update(app, req, id)),
-        ["library", "sections", id] if delete => number(id).and_then(|id| sections::delete(app, req, id)),
+        ["library", "sections", id] if delete => number(id).and_then(|id| sections::delete_keeping_files(app, req, id)),
         ["library", "sections", id, "prefs"] if put => number(id).and_then(|id| sections::set_prefs(app, req, id)),
         ["library", "sections", id, "emptyTrash"] if put => number(id).and_then(|id| sections::empty_trash(app, req, id)),
         ["library", "sections", id, "indexes"] if delete => match number(id) {
@@ -114,7 +114,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
             Err(f) => Err(f),
         },
         ["library", "sections", id, "intros"] if delete => number(id).and_then(|id| sections::delete_intros(app, req, id)),
-        ["library", "clean", "bundles"] if put => sections::clean_bundles(app, req).await,
+        ["library", "clean", "bundles"] if put => sections::delete_unused_artwork(app, req).await,
         ["library", "optimize"] if put => sections::optimize(app, req),
         ["library", "metadata", id, "file"] => match number(id) {
             Ok(id) => artwork::file(app, req, id).await,

@@ -259,7 +259,7 @@ pub fn delete_by_tag(app: &Shared, req: &Req, section: Id, tag: Id) -> R {
     req.admin()?;
     let mut lib = app.store.lib.write();
     let id = in_section(&lib, section, tag).filter(|_| req.user.can_see(section)).ok_or(Fail::MISSING)?;
-    items::forget(app, &mut lib, id);
+    items::remove_with_empty_parents(app, &mut lib, id);
     empty()
 }
 

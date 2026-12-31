@@ -67,8 +67,7 @@ fn family(lib: &Library, id: Id, out: &mut Vec<Id>) {
     }
 }
 
-/// Removes an item and its children, then any season, show, album or artist left empty by it.
-pub fn forget(app: &App, lib: &mut Library, id: Id) {
+pub fn remove_with_empty_parents(app: &App, lib: &mut Library, id: Id) {
     let Some(item) = lib.items.get(&id).cloned() else { return };
     if item.kind == kind::COLLECTION {
         super::collections::release(app, lib, &item);
@@ -85,7 +84,7 @@ pub fn forget(app: &App, lib: &mut Library, id: Id) {
         p.children.is_empty() && p.media.is_empty() && matches!(p.kind, kind::SHOW | kind::SEASON | kind::ARTIST | kind::ALBUM)
     });
     if hollow {
-        forget(app, lib, item.parent);
+        remove_with_empty_parents(app, lib, item.parent);
     }
 }
 
@@ -110,7 +109,7 @@ pub async fn delete(app: &Shared, req: &Req, ids: &[Id]) -> R {
     remove_files(files).await?;
     let mut lib = app.store.lib.write();
     for id in targets {
-        forget(app, &mut lib, id);
+        remove_with_empty_parents(app, &mut lib, id);
     }
     empty()
 }
@@ -119,7 +118,7 @@ pub fn delete_collection(app: &Shared, req: &Req, id: Id) -> R {
     req.admin()?;
     let mut lib = app.store.lib.write();
     visible_item(&lib, req, id).ok().filter(|i| i.kind == kind::COLLECTION).ok_or(Fail::MISSING)?;
-    forget(app, &mut lib, id);
+    remove_with_empty_parents(app, &mut lib, id);
     empty()
 }
 
@@ -141,7 +140,7 @@ pub async fn delete_media(app: &Shared, req: &Req, id: Id, media: Id) -> R {
     let mut item = lib.items.get(&id).cloned().ok_or(Fail::MISSING)?;
     item.media.retain(|m| m.id != media);
     if item.media.is_empty() {
-        forget(app, &mut lib, id);
+        remove_with_empty_parents(app, &mut lib, id);
     } else {
         app.store.save(&mut lib, item.clone());
         announce(app, &item, UPDATED);

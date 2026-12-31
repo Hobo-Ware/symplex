@@ -259,7 +259,6 @@ pub fn show(app: &Shared, req: &Req, id: Id) -> R {
     }
 }
 
-/// Applies a change to the caller's queue and answers with the result.
 fn change(app: &Shared, req: &Req, id: Id, f: impl FnOnce(&mut Queue) -> Result<(), Fail>) -> R {
     let lib = app.store.lib.read();
     let mut queues = app.edit.queues.lock();
