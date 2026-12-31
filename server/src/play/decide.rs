@@ -554,7 +554,7 @@ pub fn decide(facts: &Facts, wish: &Wish, profile: &Profile) -> Decision {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Extra, Media as ModelMedia, Part};
+    use crate::model::{Media as ModelMedia, Part};
 
     fn stream(id: u32, kind: u8, codec: &str, extra: &[(&str, &str)]) -> Stream {
         let extra = extra.iter().map(|(k, v)| (Box::from(*k), Box::from(*v))).collect();

@@ -1,5 +1,6 @@
 //! Where each segment of a converted stream starts and ends.
 
+use super::index;
 use super::tools::FFPROBE;
 use crate::app::App;
 use std::path::Path;
@@ -92,8 +93,8 @@ fn parse_packets(output: &str) -> Vec<f64> {
     times
 }
 
-/// The video keyframes of a file. Reading them takes a pass over the file, so the answer is kept on disk.
-pub async fn keyframe_times(app: &App, path: &Path, part_hash: &str) -> Option<Vec<f64>> {
+/// The video keyframes of a file. Without an index in the file it takes a pass over all of it, so the answer is kept on disk.
+pub async fn keyframe_times(app: &App, path: &Path, part_hash: &str, duration: f64) -> Option<Vec<f64>> {
     let size = tokio::fs::metadata(path).await.ok()?.len();
     let cache = app.dirs.cache.join("Keyframes").join(crate::util::sha1_hex(format!("{part_hash}:{}:{size}", path.display())));
     if let Ok(text) = tokio::fs::read_to_string(&cache).await {
@@ -102,8 +103,13 @@ pub async fn keyframe_times(app: &App, path: &Path, part_hash: &str) -> Option<V
             return Some(times);
         }
     }
-    let args = ["-select_streams", "v:0", "-show_entries", "packet=pts_time,flags:format=start_time", "-of", "compact"];
-    let times = parse_packets(&ffprobe(path, &args).await?);
+    let times = match indexed(path, duration).await {
+        Some(times) => times,
+        None => {
+            let args = ["-select_streams", "v:0", "-show_entries", "packet=pts_time,flags:format=start_time", "-of", "compact"];
+            parse_packets(&ffprobe(path, &args).await?)
+        }
+    };
     if times.is_empty() {
         return None;
     }
@@ -112,6 +118,13 @@ pub async fn keyframe_times(app: &App, path: &Path, part_hash: &str) -> Option<V
         let _ = tokio::fs::write(&cache, times.iter().map(|t| format!("{t}\n")).collect::<String>()).await;
     }
     Some(times)
+}
+
+async fn indexed(path: &Path, duration: f64) -> Option<Vec<f64>> {
+    let file = path.to_owned();
+    let times = tokio::task::spawn_blocking(move || index::keyframes(&file, duration)).await.ok()??;
+    let begin: f64 = ffprobe(path, &["-show_entries", "format=start_time", "-of", "csv=p=0"]).await?.trim().parse().unwrap_or(0.0);
+    Some(times.into_iter().map(|t| (t - begin).max(0.0)).collect())
 }
 
 async fn ffprobe(path: &Path, args: &[&str]) -> Option<String> {

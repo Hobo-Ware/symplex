@@ -2222,7 +2222,6 @@ dependencies = [
  "libc",
  "lofty",
  "mimalloc",
- "mime_guess",
  "notify",
  "parking_lot",
  "percent-encoding",

@@ -70,7 +70,7 @@ pub async fn spec(app: &Shared, req: &Req, asked: &Asked) -> Result<Spec, Fail> 
     let rough = conversion.video.as_ref().is_some_and(|v| v.action == Action::Encode && v.source_codec == "theora");
     let copied = copied && conversion.protocol != Protocol::Http;
     let keyframes = match copied || rough {
-        true => Some(layout::keyframe_times(app, &input, &source.part.hash).await.ok_or(Fail::BROKEN)?),
+        true => Some(layout::keyframe_times(app, &input, &source.part.hash, duration).await.ok_or(Fail::BROKEN)?),
         false => None,
     };
     let layout = match &keyframes {

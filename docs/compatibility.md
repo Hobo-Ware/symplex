@@ -32,6 +32,6 @@ They live in `Preferences.xml` next to Plex's own and are all optional.
 
 | Name | Use |
 | --- | --- |
-| `SymPlexTmdbToken` | Your TMDB read access token |
+| `SymPlexTmdbToken` | Your TMDB API key or read access token |
 | `SymPlexTraktClientId`, `SymPlexTraktClientSecret` | Your Trakt application |
 | `SymPlexWebhooks` | Addresses that receive webhooks |

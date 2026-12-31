@@ -9,6 +9,7 @@ mod events;
 mod files;
 mod fmp4;
 mod hardware;
+mod index;
 mod layout;
 mod library;
 mod notify;
