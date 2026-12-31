@@ -1,4 +1,4 @@
-import { get, item as loadItem, send } from './api';
+import { address, get, item as loadItem, send } from './api';
 import { episodeCode } from './format';
 import { go, href } from './router.svelte';
 import { session } from './session.svelte';
@@ -44,7 +44,7 @@ async function firstToWatch(item: Item) {
   return leaves.find((leaf) => !leaf.viewCount && leaf.parentIndex !== 0) ?? leaves[0];
 }
 
-export async function play(item: Item, options: { fromStart?: boolean } = {}) {
+export async function play(item: Item, options: { fromStart?: boolean; list?: string } = {}) {
   if (['artist', 'album', 'track'].includes(item.type) || item.playlistType === 'audio') return playMusic(item);
   try {
     const target = item.type === 'show' || item.type === 'season' ? await firstToWatch(item) : item;
@@ -52,7 +52,7 @@ export async function play(item: Item, options: { fromStart?: boolean } = {}) {
       toast('There is nothing to play here yet');
       return;
     }
-    go(`/watch/${target.ratingKey}${options.fromStart ? '?from=0' : ''}`);
+    go(address(`/watch/${target.ratingKey}`, { from: options.fromStart ? '0' : undefined, list: options.list }));
   } catch (error) {
     report(error);
   }

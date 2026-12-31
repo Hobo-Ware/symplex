@@ -85,7 +85,7 @@
       {#if list?.summary}<p class="summary">{list.summary}</p>{/if}
       <div class="buttons">
         {#if items?.length}
-          <Button icon="play" label="Play" tone="main" size="l" fill onclick={() => (list?.playlistType === 'audio' ? playMusic(list) : play(items!.find((i) => !i.viewCount) ?? items![0]!))} />
+          <Button icon="play" label="Play" tone="main" size="l" fill onclick={() => (list?.playlistType === 'audio' ? playMusic(list) : play(items!.find((i) => !i.viewCount) ?? items![0]!, { list: kind === 'playlist' ? id : undefined }))} />
           {#if list?.playlistType === 'audio'}<Button icon="shuffle" label="Shuffle" size="l" onclick={() => playMusic(list!, true)} />{/if}
         {/if}
         {#if list}
@@ -121,7 +121,7 @@
           }}
         >
           {#if !list?.smart}<span class="grip" title="Drag to reorder"><Icon name="grip-vertical" size={18} /></span>{/if}
-          <button class="still" aria-label={`Play ${item.title}`} onclick={() => play(item)}><Picture url={imageOf(item, 'snapshot') ?? stillOf(item)} width={160} height={90} /></button>
+          <button class="still" aria-label={`Play ${item.title}`} onclick={() => play(item, { list: kind === 'playlist' ? id : undefined })}><Picture url={imageOf(item, 'snapshot') ?? stillOf(item)} width={160} height={90} /></button>
           <a href={href(pageOf(item))}><b class="clip">{item.grandparentTitle ?? item.title}</b><small class="clip numbers">{[item.type === 'episode' ? `${episodeCode(item)} · ${item.title}` : item.year, runtime(item.duration)].filter(Boolean).join(' · ')}</small></a>
           {#if !list?.smart}
             <Button icon="arrow-left" label="Move up" text={false} tone="bare" size="s" class="up" onclick={() => at > 0 && move(at, at - 1)} />
