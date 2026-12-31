@@ -4,7 +4,11 @@
 The server listens on 127.0.0.1 only, so nothing is announced on the network. The script generates its own small
 media files and stops only the server it started.
 
+With --discover it instead looks for a server by SSDP and waits for its farewell. That multicasts, so run it only on
+an isolated network, such as a Docker network shared with a SymPlex container, and stop that container while it waits.
+
 usage: dlna_check.py --bin server/target/debug/symplex [--port N] [--dlna-port N] [--work DIR]
+       dlna_check.py --discover [--seconds N]
 """
 import argparse
 import http.client
@@ -339,13 +343,56 @@ def refused(server):
         return True
 
 
+def discover(seconds):
+    group, target = ("239.255.255.250", 1900), "urn:schemas-upnp-org:device:MediaServer:1"
+    listening = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    listening.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listening.bind(("", group[1]))
+    listening.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(group[0]) + socket.inet_aton("0.0.0.0"))
+    searching = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    searching.settimeout(4)
+    searching.sendto(f'M-SEARCH * HTTP/1.1\r\nHOST: {group[0]}:{group[1]}\r\nMAN: "ssdp:discover"\r\nMX: 1\r\nST: {target}\r\n\r\n'.encode(), group)
+
+    def headers(data):
+        return {k.strip().upper(): v.strip() for k, _, v in (line.partition(":") for line in data.decode().split("\r\n")[1:]) if k}
+
+    try:
+        data, _ = searching.recvfrom(4096)
+    except TimeoutError:
+        check("a search is answered", False)
+        return
+    answer = headers(data)
+    check("a search is answered", data.startswith(b"HTTP/1.1 200 OK") and answer.get("ST") == target and answer.get("USN", "").endswith(target), answer.get("USN"))
+    with urllib.request.urlopen(answer["LOCATION"], timeout=10) as reply:
+        device = ET.fromstring(reply.read()).find("d:device", NS)
+    check("its LOCATION leads to the description", device is not None and answer["USN"].startswith(device.findtext("d:UDN", "?", NS)), answer["LOCATION"])
+    print("waiting for the farewell", flush=True)
+    listening.settimeout(1)
+    end, farewells = time.time() + seconds, set()
+    while time.time() < end and len(farewells) < 5:
+        try:
+            message = headers(listening.recvfrom(4096)[0])
+        except TimeoutError:
+            continue
+        if message.get("NTS") == "ssdp:byebye":
+            farewells.add(message.get("NT"))
+    check("a stopping server says goodbye for each of its names", len(farewells) == 5, len(farewells))
+
+
 def main():
     options = argparse.ArgumentParser()
-    options.add_argument("--bin", required=True)
+    options.add_argument("--bin")
+    options.add_argument("--discover", action="store_true")
+    options.add_argument("--seconds", type=int, default=60)
     options.add_argument("--port", type=int, default=32515)
     options.add_argument("--dlna-port", type=int, default=32469)
     options.add_argument("--work")
     args = options.parse_args()
+    if args.discover:
+        discover(args.seconds)
+        raise SystemExit(1 if failures else 0)
+    if not args.bin:
+        options.error("--bin is required")
     work = pathlib.Path(args.work or tempfile.mkdtemp(prefix="symplex-dlna-check-")).resolve()
     for name in ("data", "media", "transcode"):
         shutil.rmtree(work / name, ignore_errors=True)
