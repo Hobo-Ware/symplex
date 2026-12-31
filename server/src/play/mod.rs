@@ -58,7 +58,7 @@ pub use events::upgrade;
 pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
     let method = req.method.as_str();
     Some(match (method, path) {
-        ("GET", ["library", "parts", id, _stamp, _name]) => files::serve(app, req, id).await,
+        ("GET", ["library", "parts", id, stamp, _name]) if *stamp != "indexes" => files::serve(app, req, id).await,
         ("PUT", ["library", "parts", id]) => files::select(app, req, id),
         ("GET", ["library", "streams", name]) => streams::serve(app, req, name).await,
         ("PUT", ["library", "streams", name]) => streams::offset(app, req, name),
