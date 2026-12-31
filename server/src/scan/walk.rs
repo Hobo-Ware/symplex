@@ -8,6 +8,8 @@ use std::time::UNIX_EPOCH;
 const DEPTH_LIMIT: usize = 32;
 /// A folder touched this recently may still be receiving files, so it is read again next time.
 const SETTLE_SECONDS: i64 = 60;
+/// Matches no real change time, so the folder is visited and read again next time.
+const READ_AGAIN: (i64, usize) = (-1, 0);
 
 #[derive(Debug, Clone)]
 pub struct File {
@@ -56,18 +58,20 @@ pub type Stamps = FxHashMap<(Id, String), (i64, usize)>;
 #[derive(Default)]
 pub struct Walk {
     pub folders: Vec<Folder>,
+    /// Folders whose contents were read this time.
+    listed: FxHashSet<String>,
     pub unchanged: FxHashSet<String>,
     pub unreadable: Vec<String>,
     pub offline: Vec<Id>,
-    /// Folders that exist but hold nothing at all, as a mount point does after its disk is removed.
-    pub hollow: FxHashSet<String>,
     pub stamps: Stamps,
 }
 
 impl Walk {
     /// Whether a file the library knows about, and that this walk did not list, is really gone.
-    pub fn proves_missing(&self, stored: &str) -> bool {
-        !self.unchanged.contains(parent_of(stored)) && !self.unreadable.iter().any(|u| within(stored, u))
+    /// A folder the walk never reached proves nothing, so then the file itself has to be absent.
+    pub fn proves_missing(&self, stored: &str, exists: impl Fn(&str) -> bool) -> bool {
+        let folder = parent_of(stored);
+        !self.unreadable.iter().any(|u| within(stored, u)) && (self.listed.contains(folder) || !self.unchanged.contains(folder) && !exists(stored))
     }
 }
 
@@ -103,6 +107,22 @@ impl Ignores {
     }
 }
 
+/// Whether a file was deleted, and is not merely out of reach: an emptied folder or a dead link is what an unplugged disk leaves.
+pub fn really_gone(file: &Path) -> bool {
+    let absent = |p: &Path| std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    if !absent(file) {
+        return false;
+    }
+    for folder in file.ancestors().skip(1) {
+        match std::fs::read_dir(folder) {
+            Ok(mut entries) => return entries.next().is_some(),
+            Err(_) if absent(folder) => continue,
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
 struct Walker<'a> {
     options: &'a Options<'a>,
     out: Walk,
@@ -113,14 +133,20 @@ struct Walker<'a> {
 }
 
 impl Walker<'_> {
+    fn unreadable(&mut self, rel: &str) {
+        self.out.unreadable.push(join(&self.root, rel));
+        self.out.stamps.insert((self.location, rel.to_owned()), READ_AGAIN);
+    }
+
     fn visit(&mut self, rel: &str, mut ignores: Ignores, force: bool, depth: usize) {
         let stored = join(&self.root, rel);
         let dir = (self.options.real)(&stored);
         let meta = match std::fs::metadata(&dir) {
             Ok(m) if m.is_dir() => m,
             Ok(_) => return,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-            Err(_) => return self.out.unreadable.push(stored),
+            // A link that leads nowhere is more likely an unplugged disk than a deleted folder.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_symlink()) => return,
+            Err(_) => return self.unreadable(rel),
         };
         #[cfg(unix)]
         {
@@ -143,18 +169,25 @@ impl Walker<'_> {
             return;
         }
         let force = force || ignore_time > 0 && before.is_some_and(|b| b.0 < ignore_time);
-        let Ok(entries) = std::fs::read_dir(&dir) else { return self.out.unreadable.push(stored) };
+        let Ok(entries) = std::fs::read_dir(&dir) else { return self.unreadable(rel) };
         let mut folder = Folder { location: self.location, root: self.root.clone(), rel: rel.to_owned(), files: Vec::new() };
-        let (mut subfolders, mut entries_seen, mut newest) = (Vec::new(), 0, 0);
+        let (mut subfolders, mut newest) = (Vec::new(), 0);
         for entry in entries {
-            let Ok(entry) = entry else { return self.out.unreadable.push(stored) };
-            entries_seen += 1;
+            let Ok(entry) = entry else { return self.unreadable(rel) };
             let Ok(name) = entry.file_name().into_string() else { continue };
             let child = join(rel, &name);
             if names::is_hidden(&name) || ignores.matches(&child) {
                 continue;
             }
-            let Ok(meta) = std::fs::metadata(entry.path()) else { continue };
+            let meta = match std::fs::metadata(entry.path()) {
+                Ok(m) => m,
+                Err(e) => {
+                    if e.kind() != std::io::ErrorKind::NotFound || entry.file_type().is_ok_and(|t| t.is_symlink()) {
+                        self.unreadable(&child);
+                    }
+                    continue;
+                }
+            };
             if meta.is_dir() {
                 subfolders.push(child);
             } else if meta.is_file() {
@@ -163,14 +196,11 @@ impl Walker<'_> {
                 folder.files.push(File { name, size: meta.len() as i64, mtime });
             }
         }
-        if entries_seen == 0 {
-            self.out.hollow.insert(stored);
-        }
         folder.files.sort_by(|a, b| a.name.cmp(&b.name));
         subfolders.sort();
-        if util::now() - newest.max(stamp / 1000) >= SETTLE_SECONDS {
-            self.out.stamps.insert(key, (stamp, 0));
-        }
+        let settled = util::now() - newest.max(stamp / 1000) >= SETTLE_SECONDS;
+        self.out.stamps.insert(key, if settled { (stamp, 0) } else { READ_AGAIN });
+        self.out.listed.insert(stored);
         self.out.folders.push(folder);
         if depth < DEPTH_LIMIT {
             for child in subfolders {
@@ -191,7 +221,7 @@ pub fn walk(locations: &[Location], scope: Option<&str>, options: &Options, has_
     let mut walker = Walker { options, out: Walk::default(), children, seen: Default::default(), location: 0, root: String::new() };
     for l in locations {
         let root = l.path.trim_end_matches('/').to_owned();
-        let start = match scope {
+        let mut start = match scope {
             Some(s) if within(s, &root) => s[root.len()..].trim_matches('/').to_owned(),
             Some(_) => continue,
             None => String::new(),
@@ -202,6 +232,10 @@ pub fn walk(locations: &[Location], scope: Option<&str>, options: &Options, has_
             walker.out.offline.push(l.id);
             walker.out.unreadable.push(root);
             continue;
+        }
+        // Asked to look at one file, read the folder it is in.
+        if (options.real)(&join(&root, &start)).is_file() {
+            start = parent_of(&start).to_owned();
         }
         walker.location = l.id;
         walker.root = root.clone();
@@ -253,8 +287,39 @@ mod tests {
         let options = Options { previous: &none, known: &known, force: false, real: &real };
         let w = walk(&[location(t.path())], None, &options, |_| true);
         assert_eq!(w.offline, [1]);
-        assert!(!w.proves_missing(&join(t.path().to_str().unwrap(), "film.mkv")));
+        assert!(!w.proves_missing(&join(t.path().to_str().unwrap(), "film.mkv"), |_| false));
         let gone = walk(&[location(&t.path().join("nowhere"))], None, &options, |_| false);
         assert_eq!(gone.offline, [1]);
+    }
+
+    #[test]
+    fn a_folder_still_settling_is_visited_again_and_keeps_its_files() {
+        let t = tempfile::tempdir().unwrap();
+        let season = t.path().join("Show/Season 01");
+        std::fs::create_dir_all(&season).unwrap();
+        std::fs::write(season.join("e.mkv"), "x").unwrap();
+        let real = |p: &str| PathBuf::from(p);
+        let (none, known) = (Stamps::default(), Default::default());
+        let first = walk(&[location(t.path())], None, &Options { previous: &none, known: &known, force: false, real: &real }, |_| true);
+        assert!(first.stamps.contains_key(&(1, "Show/Season 01".to_owned())));
+        let again = walk(&[location(t.path())], None, &Options { previous: &first.stamps, known: &known, force: false, real: &real }, |_| true);
+        assert_eq!(names(&again), ["Show/Season 01/e.mkv"]);
+        let file = season.join("e.mkv");
+        let unreached = Walk::default();
+        assert!(!unreached.proves_missing(file.to_str().unwrap(), |p| Path::new(p).exists()));
+        let scoped = walk(&[location(t.path())], file.to_str(), &Options { previous: &none, known: &known, force: false, real: &real }, |_| true);
+        assert_eq!(names(&scoped), ["Show/Season 01/e.mkv"]);
+    }
+
+    #[test]
+    fn only_a_file_beside_other_things_counts_as_deleted() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("full/sub")).unwrap();
+        std::fs::create_dir_all(t.path().join("mount")).unwrap();
+        std::fs::write(t.path().join("full/here.mkv"), "x").unwrap();
+        std::os::unix::fs::symlink(t.path().join("nowhere"), t.path().join("full/link")).unwrap();
+        let gone = |p: &str| really_gone(&t.path().join(p));
+        assert!(gone("full/deleted.mkv") && gone("deleted folder/film.mkv"));
+        assert!(!gone("full/here.mkv") && !gone("mount/film.mkv") && !gone("mount/a/b/film.mkv") && !gone("full/link/film.mkv"));
     }
 }

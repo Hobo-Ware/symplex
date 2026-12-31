@@ -5,7 +5,8 @@ use super::runner::{self, Request};
 use crate::app::Shared;
 use crate::model::Id;
 use notify::{Event, EventKind, RecursiveMode, Watcher};
-use rustc_hash::FxHashSet;
+use rustc_hash::FxHashMap;
+use std::collections::hash_map::Entry;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -59,6 +60,29 @@ fn affected(roots: &[Root], path: &Path, partial: bool) -> Vec<(Id, Option<Strin
         .collect()
 }
 
+/// The deepest folder holding both; `None` is the whole library.
+fn common(a: Option<String>, b: Option<String>) -> Option<String> {
+    let (a, b) = (a?, b?);
+    let shared: Vec<&str> = a.split('/').zip(b.split('/')).take_while(|(x, y)| x == y).map(|(x, _)| x).collect();
+    let shared = shared.join("/");
+    (!shared.is_empty()).then_some(shared)
+}
+
+/// One scan per library, so a file moved between folders is seen leaving and arriving together.
+fn gather(waiting: &mut FxHashMap<Id, Option<String>>, found: Vec<(Id, Option<String>)>) {
+    for (section, folder) in found {
+        match waiting.entry(section) {
+            Entry::Vacant(e) => {
+                e.insert(folder);
+            }
+            Entry::Occupied(mut e) => {
+                let joined = common(e.get().clone(), folder);
+                e.insert(joined);
+            }
+        }
+    }
+}
+
 struct Watch {
     watcher: Option<notify::RecommendedWatcher>,
     roots: Vec<Root>,
@@ -98,7 +122,7 @@ impl Watch {
 pub async fn run(app: Shared) {
     let (sender, mut changes) = unbounded_channel();
     let mut watch = Watch::new(sender);
-    let mut waiting: FxHashSet<(Id, Option<String>)> = Default::default();
+    let mut waiting: FxHashMap<Id, Option<String>> = Default::default();
     let mut first_change = Instant::now();
     let mut last_change = Instant::now();
     let mut last_scheduled = Instant::now();
@@ -112,7 +136,7 @@ pub async fn run(app: Shared) {
                         first_change = Instant::now();
                     }
                     last_change = Instant::now();
-                    waiting.extend(found);
+                    gather(&mut waiting, found);
                 }
             }
             _ = tick.tick() => {
@@ -148,5 +172,10 @@ mod tests {
         assert_eq!(changed("Show/Season 01/e.mkv", false), [(4, None)]);
         assert!(changed("Show/.DS_Store", true).is_empty() && affected(&roots, Path::new("/elsewhere"), true).is_empty());
         std::fs::remove_dir_all(dir).unwrap();
+        let mut waiting = FxHashMap::default();
+        gather(&mut waiting, vec![(4, Some("/data/TV/A/S1".into())), (4, Some("/data/TV/B".into()))]);
+        assert_eq!(waiting[&4].as_deref(), Some("/data/TV"));
+        gather(&mut waiting, vec![(4, None)]);
+        assert_eq!(waiting[&4], None);
     }
 }

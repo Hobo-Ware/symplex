@@ -162,7 +162,7 @@ async fn scan(app: Shared, section_id: Id, wanted: Request, cancel: Arc<AtomicBo
             let options = walk::Options { previous: &previous, known: &counts, force: wanted.force, real: &real };
             let has_files = |root: &str| known.keys().any(|k| walk::within(k, root));
             let walk = walk::walk(&section.locations, wanted.scope.as_deref(), &options, has_files);
-            let plan = apply::compare(&known, &section, &walk, wanted.scope.as_deref());
+            let plan = apply::compare(&known, &section, &walk, wanted.scope.as_deref(), |p| real(p).exists());
             (walk, known, plan, section)
         });
         match walked.await {
@@ -176,7 +176,7 @@ async fn scan(app: Shared, section_id: Id, wanted: Request, cancel: Arc<AtomicBo
     let (fresh, missing) = (plan.fresh.len(), plan.missing.len());
     task.progress(10, 100, &format!("{fresh} new files"));
     let details = details(&app, section.kind, &plan).await;
-    let outcome = apply_plan(&app, section.clone(), &walk, known, plan, details).await;
+    let outcome = apply_plan(&app, section.clone(), reach(&section, &walk, wanted.scope.as_deref()), known, plan, details).await;
     update_section(&app, &section, &walk, !outcome.created.is_empty() || !outcome.removed.is_empty());
     events::timeline(&app, Change::Created, outcome.created.iter().copied());
     let created: FxHashSet<Id> = outcome.created.iter().copied().collect();
@@ -199,8 +199,21 @@ async fn scan(app: Shared, section_id: Id, wanted: Request, cancel: Arc<AtomicBo
     look_up(&app, section_id, wanted.force, &task, started).await;
 }
 
-async fn apply_plan(app: &Shared, section: Section, walk: &Walk, known: apply::Known, mut plan: Plan, details: FxHashMap<String, Details>) -> Outcome {
-    let hollow = walk.hollow.clone();
+/// The folders this scan may delete from.
+fn reach(section: &Section, walk: &Walk, scope: Option<&str>) -> Vec<String> {
+    let online = section.locations.iter().filter(|l| !walk.offline.contains(&l.id));
+    online
+        .filter_map(|l| {
+            let root = l.path.trim_end_matches('/');
+            match scope {
+                Some(s) => walk::within(s, root).then(|| s.to_owned()),
+                None => Some(root.to_owned()),
+            }
+        })
+        .collect()
+}
+
+async fn apply_plan(app: &Shared, section: Section, reach: Vec<String>, known: apply::Known, mut plan: Plan, details: FxHashMap<String, Details>) -> Outcome {
     let worker = app.clone();
     let applied = tokio::task::spawn_blocking(move || {
         let app = &*worker;
@@ -210,7 +223,10 @@ async fn apply_plan(app: &Shared, section: Section, walk: &Walk, known: apply::K
         builder.refresh_parts(&known, &plan);
         builder.add_files(&plan.fresh, &details);
         if empty_trash {
-            builder.purge(&hollow);
+            // Files the rules now leave out are still on disk; the rest must be certainly deleted.
+            let left_out: FxHashSet<&str> = plan.missing.iter().map(String::as_str).filter(|p| app.real_path(p).is_file()).collect();
+            let reachable = |file: &str| reach.iter().any(|r| walk::within(file, r));
+            builder.purge(|p| left_out.contains(&*p.file) || reachable(&p.file) && walk::really_gone(&app.real_path(&p.file)));
         }
         builder.finish()
     });
@@ -252,7 +268,7 @@ async fn look_up(app: &Shared, section_id: Id, force: bool, task: &Task, started
             let title = app.store.lib.read().items.get(&id).map(|i| i.title.to_string()).unwrap_or_default();
             task.progress(80 + done.fetch_add(1, Ordering::Relaxed) * 20 / total.max(1), 100, &title);
             // Offline leaves the item waiting for the next scan.
-            let _ = meta::refresh(app, id, meta::Options { force, guid: None }).await;
+            let _ = meta::refresh(app, id, meta::Options { force, ..Default::default() }).await;
             events::timeline(app, Change::Updated, [id]);
         })
         .await;
@@ -265,7 +281,7 @@ async fn look_up(app: &Shared, section_id: Id, force: bool, task: &Task, started
 pub fn empty_trash(app: &Shared, section: Id) {
     let Some(snapshot) = app.store.lib.read().section(section).cloned() else { return };
     let mut builder = Builder::new(app, snapshot);
-    builder.purge(&Default::default());
+    builder.purge(|_| true);
     let outcome = builder.finish();
     events::removed(app, section, &outcome.removed);
 }

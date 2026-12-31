@@ -6,7 +6,7 @@ use super::{analyze, apply, bif, butler, meta};
 use crate::api::image_path;
 use crate::app::{LIBRARY_ID, Shared};
 use crate::el::El;
-use crate::http::{Fail, R, Req, bytes_reply, empty};
+use crate::http::{Fail, R, Req, User, bytes_reply, empty};
 use crate::model::*;
 use http::{Method, StatusCode};
 use image::ImageEncoder;
@@ -15,11 +15,20 @@ use std::sync::atomic::AtomicBool;
 
 const IMAGE_LIMIT: (u32, u32) = (3840, 2160);
 
+/// Extras belong to no library, so they are as visible as what they are extras of.
+pub fn visible(lib: &Library, user: &User, item: &Item) -> bool {
+    if item.section != 0 {
+        return user.can_see(item.section);
+    }
+    let owner = lib.extras.iter().find(|(_, list)| list.contains(&item.id)).and_then(|(owner, _)| lib.items.get(owner));
+    owner.map_or(user.admin, |o| user.can_see(o.section))
+}
+
 /// The ids in `1,2,3` that exist and the caller can see.
 fn items(app: &Shared, req: &Req, list: &str) -> Result<Vec<Id>, Fail> {
     let lib = app.store.lib.read();
     let ids: Vec<Id> = list.split(',').map(id_of).collect::<Result<_, _>>()?;
-    let seen = |id: &Id| lib.items.get(id).is_some_and(|i| i.section == 0 || req.user.can_see(i.section));
+    let seen = |id: &Id| lib.items.get(id).is_some_and(|i| visible(&lib, &req.user, i));
     if ids.iter().all(seen) { Ok(ids) } else { Err(Fail::MISSING) }
 }
 
@@ -45,7 +54,7 @@ fn refresh(app: &Shared, ids: Vec<Id>) {
             }
             let title = app.store.lib.read().items.get(id).map(|i| i.title.to_string()).unwrap_or_default();
             task.progress(done, ids.len(), &title);
-            let _ = meta::refresh(&app, *id, meta::Options { force: true, guid: None }).await;
+            let _ = meta::refresh(&app, *id, meta::Options { force: true, ..Default::default() }).await;
             events::timeline(&app, Change::Updated, [*id]);
         }
     });
@@ -117,13 +126,9 @@ fn match_item(app: &Shared, req: &Req, id: &str) -> R {
     let id = items(app, req, id)?[0];
     let guid = req.need("guid")?.to_owned();
     let name = req.get("name").filter(|n| !n.is_empty()).map(str::to_owned);
-    meta::unmatch(app, id, name.as_deref());
-    if let Some(year) = req.num::<i32>("year") {
-        app.store.update(id, |_, item| item.year = Some(year));
-    }
     let app = app.clone();
     tokio::spawn(async move {
-        let _ = meta::refresh(&app, id, meta::Options { force: true, guid: Some(guid) }).await;
+        let _ = meta::refresh(&app, id, meta::Options { force: true, guid: Some(guid), name }).await;
         events::timeline(&app, Change::Updated, [id]);
     });
     empty()
@@ -133,7 +138,7 @@ fn part_hash(app: &Shared, req: &Req, part: &str) -> Result<String, Fail> {
     let part = id_of(part)?;
     let lib = app.store.lib.read();
     let item = lib.part_owner.get(&part).and_then(|i| lib.items.get(i)).ok_or(Fail::MISSING)?;
-    if item.section != 0 && !req.user.can_see(item.section) {
+    if !visible(&lib, &req.user, item) {
         return Err(Fail::MISSING);
     }
     let found = item.media.iter().flat_map(|m| m.parts.iter()).find(|p| p.id == part).ok_or(Fail::MISSING)?;

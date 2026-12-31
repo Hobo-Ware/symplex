@@ -107,7 +107,7 @@ pub fn known_files(lib: &Library, section: Id) -> Known {
     known
 }
 
-pub fn compare(known: &Known, section: &Section, walk: &Walk, scope: Option<&str>) -> Plan {
+pub fn compare(known: &Known, section: &Section, walk: &Walk, scope: Option<&str>, exists: impl Fn(&str) -> bool) -> Plan {
     let mut plan = Plan::default();
     let mut present: FxHashSet<String> = Default::default();
     let wanted = extensions(section.kind);
@@ -142,7 +142,7 @@ pub fn compare(known: &Known, section: &Section, walk: &Walk, scope: Option<&str
     let inside = |p: &str| roots.iter().any(|r| walk::within(p, r)) && scope.is_none_or(|s| walk::within(p, s));
     plan.missing = known
         .iter()
-        .filter(|(path, refs)| !present.contains(*path) && refs.iter().any(|r| !r.gone) && inside(path) && walk.proves_missing(path))
+        .filter(|(path, refs)| !present.contains(*path) && refs.iter().any(|r| !r.gone) && inside(path) && walk.proves_missing(path, &exists))
         .map(|(path, _)| path.clone())
         .collect();
     plan.missing.sort();
@@ -350,11 +350,19 @@ impl<'a> Builder<'a> {
         item.media.push(media);
         item.deleted_at = None;
         item.updated_at = self.now;
-        let id = item.id;
+        let (id, mut above) = (item.id, item.parent);
         if new {
             self.out.created.push(id);
         }
         self.save(item);
+        // A season or show that was in the trash comes back with its new file.
+        while let Some(parent) = self.lib.items.get(&above) {
+            let (next, gone) = (parent.parent, parent.deleted_at.is_some());
+            if gone {
+                self.modify(above, |p| p.deleted_at = None);
+            }
+            above = next;
+        }
         self.breathe();
         id
     }
@@ -774,24 +782,25 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub fn purge(&mut self, keep: &FxHashSet<String>) {
+    /// Removes the trashed files that `goes` picks, and whatever that leaves empty.
+    pub fn purge(&mut self, goes: impl Fn(&Part) -> bool) {
         let mut ids = section_items(&self.lib, self.section.id);
         ids.sort_by_key(|id| match self.lib.items[id].kind {
             kind::SHOW | kind::ARTIST => 2,
             kind::SEASON | kind::ALBUM | kind::PHOTO_ALBUM => 1,
             _ => 0,
         });
-        let held = |p: &Part| keep.iter().any(|k| walk::within(&p.file, k));
+        let doomed = |p: &Part| p.deleted_at.is_some() && goes(p);
         let mut emptied: FxHashSet<Id> = Default::default();
         for id in ids {
             let Some(item) = self.lib.items.get(&id) else { continue };
             if kind::is_playable(item.kind) || !item.media.is_empty() {
-                if !item.media.iter().any(|m| m.parts.iter().any(|p| p.deleted_at.is_some() && !held(p))) {
+                if !item.media.iter().any(|m| m.parts.iter().any(doomed)) {
                     continue;
                 }
                 let mut item = item.clone();
                 for m in &mut item.media {
-                    m.parts.retain(|p| p.deleted_at.is_none() || held(p));
+                    m.parts.retain(|p| !doomed(p));
                 }
                 item.media.retain(|m| !m.parts.is_empty());
                 if item.media.is_empty() {

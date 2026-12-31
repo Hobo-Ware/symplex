@@ -16,8 +16,10 @@ const FRAME_WIDTH: u32 = 1280;
 pub struct Options {
     /// Look at every child again, not only new ones, and ask the services for fresh answers.
     pub force: bool,
-    /// Match to exactly this result.
+    /// Match to exactly this result, replacing what the old match said.
     pub guid: Option<String>,
+    /// The title the owner picked along with it.
+    pub name: Option<String>,
 }
 
 struct Target {
@@ -74,6 +76,20 @@ fn known_guids(app: &App, item: &Item) -> Vec<String> {
 
 /// The provider's facts for one item: the chosen or remembered match, else the best search result.
 async fn lookup(app: &App, t: &Target, hints: &[String], options: &Options) -> Result<Option<Details>, Offline> {
+    let found = ask(app, t, hints, options).await?;
+    // The old match is dropped only once the new one has answered.
+    if found.is_some() && options.guid.is_some() {
+        unmatch(app, t.item.id, options.name.as_deref());
+        app.store.update(t.item.id, |_, item| {
+            if !item.is_locked("year") {
+                item.year = None;
+            }
+        });
+    }
+    Ok(found)
+}
+
+async fn ask(app: &App, t: &Target, hints: &[String], options: &Options) -> Result<Option<Details>, Offline> {
     let q = t.query(options.force);
     let list = providers(app, &q, &t.agent);
     let known: Vec<String> = match &options.guid {
@@ -362,7 +378,7 @@ async fn show(app: &App, t: Target, options: &Options) -> Result<(), Offline> {
 
 async fn album(app: &App, id: Id, options: &Options) -> Result<(), Offline> {
     let Some(t) = target(app, id) else { return Ok(()) };
-    let found = if t.online() { lookup(app, &t, &[], &Options { force: options.force, guid: None }).await } else { Ok(None) };
+    let found = if t.online() { lookup(app, &t, &[], options).await } else { Ok(None) };
     let complete = found.is_ok();
     let mut details = found.as_ref().ok().cloned().flatten().unwrap_or_default();
     let file = t.real_file(app);
@@ -411,7 +427,7 @@ async fn artist(app: &App, t: Target, options: &Options) -> Result<(), Offline> 
             lib.items.get(&child).is_some_and(|a| options.force || a.refreshed_at == 0 || a.children.iter().any(|c| lib.items.get(c).is_some_and(|t| t.refreshed_at == 0)))
         };
         if wanted {
-            result = result.and(album(app, child, options).await);
+            result = result.and(album(app, child, &Options { force: options.force, ..Default::default() }).await);
         }
     }
     result
@@ -470,7 +486,7 @@ pub async fn refresh(app: &Shared, id: Id, options: Options) -> Result<(), Offli
             };
             let Some(show_target) = show_id.and_then(|s| target(app, s)) else { return Ok(()) };
             app.store.update(id, |_, item| item.refreshed_at = 0);
-            show(app, show_target, &Options { force: false, guid: None }).await
+            show(app, show_target, &Options::default()).await
         }
         kind::TRACK => Ok(()),
         _ => personal(app, t).await,
