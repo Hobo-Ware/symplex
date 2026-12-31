@@ -1,8 +1,8 @@
 //! Turns a transcode request into the file it names and the decision for it.
 
-use super::decide::{self, Decision, Facts, Protocol, SubtitleMode, Wish};
+use super::decide::{self, Action, Decision, Facts, Protocol, SubtitleMode, Wish};
 use super::library::{self, Source};
-use super::profile::{self, Profile};
+use super::profile;
 use crate::app::App;
 use crate::auth::is_private;
 use crate::http::{Fail, Req};
@@ -11,9 +11,9 @@ use crate::model::*;
 pub struct Asked {
     pub source: Source,
     pub wish: Wish,
-    pub profile: Profile,
     pub decision: Decision,
-    pub audio: Option<Stream>,
+    /// Names the conversion session of this request.
+    pub session: String,
     pub subtitle: Option<Stream>,
     /// Seconds into the file where playback starts.
     pub offset: f64,
@@ -77,6 +77,13 @@ pub fn item_id(path: &str) -> Option<Id> {
     rest.split(['/', '?', ',']).next()?.parse().ok()
 }
 
+fn session_key(req: &Req) -> String {
+    let named = text(req, &["transcodeSessionId", "session", "X-Plex-Session-Identifier"]).map(str::to_owned);
+    let key = named.or_else(|| req.plex("Session-Identifier")).unwrap_or_else(|| req.client());
+    let key: String = key.chars().filter(|c| !c.is_control() && !matches!(c, '/' | '\\')).take(128).collect();
+    if key.is_empty() || key.starts_with('.') { crate::util::random_token(24) } else { key }
+}
+
 pub fn ask(app: &App, req: &Req, protocol: Protocol, direct_play_unset: bool) -> Result<Asked, Fail> {
     let id = req.get("path").and_then(item_id).ok_or(Fail::BAD)?;
     let index = |name: &str| req.num::<i64>(name).map_or(0, |n| n.clamp(0, 1000) as usize);
@@ -91,7 +98,14 @@ pub fn ask(app: &App, req: &Req, protocol: Protocol, direct_play_unset: bool) ->
     let (audio, subtitle) = (find(audio_id, 2), find(subtitle_id, 3));
     let video = source.part.streams.iter().find(|s| s.kind == 1).filter(|_| source.kind != kind::TRACK);
     let facts = Facts { source: &source, video, audio: audio.as_ref(), subtitle: subtitle.as_ref() };
-    let decision = decide::decide(&facts, &wish, &profile);
+    let mut decision = decide::decide(&facts, &wish, &profile);
+    let session = session_key(req);
+    let limit = app.prefs.int("TranscodeCountLimit");
+    let encodes = decision.conversion.as_ref().is_some_and(|c| c.video.as_ref().is_some_and(|v| v.action == Action::Encode));
+    if limit > 0 && encodes && app.play.engine.video_encodes(&session) as i64 >= limit {
+        decision.conversion = None;
+        decision.conversion_refusal = Some("the server is already converting as many videos as it allows".into());
+    }
     let offset = req.num::<f64>("offset").filter(|o| o.is_finite() && *o > 0.0).unwrap_or(0.0);
-    Ok(Asked { source, wish, profile, decision, audio, subtitle, offset })
+    Ok(Asked { source, wish, decision, session, subtitle, offset })
 }

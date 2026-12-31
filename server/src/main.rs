@@ -59,10 +59,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!("SymPlex {} is ready on http://localhost:{}", app::PRODUCT_VERSION, args.port);
     edit::announce_setup(&app);
+    play::start(&app);
     scan::start(&app);
     link::start(&app, args.port);
     let service = api::service(app.clone()).into_make_service_with_connect_info::<listen::Peer>();
-    axum::serve(listen::Plain(listener), service).with_graceful_shutdown(stop_signal()).await?;
+    let stopping = app.clone();
+    let stop = async move {
+        stop_signal().await;
+        play::shutdown(&stopping);
+    };
+    axum::serve(listen::Plain(listener), service).with_graceful_shutdown(stop).await?;
     app.store.db.flush().await;
     Ok(())
 }

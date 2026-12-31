@@ -6,6 +6,7 @@ license = "MIT"
 description = "An open source media server that speaks the Plex Media Server API"
 
 [dependencies]
+ab_glyph = "0.2"
 axum = { version = "0.8", features = ["ws", "http2"] }
 bytes = "1"
 mimalloc = { version = "0.1", default-features = false }

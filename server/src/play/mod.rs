@@ -1,11 +1,20 @@
 mod ask;
+mod burn;
+mod command;
 mod decide;
+mod engine;
 mod files;
+mod fmp4;
+mod hardware;
+mod layout;
 mod library;
+mod notify;
+mod playlist;
 mod profile;
 mod reply;
 mod streams;
 mod subs;
+mod tonemap;
 mod tools;
 mod universal;
 
@@ -13,7 +22,19 @@ use crate::app::Shared;
 use crate::http::{R, Req};
 
 #[derive(Default)]
-pub struct State {}
+pub struct State {
+    engine: engine::State,
+}
+
+/// Clears up after a run of the server that did not end cleanly.
+pub fn start(app: &Shared) {
+    engine::clear_leftovers(&app.dirs.transcode);
+}
+
+/// Stops every conversion before the server exits.
+pub fn shutdown(app: &Shared) {
+    engine::shutdown(app);
+}
 
 pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
     let method = req.method.as_str();
@@ -27,6 +48,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ("POST", ["library", "metadata", id, "subtitles"]) => streams::upload(app, req, id).await,
         ("DELETE", ["library", "metadata", id, "subtitles", stream]) => streams::remove_from(app, req, id, stream).await,
         (_, ["video" | "music" | "audio" | "photo", ":", "transcode", "universal", rest @ ..]) => universal::route(app, req, rest).await,
+        ("DELETE", ["transcode", "sessions", key]) => universal::stop(app, req, Some(key)),
         _ => return None,
     })
 }

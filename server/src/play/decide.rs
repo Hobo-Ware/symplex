@@ -140,7 +140,8 @@ pub enum SubtitleAction {
 #[derive(Debug, Clone)]
 pub struct SubtitlePlan {
     pub stream: u32,
-    pub codec: String,
+    /// Position in the video file; `None` for a subtitle file beside it.
+    pub index: Option<i32>,
     pub action: SubtitleAction,
 }
 
@@ -159,12 +160,6 @@ pub struct Decision {
     pub direct_refusal: Option<String>,
     pub conversion: Option<Conversion>,
     pub conversion_refusal: Option<String>,
-}
-
-impl Decision {
-    pub fn direct(&self) -> bool {
-        self.direct_refusal.is_none()
-    }
 }
 
 pub struct Facts<'a> {
@@ -507,7 +502,7 @@ fn subtitle_plan(facts: &Facts, wish: &Wish, container: &str, codecs: &Codecs) -
         SubtitleMode::Auto if embeddable && contains(&codecs.subtitle, &codec) => SubtitleAction::Embed,
         SubtitleMode::Auto => SubtitleAction::Burn,
     };
-    Some(SubtitlePlan { stream: subtitle.id, codec, action })
+    Some(SubtitlePlan { stream: subtitle.id, index: subtitle.index, action })
 }
 
 fn conversion(facts: &Facts, wish: &Wish, profile: &Profile) -> Result<Conversion, String> {
@@ -579,7 +574,7 @@ mod tests {
 
     #[test]
     fn unknown_clients_direct_play() {
-        assert!(run(Wish::default(), "", false).direct());
+        assert!(run(Wish::default(), "", false).direct_refusal.is_none());
     }
 
     #[test]
@@ -617,8 +612,8 @@ mod tests {
     #[test]
     fn remote_clients_get_their_limit_and_local_ones_do_not() {
         let wish = Wish { bitrate: Some(1000), ..Wish::default() };
-        assert!(run(wish.clone(), HLS, false).direct());
-        assert!(!run(Wish { remote: true, ..wish }, HLS, false).direct());
+        assert!(run(wish.clone(), HLS, false).direct_refusal.is_none());
+        assert!(run(Wish { remote: true, ..wish }, HLS, false).direct_refusal.is_some());
     }
 
     #[test]
