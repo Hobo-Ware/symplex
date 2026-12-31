@@ -11,7 +11,7 @@ use crate::util;
 use futures_util::StreamExt;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 #[derive(Default, Clone, PartialEq)]
 pub struct Request {
@@ -240,17 +240,22 @@ fn update_section(app: &Shared, section: &Section, walk: &Walk, content_changed:
 async fn look_up(app: &Shared, section_id: Id, force: bool, task: &Task, started: std::time::Instant) {
     let waiting = meta::pending(&app.store.lib.read(), section_id, force);
     let total = waiting.len();
-    for (done, id) in waiting.into_iter().enumerate() {
-        // A newer scan goes first; it comes back here for what is left.
-        if task.cancelled() || app.scan.queue.lock().get(&section_id).is_some_and(|q| !q.is_empty()) {
-            return;
-        }
-        let title = app.store.lib.read().items.get(&id).map(|i| i.title.to_string()).unwrap_or_default();
-        task.progress(80 + done * 20 / total.max(1), 100, &title);
-        // Offline leaves the item waiting for the next scan.
-        let _ = meta::refresh(app, id, meta::Options { force, guid: None }).await;
-        events::timeline(app, Change::Updated, [id]);
-    }
+    let done = AtomicUsize::new(0);
+    let done = &done;
+    // The services are paced per host, so this mostly overlaps picture work.
+    futures_util::stream::iter(waiting)
+        .for_each_concurrent(workers(), |id| async move {
+            // A newer scan goes first; it comes back here for what is left.
+            if task.cancelled() || app.scan.queue.lock().get(&section_id).is_some_and(|q| !q.is_empty()) {
+                return;
+            }
+            let title = app.store.lib.read().items.get(&id).map(|i| i.title.to_string()).unwrap_or_default();
+            task.progress(80 + done.fetch_add(1, Ordering::Relaxed) * 20 / total.max(1), 100, &title);
+            // Offline leaves the item waiting for the next scan.
+            let _ = meta::refresh(app, id, meta::Options { force, guid: None }).await;
+            events::timeline(app, Change::Updated, [id]);
+        })
+        .await;
     if total > 0 {
         tracing::info!("looked up {total} items of section {section_id} after {:?}", started.elapsed());
     }
