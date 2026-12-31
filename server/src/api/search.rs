@@ -6,6 +6,7 @@ use crate::model::*;
 use crate::query::Ctx;
 use crate::render::View;
 use crate::util;
+use std::sync::OnceLock;
 
 pub struct Found {
     pub score: f64,
@@ -120,11 +121,13 @@ fn people<'a>(ctx: &Ctx<'a>, req: &Req, kind: u16, query: &str, section: Option<
     if hits.is_empty() {
         return Vec::new();
     }
+    let mut wanted = vec![false; hits.keys().max().map_or(0, |id| *id as usize + 1)];
+    hits.keys().for_each(|id| wanted[*id as usize] = true);
     let mut counts: rustc_hash::FxHashMap<(Id, Id), usize> = Default::default();
     for s in lib.sections.iter().filter(|s| req.user.can_see(s.id) && section.is_none_or(|x| x == s.id)) {
         for id in lib.of_kind(s.id, s.kind) {
             for t in &lib.items[id].tags {
-                if hits.contains_key(&t.tag) {
+                if wanted.get(t.tag as usize).is_some_and(|w| *w) {
                     *counts.entry((t.tag, s.id)).or_default() += 1;
                 }
             }
@@ -191,49 +194,55 @@ pub fn hubs(req: &Req, ctx: &Ctx) -> R {
     let limit = req.num("limit").unwrap_or(3);
     let section = req.num("sectionId");
     let view = View { section_info: false, ..full_view(ctx) };
-    let mut out: Vec<(f64, El)> = GROUPS
-        .iter()
-        .map(|(title, name, source)| {
-            let (mut best, mut list, mut key) = (0.0f64, Vec::new(), "Metadata");
-            match source {
-                Source::Items(k) => {
-                    for f in items(ctx, req, *k, query, section, limit) {
-                        best = best.max(f.score);
-                        let i = &ctx.lib.items[&f.id];
-                        list.push(view.section_attrs(view.item(i), i).a("score", format!("{:.5}", f.score)));
-                    }
-                    if *k == kind::MOVIE || *k == kind::SHOW {
-                        by_person(ctx, req, *k, query, section, limit, &view, &mut list);
-                    }
+    let named: Vec<(u16, OnceLock<Vec<Person>>)> =
+        GROUPS.iter().filter_map(|g| if let Source::Tags(kind, _) = g.2 { Some((kind, OnceLock::new())) } else { None }).collect();
+    let found = |kind: u16| -> &[Person] {
+        named.iter().find(|(k, _)| *k == kind).map_or(&[], |(_, people_once)| people_once.get_or_init(|| people(ctx, req, kind, query, section, limit)))
+    };
+    let group = |(title, name, source): &(&'static str, &'static str, Source)| {
+        let (mut best, mut list, mut key) = (0.0f64, Vec::new(), "Metadata");
+        match source {
+            Source::Items(k) => {
+                for f in items(ctx, req, *k, query, section, limit) {
+                    best = best.max(f.score);
+                    let i = &ctx.lib.items[&f.id];
+                    list.push(view.section_attrs(view.item(i), i).a("score", format!("{:.5}", f.score)));
                 }
-                Source::Tags(k, field) => {
-                    key = "Directory";
-                    for p in people(ctx, req, *k, query, section, limit) {
-                        best = best.max(p.score);
-                        list.push(person_el(&p, field));
-                    }
+                if *k == kind::MOVIE || *k == kind::SHOW {
+                    by_person(ctx, [found(tag::ROLE), found(tag::DIRECTOR)], *k, limit, &view, &mut list);
                 }
-                Source::Nothing => {}
             }
-            let el = El::new("Hub")
-                .a("title", *title)
-                .a("type", *name)
-                .a("hubIdentifier", *name)
-                .a("context", "")
-                .a("size", list.len())
-                .a("more", false)
-                .list(key, list);
-            (best, el)
-        })
-        .collect();
+            Source::Tags(k, field) => {
+                key = "Directory";
+                for p in found(*k) {
+                    best = best.max(p.score);
+                    list.push(person_el(p, field));
+                }
+            }
+            Source::Nothing => {}
+        }
+        let el = El::new("Hub")
+            .a("title", *title)
+            .a("type", *name)
+            .a("hubIdentifier", *name)
+            .a("context", "")
+            .a("size", list.len())
+            .a("more", false)
+            .list(key, list);
+        (best, el)
+    };
+    let mut out: Vec<(f64, El)> = std::thread::scope(|threads| {
+        let working: Vec<_> = GROUPS.iter().map(|g| (g, (!matches!(g.2, Source::Nothing)).then(|| threads.spawn(|| group(g))))).collect();
+        working.into_iter().map(|(g, thread)| thread.and_then(|t| t.join().ok()).unwrap_or_else(|| group(g))).collect()
+    });
     out.sort_by(|a, b| b.0.total_cmp(&a.0));
     req.list(El::container(), "Hub", out.into_iter().map(|(_, e)| e).collect())
 }
 
 #[allow(clippy::too_many_arguments)]
-fn by_person(ctx: &Ctx, req: &Req, kind: u8, query: &str, section: Option<Id>, limit: usize, view: &View, list: &mut Vec<El>) {
-    for (tag_kind, reason) in [(tag::ROLE, "actor"), (tag::DIRECTOR, "director")] {
-        for p in people(ctx, req, tag_kind, query, section, limit) {
+fn by_person(ctx: &Ctx, cast: [&[Person]; 2], kind: u8, limit: usize, view: &View, list: &mut Vec<El>) {
+    for (people, reason) in cast.into_iter().zip(["actor", "director"]) {
+        for p in people {
             if p.section.kind != kind || p.score < 0.4 {
                 continue;
             }
