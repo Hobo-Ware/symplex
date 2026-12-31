@@ -4,6 +4,7 @@ use super::subs::Cue;
 use ab_glyph::{Font, FontVec, Glyph, PxScale, ScaleFont, point};
 use image::{Rgba, RgbaImage};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 /// Text height as a share of the picture height at the normal size.
@@ -46,6 +47,8 @@ pub struct TextTrack {
     /// Percent of the normal text size.
     size: u32,
     id: u32,
+    /// Goes up whenever the strips being drawn are no longer wanted.
+    round: Arc<AtomicU64>,
 }
 
 /// A stretch of time during which the same text is on screen.
@@ -87,7 +90,12 @@ fn spans(cues: &[Cue]) -> Vec<Span> {
 impl TextTrack {
     pub fn new(id: u32, cues: Vec<Cue>, width: i64, height: i64, size: i64) -> TextTrack {
         let side = |v: i64| v.clamp(16, 8192) as u32;
-        TextTrack { cues: Arc::new(cues), width: side(width), height: side(height), size: size.clamp(25, 400) as u32, id }
+        TextTrack { cues: Arc::new(cues), width: side(width), height: side(height), size: size.clamp(25, 400) as u32, id, round: Arc::default() }
+    }
+
+    /// Ends the drawing left over from the last run.
+    pub fn stop_drawing(&self) {
+        self.round.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn signature(&self) -> String {
@@ -268,9 +276,11 @@ pub fn write_list(track: &TextTrack, shared: &Path, run: &Path, seek: f64) -> st
         save(&draw(track, font, text), file)?;
     }
     let (track, rest) = (track.clone(), todo[now..].to_vec());
+    track.stop_drawing();
+    let round = track.round.load(Ordering::Relaxed);
     std::thread::spawn(move || {
         for (file, text) in rest {
-            if !file.is_file() && save(&draw(&track, font, &text), &file).is_err() {
+            if track.round.load(Ordering::Relaxed) != round || !file.is_file() && save(&draw(&track, font, &text), &file).is_err() {
                 return;
             }
         }

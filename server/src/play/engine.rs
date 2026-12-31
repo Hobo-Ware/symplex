@@ -317,6 +317,9 @@ impl Session {
     }
 
     fn close(&self) {
+        if let Some(BurnSource::Text(track)) = &self.spec.burn {
+            track.stop_drawing();
+        }
         let mut live = self.live.lock();
         live.closed = true;
         live.kill();
