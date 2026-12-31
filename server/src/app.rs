@@ -1,0 +1,160 @@
+use crate::el::El;
+use crate::model::Id;
+use crate::prefs::Prefs;
+use crate::store::Store;
+use crate::util;
+use parking_lot::{Mutex, RwLock};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::sync::broadcast;
+
+pub const API_VERSION: &str = "1.43.6.10100-symplex";
+pub const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const LIBRARY_ID: &str = "com.plexapp.plugins.library";
+
+pub struct Dirs {
+    pub data: PathBuf,
+    pub cache: PathBuf,
+    pub transcode: PathBuf,
+}
+
+impl Dirs {
+    pub fn bundle(&self, kind: u8, guid: &str) -> PathBuf {
+        use crate::model::kind;
+        let group = match kind {
+            kind::MOVIE => "Movies",
+            kind::SHOW | kind::SEASON | kind::EPISODE => "TV Shows",
+            kind::ARTIST => "Artists",
+            kind::ALBUM | kind::TRACK => "Albums",
+            kind::COLLECTION => "Collections",
+            kind::PLAYLIST => "Playlists",
+            _ => "Other",
+        };
+        let hash = util::sha1_hex(guid);
+        self.data.join("Metadata").join(group).join(&hash[..1]).join(format!("{}.bundle", &hash[1..]))
+    }
+
+    pub fn media_bundle(&self, part_hash: &str) -> PathBuf {
+        let (a, b) = part_hash.split_at(1.min(part_hash.len()));
+        self.data.join("Media/localhost").join(a).join(format!("{b}.bundle"))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Event {
+    pub name: &'static str,
+    pub json: Arc<str>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Activity {
+    pub uuid: String,
+    pub kind: &'static str,
+    pub title: String,
+    pub subtitle: String,
+    pub progress: i32,
+    pub cancellable: bool,
+    pub section: Option<Id>,
+    pub cancelled: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Activity {
+    pub fn el(&self) -> El {
+        let mut el = El::new("Activity")
+            .a("uuid", self.uuid.clone())
+            .a("type", self.kind)
+            .a("cancellable", self.cancellable)
+            .a("userID", 1)
+            .a("title", self.title.clone())
+            .a("subtitle", self.subtitle.clone())
+            .a("progress", self.progress);
+        if let Some(s) = self.section {
+            el = el.json_object("Context", El::new("Context").a("librarySectionID", s.to_string()));
+        }
+        el
+    }
+}
+
+pub struct App {
+    pub store: Store,
+    pub prefs: Prefs,
+    pub dirs: Dirs,
+    pub machine_id: String,
+    pub started_at: i64,
+    pub events: broadcast::Sender<Event>,
+    pub activities: Mutex<Vec<Activity>>,
+    pub tokens: RwLock<crate::auth::Tokens>,
+    pub refreshing: Mutex<rustc_hash::FxHashMap<Id, Arc<std::sync::atomic::AtomicBool>>>,
+    pub http: reqwest::Client,
+}
+
+pub type Shared = Arc<App>;
+
+impl App {
+    pub fn open(data: &Path, transcode: Option<PathBuf>) -> Result<Shared, Box<dyn std::error::Error>> {
+        std::fs::create_dir_all(data)?;
+        let prefs = Prefs::load(&data.join("Preferences.xml"))?;
+        let machine_id = machine_identifier(&prefs)?;
+        let mut conn = crate::db::open(&data.join("symplex.db"))?;
+        let imported: bool = conn.query_row("SELECT count(*) FROM symplex_meta WHERE key='imported_at'", [], |r| r.get::<_, i64>(0))? > 0;
+        let plex_db = data.join("Plug-in Support/Databases/com.plexapp.plugins.library.db");
+        let fresh: bool = conn.query_row("SELECT count(*) FROM library_sections", [], |r| r.get::<_, i64>(0))? == 0;
+        if plex_db.exists() && !imported && fresh {
+            let started = std::time::Instant::now();
+            let rows = crate::db::import_plex(&mut conn, &plex_db)?;
+            tracing::info!("imported {rows} rows from the Plex library in {:?}", started.elapsed());
+        }
+        let tokens = crate::auth::Tokens::load(&conn)?;
+        let store = Store::new(conn)?;
+        let configured = prefs.get("TranscoderTempDirectory");
+        let transcode = transcode
+            .or_else(|| (!configured.is_empty()).then(|| PathBuf::from(configured)))
+            .filter(|p| std::fs::create_dir_all(p).is_ok())
+            .unwrap_or_else(|| data.join("Cache/Transcode"));
+        let dirs = Dirs { data: data.to_owned(), cache: data.join("Cache"), transcode: transcode.join("SymPlex") };
+        std::fs::create_dir_all(&dirs.cache)?;
+        std::fs::create_dir_all(&dirs.transcode)?;
+        crate::seed::defaults(&store);
+        Ok(Arc::new(App {
+            store,
+            prefs,
+            dirs,
+            machine_id,
+            started_at: util::now(),
+            events: broadcast::channel(1024).0,
+            activities: Mutex::new(Vec::new()),
+            tokens: RwLock::new(tokens),
+            refreshing: Mutex::default(),
+            http: reqwest::Client::builder().user_agent(concat!("SymPlex/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(20)).build()?,
+        }))
+    }
+
+    pub fn friendly_name(&self) -> String {
+        let name = self.prefs.get("FriendlyName");
+        if name.is_empty() { hostname() } else { name }
+    }
+
+    pub fn emit(&self, name: &'static str, payload: serde_json::Value) {
+        let _ = self.events.send(Event { name, json: payload.to_string().into() });
+    }
+}
+
+fn machine_identifier(prefs: &Prefs) -> std::io::Result<String> {
+    if let Some(id) = prefs.raw("ProcessedMachineIdentifier").filter(|s| !s.is_empty()) {
+        return Ok(id);
+    }
+    let raw = match prefs.raw("MachineIdentifier").filter(|s| !s.is_empty()) {
+        Some(id) => id,
+        None => uuid::Uuid::new_v4().to_string(),
+    };
+    let processed = util::sha1_hex(&raw);
+    prefs.set(&[("MachineIdentifier".into(), raw), ("ProcessedMachineIdentifier".into(), processed.clone())])?;
+    Ok(processed)
+}
+
+pub fn hostname() -> String {
+    let mut buf = [0u8; 256];
+    let ok = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0;
+    let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+    if ok && end > 0 { String::from_utf8_lossy(&buf[..end]).trim_end_matches(".local").to_owned() } else { "SymPlex".into() }
+}

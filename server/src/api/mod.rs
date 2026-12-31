@@ -1,0 +1,103 @@
+mod details;
+mod hubs;
+mod images;
+mod library;
+mod search;
+mod server;
+
+use crate::app::Shared;
+use crate::http::{Fail, R, Req, Response, parse_query};
+use crate::util;
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{ConnectInfo, Request, State};
+use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use std::net::SocketAddr;
+
+const BODY_LIMIT: usize = 64 * 1024 * 1024;
+
+pub fn service(app: Shared) -> Router {
+    let compress = tower_http::compression::CompressionLayer::new().quality(tower_http::CompressionLevel::Fastest);
+    Router::new().fallback(entry).layer(compress).with_state(app)
+}
+
+fn header_or_query(headers: &HeaderMap, query: &[(String, String)], name: &str) -> Option<String> {
+    query
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.clone())
+        .or_else(|| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned))
+}
+
+async fn entry(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, request: Request) -> Response {
+    let origin = request.headers().get(header::ORIGIN).cloned();
+    let mut response = if request.method() == Method::OPTIONS {
+        preflight(request.headers())
+    } else {
+        match handle(app, peer, request).await {
+            Ok(r) => r,
+            Err(f) => f.response(),
+        }
+    };
+    let h = response.headers_mut();
+    h.insert("X-Plex-Protocol", HeaderValue::from_static("1.0"));
+    if !h.contains_key(header::CACHE_CONTROL) {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
+    if let Some(origin) = origin {
+        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        h.insert(header::VARY, HeaderValue::from_static("Origin, X-Plex-Token"));
+        h.insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static("Location, Date, X-Plex-Container-Start, X-Plex-Container-Total-Size, X-Plex-Protocol"),
+        );
+    }
+    response
+}
+
+fn preflight(headers: &HeaderMap) -> Response {
+    let mut r = Response::new(Body::empty());
+    let h = r.headers_mut();
+    h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("POST, GET, OPTIONS, DELETE, PUT, PATCH, HEAD"));
+    h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("1209600"));
+    let asked = headers.get(header::ACCESS_CONTROL_REQUEST_HEADERS).cloned();
+    h.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, asked.unwrap_or(HeaderValue::from_static("x-plex-token, accept, content-type")));
+    r
+}
+
+fn is_open(path: &str) -> bool {
+    matches!(path, "/identity" | "/web" | "/favicon.ico" | "/robots.txt" | "/symplex/setup" | "/symplex/sign-in")
+        || path.starts_with("/web/")
+        || path.starts_with("/:/resources/")
+}
+
+async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
+    let (parts, body) = request.into_parts();
+    let path = parts.uri.path().to_owned();
+    let query = parse_query(parts.uri.query().unwrap_or(""));
+    let token = header_or_query(&parts.headers, &query, "X-Plex-Token");
+    let wants_json = match query.iter().find(|(k, _)| k == "X-Plex-Accept" || k == "Accept").map(|(_, v)| v.as_str()) {
+        Some(v) => v.contains("json"),
+        None => parts.headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("json")),
+    };
+    let peer = peer.ip().to_canonical();
+    let user = match app.identify(token.as_deref(), peer) {
+        Ok(u) => u,
+        Err(_) if is_open(&path) => crate::http::User { id: 0, admin: false, sections: Some(Vec::new()) },
+        Err(f) => return Err(f),
+    };
+    let method = if parts.method == Method::HEAD { Method::GET } else { parts.method };
+    let body = axum::body::to_bytes(body, BODY_LIMIT).await.map_err(|_| Fail(StatusCode::PAYLOAD_TOO_LARGE))?;
+    let segments = path.split('/').filter(|s| !s.is_empty()).map(util::path_decode).collect();
+    let req = Req { method, path, segments, query, headers: parts.headers, body, peer, user, wants_json };
+    route(&app, &req).await
+}
+
+async fn route(app: &Shared, req: &Req) -> R {
+    let segments: Vec<&str> = req.segments.iter().map(String::as_str).collect();
+    match segments.first().copied() {
+        Some("library") => library::route(app, req, &segments[1..]).await,
+        Some("hubs") => hubs::route(app, req, &segments[1..]).await,
+        _ => server::route(app, req, &segments).await,
+    }
+}

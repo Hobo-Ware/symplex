@@ -1,0 +1,465 @@
+use rustc_hash::FxHashMap;
+
+pub type Str = Box<str>;
+pub type Id = u32;
+
+pub mod kind {
+    pub const MOVIE: u8 = 1;
+    pub const SHOW: u8 = 2;
+    pub const SEASON: u8 = 3;
+    pub const EPISODE: u8 = 4;
+    pub const TRAILER: u8 = 5;
+    pub const PERSON: u8 = 7;
+    pub const ARTIST: u8 = 8;
+    pub const ALBUM: u8 = 9;
+    pub const TRACK: u8 = 10;
+    pub const CLIP: u8 = 12;
+    pub const PHOTO: u8 = 13;
+    pub const PHOTO_ALBUM: u8 = 14;
+    pub const PLAYLIST: u8 = 15;
+    pub const PLAYLIST_FOLDER: u8 = 16;
+    pub const COLLECTION: u8 = 18;
+
+    pub const NAMES: &[(u8, &str)] = &[
+        (MOVIE, "movie"),
+        (SHOW, "show"),
+        (SEASON, "season"),
+        (EPISODE, "episode"),
+        (TRAILER, "trailer"),
+        (PERSON, "person"),
+        (ARTIST, "artist"),
+        (ALBUM, "album"),
+        (TRACK, "track"),
+        (CLIP, "clip"),
+        (PHOTO, "photo"),
+        (PHOTO_ALBUM, "photo"),
+        (PLAYLIST, "playlist"),
+        (PLAYLIST_FOLDER, "playlistFolder"),
+        (COLLECTION, "collection"),
+    ];
+
+    pub fn name(k: u8) -> &'static str {
+        NAMES.iter().find(|(n, _)| *n == k).map(|(_, s)| *s).unwrap_or("unknown")
+    }
+
+    pub fn parse(s: &str) -> Option<u8> {
+        s.parse().ok().or_else(|| NAMES.iter().find(|(_, n)| *n == s).map(|(k, _)| *k))
+    }
+
+    pub fn is_playable(k: u8) -> bool {
+        matches!(k, MOVIE | EPISODE | TRACK | CLIP | PHOTO)
+    }
+
+    pub fn root_of(k: u8) -> u8 {
+        match k {
+            SEASON | EPISODE => SHOW,
+            ALBUM | TRACK => ARTIST,
+            PHOTO_ALBUM => PHOTO,
+            k => k,
+        }
+    }
+
+    pub fn child_of(k: u8) -> Option<u8> {
+        match k {
+            SHOW => Some(SEASON),
+            SEASON => Some(EPISODE),
+            ARTIST => Some(ALBUM),
+            ALBUM => Some(TRACK),
+            PHOTO_ALBUM => Some(PHOTO),
+            _ => None,
+        }
+    }
+}
+
+pub mod tag {
+    pub const GENRE: u16 = 1;
+    pub const COLLECTION: u16 = 2;
+    pub const DIRECTOR: u16 = 4;
+    pub const WRITER: u16 = 5;
+    pub const ROLE: u16 = 6;
+    pub const PRODUCER: u16 = 7;
+    pub const COUNTRY: u16 = 8;
+    pub const CHAPTER: u16 = 9;
+    pub const REVIEW: u16 = 10;
+    pub const LABEL: u16 = 11;
+    pub const MARKER: u16 = 12;
+    pub const PHOTO_TAG: u16 = 200;
+    pub const MOOD: u16 = 300;
+    pub const STYLE: u16 = 301;
+    pub const FORMAT: u16 = 302;
+    pub const SUBFORMAT: u16 = 303;
+    pub const SIMILAR: u16 = 305;
+    pub const THUMB: u16 = 312;
+    pub const ART: u16 = 313;
+    pub const GUID: u16 = 314;
+    pub const BANNER: u16 = 311;
+    pub const RATING: u16 = 316;
+    pub const THEME: u16 = 317;
+    pub const STUDIO: u16 = 318;
+    pub const NETWORK: u16 = 319;
+    pub const EPISODE_ORDERING: u16 = 322;
+    pub const CLEAR_LOGO: u16 = 323;
+    pub const COMMON_SENSE: u16 = 324;
+    pub const SQUARE_ART: u16 = 325;
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Extra(pub Vec<(Str, Str)>);
+
+impl Extra {
+    pub fn parse(raw: &str) -> Extra {
+        if raw.is_empty() {
+            return Extra::default();
+        }
+        if let Ok(serde_json::Value::Object(map)) = serde_json::from_str(raw) {
+            return Extra(
+                map.into_iter()
+                    .filter(|(k, _)| k != "url")
+                    .map(|(k, v)| {
+                        let v = match v {
+                            serde_json::Value::String(s) => s,
+                            other => other.to_string(),
+                        };
+                        (k.into(), v.into())
+                    })
+                    .collect(),
+            );
+        }
+        Extra(
+            raw.split('&')
+                .filter_map(|kv| kv.split_once('='))
+                .map(|(k, v)| (crate::util::url_decode(k).into(), crate::util::url_decode(v).into()))
+                .collect(),
+        )
+    }
+
+    pub fn to_db(&self) -> String {
+        if self.0.is_empty() {
+            return String::new();
+        }
+        let mut map = serde_json::Map::new();
+        let mut url = String::new();
+        for (k, v) in &self.0 {
+            map.insert(k.to_string(), v.to_string().into());
+            if !url.is_empty() {
+                url.push('&');
+            }
+            url.push_str(&crate::util::url_encode(k));
+            url.push('=');
+            url.push_str(&crate::util::url_encode(v));
+        }
+        map.insert("url".into(), url.into());
+        serde_json::Value::Object(map).to_string()
+    }
+
+    pub fn get(&self, k: &str) -> Option<&str> {
+        self.0.iter().find(|(n, _)| &**n == k).map(|(_, v)| &**v)
+    }
+
+    pub fn set(&mut self, k: &str, v: impl Into<Str>) {
+        let v = v.into();
+        match self.0.iter_mut().find(|(n, _)| &**n == k) {
+            Some(slot) => slot.1 = v,
+            None => {
+                let at = self.0.partition_point(|(n, _)| &**n < k);
+                self.0.insert(at, (k.into(), v));
+            }
+        }
+    }
+
+    pub fn remove(&mut self, k: &str) {
+        self.0.retain(|(n, _)| &**n != k);
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Tagging {
+    pub id: Id,
+    pub tag: Id,
+    pub index: i32,
+    pub text: Str,
+    pub start: Option<i64>,
+    pub end: Option<i64>,
+    pub thumb: Str,
+    pub created_at: i64,
+    pub extra: Extra,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Tag {
+    pub id: Id,
+    pub kind: u16,
+    pub name: Str,
+    pub thumb: Str,
+    pub key: Str,
+    pub value: Option<i64>,
+    pub item: Option<Id>,
+    pub parent: Option<Id>,
+    pub extra: Extra,
+    pub created_at: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Stream {
+    pub id: Id,
+    pub kind: u8,
+    pub url: Str,
+    pub codec: Str,
+    pub language: Str,
+    pub index: Option<i32>,
+    pub channels: Option<i32>,
+    pub bitrate: Option<i64>,
+    pub url_index: Option<i32>,
+    pub default: bool,
+    pub forced: bool,
+    pub extra: Extra,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Part {
+    pub id: Id,
+    pub directory: Option<Id>,
+    pub hash: Str,
+    pub subtitle_hash: Str,
+    pub file: Str,
+    pub index: Option<i32>,
+    pub size: i64,
+    pub duration: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+    pub extra: Extra,
+    pub streams: Vec<Stream>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Media {
+    pub id: Id,
+    pub location: Option<Id>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub size: i64,
+    pub duration: Option<i64>,
+    pub bitrate: Option<i64>,
+    pub container: Str,
+    pub video_codec: Str,
+    pub audio_codec: Str,
+    pub aspect: Option<f64>,
+    pub fps: Option<f64>,
+    pub channels: Option<i32>,
+    pub interlaced: bool,
+    pub optimized: bool,
+    pub color_trc: Str,
+    pub hints: Str,
+    pub analysis_version: i32,
+    pub proxy_type: Option<i32>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+    pub extra: Extra,
+    pub parts: Vec<Part>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Item {
+    pub id: Id,
+    pub section: Id,
+    pub parent: Id,
+    pub kind: u8,
+    pub guid: Str,
+    pub guid_key: u32,
+    pub slug: Str,
+    pub title: Str,
+    pub title_sort: Str,
+    pub sort_key: Str,
+    pub search_key: Str,
+    pub original_title: Str,
+    pub edition: Str,
+    pub studio: Str,
+    pub tagline: Str,
+    pub summary: Str,
+    pub content_rating: Str,
+    pub content_age: Option<i32>,
+    pub rating: Option<f64>,
+    pub rating_count: Option<i64>,
+    pub audience_rating: Option<f64>,
+    pub index: Option<i32>,
+    pub absolute_index: Option<i32>,
+    pub duration: Option<i64>,
+    pub year: Option<i32>,
+    pub released: Option<i64>,
+    pub available_at: Option<i64>,
+    pub thumb: Str,
+    pub art: Str,
+    pub banner: Str,
+    pub theme: Str,
+    pub clear_logo: Str,
+    pub square_art: Str,
+    pub user_fields: Str,
+    pub hash: Str,
+    pub added_at: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub refreshed_at: i64,
+    pub changed_at: i64,
+    pub deleted_at: Option<i64>,
+    pub extra: Extra,
+    pub tags: Vec<Tagging>,
+    pub media: Vec<Media>,
+    pub children: Vec<Id>,
+}
+
+impl Item {
+    pub fn is_locked(&self, field: &str) -> bool {
+        self.user_fields
+            .strip_prefix("lockedFields=")
+            .is_some_and(|f| f.split('|').any(|n| n == field))
+    }
+
+    pub fn locked_fields(&self) -> impl Iterator<Item = &str> {
+        self.user_fields
+            .strip_prefix("lockedFields=")
+            .unwrap_or("")
+            .split('|')
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn parts(&self) -> impl Iterator<Item = &Part> {
+        self.media.iter().flat_map(|m| m.parts.iter())
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Location {
+    pub id: Id,
+    pub path: Str,
+    pub available: bool,
+    pub scanned_at: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Section {
+    pub id: Id,
+    pub name: Str,
+    pub kind: u8,
+    pub language: Str,
+    pub agent: Str,
+    pub scanner: Str,
+    pub uuid: Str,
+    pub thumb: Str,
+    pub art: Str,
+    pub user_fields: Extra,
+    pub agent_group: Option<Id>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub scanned_at: i64,
+    pub content_changed_at: i64,
+    pub locations: Vec<Location>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Directory {
+    pub id: Id,
+    pub section: Id,
+    pub parent: Id,
+    pub path: Str,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Watch {
+    pub db_id: Id,
+    pub rating: Option<f64>,
+    pub last_rated_at: Option<i64>,
+    pub offset: i64,
+    pub count: i64,
+    pub last_viewed_at: Option<i64>,
+    pub skip_count: i64,
+    pub last_skipped_at: Option<i64>,
+    pub updated_at: i64,
+    pub extra: Extra,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct View {
+    pub id: Id,
+    pub account: Id,
+    pub guid: Str,
+    pub kind: u8,
+    pub section: Option<Id>,
+    pub grandparent_title: Str,
+    pub parent_index: Option<i32>,
+    pub parent_title: Str,
+    pub index: Option<i32>,
+    pub title: Str,
+    pub thumb: Str,
+    pub viewed_at: i64,
+    pub grandparent_guid: Str,
+    pub released: Option<i64>,
+    pub device: Option<Id>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Account {
+    pub id: Id,
+    pub name: Str,
+    pub audio_language: Str,
+    pub subtitle_language: Str,
+    pub auto_audio: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Device {
+    pub id: Id,
+    pub identifier: Str,
+    pub name: Str,
+    pub platform: Str,
+    pub created_at: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Generator {
+    pub id: Id,
+    pub playlist: Id,
+    pub item: Option<Id>,
+    pub uri: Str,
+    pub limit: Option<i64>,
+    pub continuous: bool,
+    pub order: f64,
+    pub recursive: bool,
+    pub kind: i32,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub extra: Extra,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PartChoice {
+    pub audio: Option<Id>,
+    pub subtitle: Option<Id>,
+}
+
+#[derive(Default)]
+pub struct Library {
+    pub items: FxHashMap<Id, Item>,
+    pub sections: Vec<Section>,
+    pub tags: FxHashMap<Id, Tag>,
+    pub tag_index: FxHashMap<(u16, Str), Id>,
+    pub collected: FxHashMap<Id, Vec<Id>>,
+    pub by_section: FxHashMap<(Id, u8), Vec<Id>>,
+    pub by_guid: FxHashMap<Str, Vec<Id>>,
+    pub guid_keys: FxHashMap<Str, u32>,
+    pub part_owner: FxHashMap<Id, Id>,
+    pub media_owner: FxHashMap<Id, Id>,
+    pub stream_owner: FxHashMap<Id, Id>,
+    pub directories: FxHashMap<Id, Directory>,
+    pub watches: FxHashMap<(Id, u32), Watch>,
+    pub views: Vec<View>,
+    pub accounts: Vec<Account>,
+    pub devices: Vec<Device>,
+    pub generators: FxHashMap<Id, Vec<Generator>>,
+    pub extras: FxHashMap<Id, Vec<Id>>,
+    pub relations: Vec<(Id, Id, u8)>,
+    pub part_choices: FxHashMap<(Id, Id), PartChoice>,
+    pub change: i64,
+}

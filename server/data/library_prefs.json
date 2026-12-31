@@ -1,0 +1,545 @@
+{
+ "section": {
+  "movie": [
+   {
+    "id": "hidden",
+    "label": "Visibility",
+    "type": "int",
+    "default": "0",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:Include in home screen and global search|1:Exclude from home screen|2:Exclude from home screen and global search"
+   },
+   {
+    "id": "enableCinemaTrailers",
+    "label": "Enable Cinema Trailers",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "country",
+    "label": "Certification Country",
+    "type": "text",
+    "default": "US",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "{countries}"
+   },
+   {
+    "id": "originalTitles",
+    "label": "Use original titles",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "localizedArtwork",
+    "label": "Prefer artwork based on library language",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "useLocalAssets",
+    "label": "Use local assets",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "respectTags",
+    "label": "Prefer local metadata",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "useExternalExtras",
+    "label": "Find extras",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "skipNonTrailerExtras",
+    "label": "Only show trailers",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "useRedbandTrailers",
+    "label": "Allow red band trailers",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "includeExtrasWithLocalizedSubtitles",
+    "label": "Localized subtitles",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "includeAdultContent",
+    "label": "Allow matching to explicit content",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "autoCollectionThreshold",
+    "label": "Minimum automatic collection size",
+    "type": "int",
+    "default": "0",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:Disabled|1:1|2:2|3:3|4:4"
+   },
+   {
+    "id": "ratingsSource",
+    "label": "Ratings Source",
+    "type": "text",
+    "default": "rottentomatoes",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "rottentomatoes:Rotten Tomatoes|imdb:IMDb|themoviedb:The Movie Database"
+   },
+   {
+    "id": "enableBIFGeneration",
+    "label": "Enable video preview thumbnails",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "collectionMode",
+    "label": "Collections",
+    "type": "int",
+    "default": "2",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:Hide collections but show their items|1:Hide items which are in collections|2:Show collections and their items"
+   }
+  ],
+  "show": [
+   {
+    "id": "hidden",
+    "label": "Visibility",
+    "type": "int",
+    "default": "0",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:Include in home screen and global search|1:Exclude from home screen|2:Exclude from home screen and global search"
+   },
+   {
+    "id": "episodeSort",
+    "label": "Episode sorting",
+    "type": "text",
+    "default": "-1",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:Oldest first|1:Newest first"
+   },
+   {
+    "id": "country",
+    "label": "Certification Country",
+    "type": "text",
+    "default": "US",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "{countries}"
+   },
+   {
+    "id": "showOrdering",
+    "label": "Episode ordering",
+    "type": "text",
+    "default": "tmdbAiring",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "tmdbAiring:The Movie Database|aired:Alternate"
+   },
+   {
+    "id": "useSeasonTitles",
+    "label": "Use season titles",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "originalTitles",
+    "label": "Use original titles",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "localizedArtwork",
+    "label": "Prefer artwork based on library language",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "useLocalAssets",
+    "label": "Use local assets",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "respectTags",
+    "label": "Prefer local metadata",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "useExternalExtras",
+    "label": "Find extras",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "skipNonTrailerExtras",
+    "label": "Only show trailers",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "useRedbandTrailers",
+    "label": "Allow red band trailers",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "includeExtrasWithLocalizedSubtitles",
+    "label": "Localized subtitles",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "includeAdultContent",
+    "label": "Allow matching to explicit content",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "enableBIFGeneration",
+    "label": "Enable video preview thumbnails",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "collectionMode",
+    "label": "Collections",
+    "type": "int",
+    "default": "2",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:Hide collections but show their items|1:Hide items which are in collections|2:Show collections and their items"
+   },
+   {
+    "id": "flattenSeasons",
+    "label": "Seasons",
+    "type": "int",
+    "default": "0",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:Show|2:Hide for single-season series|1:Hide"
+   }
+  ],
+  "artist": [
+   {
+    "id": "hidden",
+    "label": "Visibility",
+    "type": "int",
+    "default": "0",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:Include in home screen and global search|1:Exclude from home screen|2:Exclude from home screen and global search"
+   },
+   {
+    "id": "albumSort",
+    "label": "Album sorting",
+    "type": "text",
+    "default": "-1",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:Newest first|1:Oldest first|2:By name"
+   },
+   {
+    "id": "respectTags",
+    "label": "Prefer local metadata",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "enableTrackOffsets",
+    "label": "Store track progress",
+    "type": "bool",
+    "default": "false",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "augmentWithSharedContent",
+    "label": "Include related content from shared libraries",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "artistBios",
+    "label": "Artist Bios",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "albumReviews",
+    "label": "Album Reviews and Critic Ratings",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "popularTracks",
+    "label": "Popular Tracks",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   },
+   {
+    "id": "genres",
+    "label": "Genres",
+    "type": "int",
+    "default": "1",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:None|1:Plex Music|2:Embedded Tags"
+   },
+   {
+    "id": "albumPosters",
+    "label": "Album Art",
+    "type": "int",
+    "default": "1",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "2:Plex Music Only|3:Local Files Only|1:Both Plex Music and Local Files"
+   }
+  ],
+  "photo": [
+   {
+    "id": "hidden",
+    "label": "Visibility",
+    "type": "int",
+    "default": "0",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:Include in home screen and global search|1:Exclude from home screen|2:Exclude from home screen and global search"
+   },
+   {
+    "id": "enableBIFGeneration",
+    "label": "Enable video preview thumbnails",
+    "type": "bool",
+    "default": "true",
+    "hidden": false,
+    "advanced": false
+   }
+  ]
+ },
+ "item": {
+  "movie": [
+   {
+    "id": "languageOverride",
+    "label": "Metadata language",
+    "type": "text",
+    "default": "",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "{languages}"
+   },
+   {
+    "id": "useOriginalTitle",
+    "label": "Use original title",
+    "type": "int",
+    "default": "-1",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "-1:Library default|0:No|1:Yes"
+   }
+  ],
+  "show": [
+   {
+    "id": "episodeSort",
+    "label": "Episode sorting",
+    "type": "text",
+    "default": "-1",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "-1:Library default|0:Oldest first|1:Newest first"
+   },
+   {
+    "id": "autoDeletionItemPolicyUnwatchedLibrary",
+    "label": "Keep",
+    "type": "int",
+    "default": "0",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:All episodes|5:5 latest episodes|3:3 latest episodes|1:Latest episode|-3:Episodes added in the past 3 days|-7:Episodes added in the past 7 days|-30:Episodes added in the past 30 days"
+   },
+   {
+    "id": "autoDeletionItemPolicyWatchedLibrary",
+    "label": "Delete episodes after playing",
+    "type": "int",
+    "default": "0",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "0:Never|1:After a day|7:After a week|30:After a month|100:On next refresh"
+   },
+   {
+    "id": "flattenSeasons",
+    "label": "Seasons",
+    "type": "int",
+    "default": "-1",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "-1:Library default|0:Show|1:Hide"
+   },
+   {
+    "id": "showOrdering",
+    "label": "Episode ordering",
+    "type": "text",
+    "default": "",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": ":Library default|tmdbAiring:The Movie Database (Aired)|tvdbAiring:Deprecated - TheTVDB (Aired)"
+   },
+   {
+    "id": "languageOverride",
+    "label": "Metadata language",
+    "type": "text",
+    "default": "",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "{languages}"
+   },
+   {
+    "id": "useOriginalTitle",
+    "label": "Use original title",
+    "type": "int",
+    "default": "-1",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "-1:Library default|0:No|1:Yes"
+   },
+   {
+    "id": "audioLanguage",
+    "label": "Preferred audio language",
+    "type": "text",
+    "default": "",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": ":Account default|en:English|fr:Français|ca-ES:català|cs-CZ:Čeština|da-DK:Dansk|de-DE:Deutsch|et-EE:eesti|en-US:English|en-AU:English (Australia)|en-CA:English (Canada)|en-GB:English (UK)|es-ES:Español|es-MX:Español (México)|fr-FR:Français|fr-CA:Français (Canada)|hr-HR:Hrvatski|id-ID:Indonesia|is-IS:íslenska|it-IT:Italiano|lv-LV:latviešu|lt-LT:lietuvių|hu-HU:magyar|nl-NL:Nederlands|nb-NO:norsk bokmål|pl-PL:polski|pt-BR:Português|pt-PT:Português (Portugal)|ro-RO:română|sk-SK:Slovenčina|fi-FI:Suomi|sv-SE:Svenska|vi-VN:Tiếng Việt|tr-TR:Türkçe|el-GR:Ελληνικά|bg-BG:български|ru-RU:Русский|uk-UA:Українська|he-IL:עברית|ar-SA:العربية (المملكة العربية السعودية)|fa-IR:فارسی|hi-IN:हिन्दी|th-TH:ไทย|ko-KR:한국어|zh-CN:中文|zh-HK:中文（中國香港）|zh-TW:中文（台灣）|ja-JP:日本語"
+   },
+   {
+    "id": "subtitleLanguage",
+    "label": "Preferred subtitle language",
+    "type": "text",
+    "default": "",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": ":Account default|en:English|fr:Français|ca-ES:català|cs-CZ:Čeština|da-DK:Dansk|de-DE:Deutsch|et-EE:eesti|en-US:English|en-AU:English (Australia)|en-CA:English (Canada)|en-GB:English (UK)|es-ES:Español|es-MX:Español (México)|fr-FR:Français|fr-CA:Français (Canada)|hr-HR:Hrvatski|id-ID:Indonesia|is-IS:íslenska|it-IT:Italiano|lv-LV:latviešu|lt-LT:lietuvių|hu-HU:magyar|nl-NL:Nederlands|nb-NO:norsk bokmål|pl-PL:polski|pt-BR:Português|pt-PT:Português (Portugal)|ro-RO:română|sk-SK:Slovenčina|fi-FI:Suomi|sv-SE:Svenska|vi-VN:Tiếng Việt|tr-TR:Türkçe|el-GR:Ελληνικά|bg-BG:български|ru-RU:Русский|uk-UA:Українська|he-IL:עברית|ar-SA:العربية (المملكة العربية السعودية)|fa-IR:فارسی|hi-IN:हिन्दी|th-TH:ไทย|ko-KR:한국어|zh-CN:中文|zh-HK:中文（中國香港）|zh-TW:中文（台灣）|ja-JP:日本語"
+   },
+   {
+    "id": "subtitleMode",
+    "label": "Auto-select subtitle mode",
+    "type": "int",
+    "default": "-1",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "-1:Account default|0:Manually selected|1:Shown with foreign audio|2:Always enabled"
+   }
+  ],
+  "season": [
+   {
+    "id": "audioLanguage",
+    "label": "Preferred audio language",
+    "type": "text",
+    "default": "",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": ":Series default|en:English|fr:Français|ca-ES:català|cs-CZ:Čeština|da-DK:Dansk|de-DE:Deutsch|et-EE:eesti|en-US:English|en-AU:English (Australia)|en-CA:English (Canada)|en-GB:English (UK)|es-ES:Español|es-MX:Español (México)|fr-FR:Français|fr-CA:Français (Canada)|hr-HR:Hrvatski|id-ID:Indonesia|is-IS:íslenska|it-IT:Italiano|lv-LV:latviešu|lt-LT:lietuvių|hu-HU:magyar|nl-NL:Nederlands|nb-NO:norsk bokmål|pl-PL:polski|pt-BR:Português|pt-PT:Português (Portugal)|ro-RO:română|sk-SK:Slovenčina|fi-FI:Suomi|sv-SE:Svenska|vi-VN:Tiếng Việt|tr-TR:Türkçe|el-GR:Ελληνικά|bg-BG:български|ru-RU:Русский|uk-UA:Українська|he-IL:עברית|ar-SA:العربية (المملكة العربية السعودية)|fa-IR:فارسی|hi-IN:हिन्दी|th-TH:ไทย|ko-KR:한국어|zh-CN:中文|zh-HK:中文（中國香港）|zh-TW:中文（台灣）|ja-JP:日本語"
+   },
+   {
+    "id": "subtitleLanguage",
+    "label": "Preferred subtitle language",
+    "type": "text",
+    "default": "",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": ":Series default|en:English|fr:Français|ca-ES:català|cs-CZ:Čeština|da-DK:Dansk|de-DE:Deutsch|et-EE:eesti|en-US:English|en-AU:English (Australia)|en-CA:English (Canada)|en-GB:English (UK)|es-ES:Español|es-MX:Español (México)|fr-FR:Français|fr-CA:Français (Canada)|hr-HR:Hrvatski|id-ID:Indonesia|is-IS:íslenska|it-IT:Italiano|lv-LV:latviešu|lt-LT:lietuvių|hu-HU:magyar|nl-NL:Nederlands|nb-NO:norsk bokmål|pl-PL:polski|pt-BR:Português|pt-PT:Português (Portugal)|ro-RO:română|sk-SK:Slovenčina|fi-FI:Suomi|sv-SE:Svenska|vi-VN:Tiếng Việt|tr-TR:Türkçe|el-GR:Ελληνικά|bg-BG:български|ru-RU:Русский|uk-UA:Українська|he-IL:עברית|ar-SA:العربية (المملكة العربية السعودية)|fa-IR:فارسی|hi-IN:हिन्दी|th-TH:ไทย|ko-KR:한국어|zh-CN:中文|zh-HK:中文（中國香港）|zh-TW:中文（台灣）|ja-JP:日本語"
+   },
+   {
+    "id": "subtitleMode",
+    "label": "Auto-select subtitle mode",
+    "type": "int",
+    "default": "-1",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "-1:Series default|0:Manually selected|1:Shown with foreign audio|2:Always enabled"
+   }
+  ],
+  "artist": [
+   {
+    "id": "albumSort",
+    "label": "Album sorting",
+    "type": "text",
+    "default": "-1",
+    "hidden": false,
+    "advanced": false,
+    "enumValues": "-1:Library default|0:Newest first|1:Oldest first|2:By name"
+   }
+  ],
+  "album": []
+ },
+ "countries": "AF:Afghanistan|AX:Åland Islands|AL:Albania|DZ:Algeria|AS:American Samoa|AD:Andorra|AO:Angola|AI:Anguilla|AQ:Antarctica|AG:Antigua & Barbuda|AR:Argentina|AM:Armenia|AW:Aruba|AU:Australia|AT:Austria|AZ:Azerbaijan|BS:Bahamas|BH:Bahrain|BD:Bangladesh|BB:Barbados|BY:Belarus|BE:Belgium|BZ:Belize|BJ:Benin|BM:Bermuda|BT:Bhutan|BO:Bolivia|BA:Bosnia & Herzegovina|BW:Botswana|BV:Bouvet Island|BR:Brazil|IO:British Indian Ocean Territory|VG:British Virgin Islands|BN:Brunei|BG:Bulgaria|BF:Burkina Faso|BI:Burundi|KH:Cambodia|CM:Cameroon|CA:Canada|IC:Canary Islands|CV:Cape Verde|BQ:Caribbean Netherlands|KY:Cayman Islands|CF:Central African Republic|EA:Ceuta & Melilla|TD:Chad|CL:Chile|CN:China|CX:Christmas Island|CC:Cocos (Keeling) Islands|CO:Colombia|KM:Comoros|CG:Congo - Brazzaville|CD:Congo - Kinshasa|CK:Cook Islands|CR:Costa Rica|CI:Côte d’Ivoire|HR:Croatia|CU:Cuba|CW:Curaçao|CY:Cyprus|CZ:Czechia|DK:Denmark|DG:Diego Garcia|DJ:Djibouti|DM:Dominica|DO:Dominican Republic|EC:Ecuador|EG:Egypt|SV:El Salvador|GQ:Equatorial Guinea|ER:Eritrea|EE:Estonia|SZ:Eswatini|ET:Ethiopia|FK:Falkland Islands|FO:Faroe Islands|FJ:Fiji|FI:Finland|FR:France|GF:French Guiana|PF:French Polynesia|TF:French Southern Territories|GA:Gabon|GM:Gambia|GE:Georgia|DE:Germany|GH:Ghana|GI:Gibraltar|GR:Greece|GL:Greenland|GD:Grenada|GP:Guadeloupe|GU:Guam|GT:Guatemala|GG:Guernsey|GN:Guinea|GW:Guinea-Bissau|GY:Guyana|HT:Haiti|HM:Heard & McDonald Islands|HN:Honduras|HK:Hong Kong SAR China|HU:Hungary|IS:Iceland|IN:India|ID:Indonesia|IR:Iran|IQ:Iraq|IE:Ireland|IM:Isle of Man|IL:Israel|IT:Italy|JM:Jamaica|JP:Japan|JE:Jersey|JO:Jordan|KZ:Kazakhstan|KE:Kenya|KI:Kiribati|XK:Kosovo|KW:Kuwait|KG:Kyrgyzstan|LA:Laos|LV:Latvia|LB:Lebanon|LS:Lesotho|LR:Liberia|LY:Libya|LI:Liechtenstein|LT:Lithuania|LU:Luxembourg|MO:Macao SAR China|MG:Madagascar|MW:Malawi|MY:Malaysia|MV:Maldives|ML:Mali|MT:Malta|MH:Marshall Islands|MQ:Martinique|MR:Mauritania|MU:Mauritius|YT:Mayotte|MX:Mexico|FM:Micronesia|MD:Moldova|MC:Monaco|MN:Mongolia|ME:Montenegro|MS:Montserrat|MA:Morocco|MZ:Mozambique|MM:Myanmar (Burma)|NA:Namibia|NR:Nauru|NP:Nepal|NL:Netherlands|NC:New Caledonia|NZ:New Zealand|NI:Nicaragua|NE:Niger|NG:Nigeria|NU:Niue|NF:Norfolk Island|KP:North Korea|MK:North Macedonia|MP:Northern Mariana Islands|NO:Norway|OM:Oman|PK:Pakistan|PW:Palau|PS:Palestinian Territories|PA:Panama|PG:Papua New Guinea|PY:Paraguay|PE:Peru|PH:Philippines|PN:Pitcairn Islands|PL:Poland|PT:Portugal|PR:Puerto Rico|QA:Qatar|RE:Réunion|RO:Romania|RU:Russia|RW:Rwanda|WS:Samoa|SM:San Marino|ST:São Tomé & Príncipe|SA:Saudi Arabia|SN:Senegal|RS:Serbia|SC:Seychelles|SL:Sierra Leone|SG:Singapore|SX:Sint Maarten|SK:Slovakia|SI:Slovenia|SB:Solomon Islands|SO:Somalia|ZA:South Africa|GS:South Georgia & South Sandwich Islands|KR:South Korea|SS:South Sudan|ES:Spain|LK:Sri Lanka|BL:St. Barthélemy|SH:St. Helena|KN:St. Kitts & Nevis|LC:St. Lucia|MF:St. Martin|PM:St. Pierre & Miquelon|VC:St. Vincent & Grenadines|SD:Sudan|SR:Suriname|SJ:Svalbard & Jan Mayen|SE:Sweden|CH:Switzerland|SY:Syria|TW:Taiwan|TJ:Tajikistan|TZ:Tanzania|TH:Thailand|TL:Timor-Leste|TG:Togo|TK:Tokelau|TO:Tonga|TT:Trinidad & Tobago|TN:Tunisia|TR:Turkey|TM:Turkmenistan|TC:Turks & Caicos Islands|TV:Tuvalu|UM:U.S. Outlying Islands|VI:U.S. Virgin Islands|UG:Uganda|UA:Ukraine|AE:United Arab Emirates|GB:United Kingdom|US:United States|UY:Uruguay|UZ:Uzbekistan|VU:Vanuatu|VA:Vatican City|VE:Venezuela|VN:Vietnam|WF:Wallis & Futuna|EH:Western Sahara|YE:Yemen|ZM:Zambia|ZW:Zimbabwe",
+ "languages": ":Library default|ca-ES:català|cs-CZ:Čeština|da-DK:Dansk|de-DE:Deutsch|et-EE:eesti|en-US:English|en-AU:English (Australia)|en-CA:English (Canada)|en-GB:English (UK)|es-ES:Español|es-MX:Español (México)|fr-FR:Français|fr-CA:Français (Canada)|hr-HR:Hrvatski|id-ID:Indonesia|is-IS:íslenska|it-IT:Italiano|lv-LV:latviešu|lt-LT:lietuvių|hu-HU:magyar|nl-NL:Nederlands|nb-NO:norsk bokmål|pl-PL:polski|pt-BR:Português|pt-PT:Português (Portugal)|ro-RO:română|sk-SK:Slovenčina|fi-FI:Suomi|sv-SE:Svenska|vi-VN:Tiếng Việt|tr-TR:Türkçe|el-GR:Ελληνικά|bg-BG:български|ru-RU:Русский|uk-UA:Українська|he-IL:עברית|ar-SA:العربية (المملكة العربية السعودية)|fa-IR:فارسی|hi-IN:हिन्दी|th-TH:ไทย|ko-KR:한국어|zh-CN:中文|zh-HK:中文（中國香港）|zh-TW:中文（台灣）|ja-JP:日本語"
+}

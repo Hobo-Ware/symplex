@@ -1,0 +1,7 @@
+target/
+node_modules/
+web/dist/
+web/.svelte-kit/
+*.log
+.DS_Store
+/dev-data/

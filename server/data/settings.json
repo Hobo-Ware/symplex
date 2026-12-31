@@ -1,0 +1,2590 @@
+[
+ {
+  "id": "FriendlyName",
+  "type": "text",
+  "label": "Friendly name",
+  "defaultValue": "",
+  "category": "identity",
+  "group": "general"
+ },
+ {
+  "id": "sendCrashReports",
+  "type": "bool",
+  "label": "Send crash reports to Plex",
+  "defaultValue": true,
+  "category": "diagnostics",
+  "group": "general"
+ },
+ {
+  "id": "FSEventLibraryUpdatesEnabled",
+  "type": "bool",
+  "label": "Scan my library automatically",
+  "defaultValue": false,
+  "category": "scanning",
+  "group": "library"
+ },
+ {
+  "id": "FSEventLibraryPartialScanEnabled",
+  "type": "bool",
+  "label": "Run a partial scan when changes are detected",
+  "defaultValue": false,
+  "category": "scanning",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "watchMusicSections",
+  "type": "bool",
+  "label": "Include music libraries in automatic updates",
+  "defaultValue": false,
+  "category": "scanning",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  },
+  "DependsOn": [
+   {
+    "id": "FSEventLibraryUpdatesEnabled",
+    "value": true
+   }
+  ]
+ },
+ {
+  "id": "ScheduledLibraryUpdateInterval",
+  "type": "int",
+  "label": "Library scan interval",
+  "defaultValue": 0,
+  "category": "scanning",
+  "group": "library",
+  "Enum": [
+   {
+    "value": 0,
+    "label": "never"
+   },
+   {
+    "value": 900,
+    "label": "every 15 minutes"
+   },
+   {
+    "value": 1800,
+    "label": "every 30 minutes"
+   },
+   {
+    "value": 3600,
+    "label": "hourly"
+   },
+   {
+    "value": 7200,
+    "label": "every 2 hours"
+   },
+   {
+    "value": 21600,
+    "label": "every 6 hours"
+   },
+   {
+    "value": 43200,
+    "label": "every 12 hours"
+   },
+   {
+    "value": 86400,
+    "label": "daily"
+   }
+  ]
+ },
+ {
+  "id": "autoEmptyTrash",
+  "type": "bool",
+  "label": "Empty trash automatically after every scan",
+  "defaultValue": true,
+  "category": "cleanup",
+  "group": "library"
+ },
+ {
+  "id": "allowMediaDeletion",
+  "type": "bool",
+  "label": "Allow media deletion",
+  "defaultValue": true,
+  "category": "security",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "allowMediaDeletionLanOnly",
+  "type": "bool",
+  "defaultValue": false,
+  "group": "library",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "OnDeckWindow",
+  "type": "int",
+  "label": "Weeks to consider for Continue Watching",
+  "defaultValue": 16,
+  "category": "hubs",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "OnDeckLimit",
+  "type": "int",
+  "label": "Maximum number of Continue Watching items which will appear.",
+  "defaultValue": 40,
+  "category": "hubs",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "OnDeckIncludePremieres",
+  "type": "bool",
+  "label": "Include season premieres in Continue Watching",
+  "defaultValue": true,
+  "category": "hubs",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "LibraryVideoPlayedThreshold",
+  "type": "int",
+  "label": "Video played threshold",
+  "defaultValue": 90,
+  "category": "watchState",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  },
+  "Enum": [
+   {
+    "value": 70,
+    "label": "70%"
+   },
+   {
+    "value": 75,
+    "label": "75%"
+   },
+   {
+    "value": 80,
+    "label": "80%"
+   },
+   {
+    "value": 85,
+    "label": "85%"
+   },
+   {
+    "value": 90,
+    "label": "90%"
+   },
+   {
+    "value": 95,
+    "label": "95%"
+   }
+  ]
+ },
+ {
+  "id": "LibraryVideoPlayedAtBehaviour",
+  "type": "text",
+  "label": "Video play completion behaviour",
+  "defaultValue": "3",
+  "category": "watchState",
+  "group": "library",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ],
+  "Enum": [
+   {
+    "value": "0",
+    "label": "at selected threshold percentage"
+   },
+   {
+    "value": "1",
+    "label": "at final credits marker position"
+   },
+   {
+    "value": "2",
+    "label": "at first credits marker position"
+   },
+   {
+    "value": "3",
+    "label": "earliest between threshold percent and first credits marker"
+   }
+  ]
+ },
+ {
+  "id": "SmartShuffleMusic",
+  "type": "bool",
+  "label": "Enable smart shuffling on artists and smart music playlists",
+  "defaultValue": true,
+  "category": "music",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "MusicSeparateAlbumTypes",
+  "type": "bool",
+  "label": "Group albums by type",
+  "defaultValue": true,
+  "category": "music",
+  "group": "library",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ]
+ },
+ {
+  "id": "LibraryDefaultVisibility",
+  "type": "int",
+  "defaultValue": 0,
+  "group": "library",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "CinemaTrailersType",
+  "type": "int",
+  "label": "Choose Cinema Trailers from",
+  "defaultValue": 1,
+  "category": "trailers",
+  "group": "extras",
+  "Enum": [
+   {
+    "value": 0,
+    "label": "All movies"
+   },
+   {
+    "value": 1,
+    "label": "Only unwatched movies"
+   }
+  ]
+ },
+ {
+  "id": "CinemaTrailersFromLibrary",
+  "type": "bool",
+  "label": "Include Cinema Trailers from movies in my library",
+  "defaultValue": true,
+  "category": "trailers",
+  "group": "extras"
+ },
+ {
+  "id": "CinemaTrailersFromTheater",
+  "type": "bool",
+  "label": "Include Cinema Trailers from new and upcoming movies in theaters",
+  "defaultValue": false,
+  "category": "trailers",
+  "group": "extras",
+  "Flags": {
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ]
+ },
+ {
+  "id": "CinemaTrailersFromBluRay",
+  "type": "bool",
+  "label": "Include Cinema Trailers from new and upcoming movies on Blu-ray",
+  "defaultValue": false,
+  "category": "trailers",
+  "group": "extras",
+  "Flags": {
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ]
+ },
+ {
+  "id": "CinemaTrailersIncludeEnglish",
+  "type": "bool",
+  "label": "Always include English language Cinema Trailers for trailers of movies not in my library.",
+  "defaultValue": true,
+  "category": "trailers",
+  "group": "extras"
+ },
+ {
+  "id": "CinemaTrailersPrerollID",
+  "type": "text",
+  "label": "Movie pre-roll video",
+  "defaultValue": "",
+  "category": "preroll",
+  "group": "extras",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "GlobalMusicVideoPath",
+  "type": "text",
+  "label": "Global music videos path",
+  "defaultValue": "",
+  "category": "paths",
+  "group": "extras",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "iTunesSharingEnabled",
+  "type": "bool",
+  "label": "Enable iTunes plugin",
+  "defaultValue": false,
+  "category": "itunes",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "iTunesLibraryXmlPath",
+  "type": "text",
+  "label": "iTunes library XML path",
+  "defaultValue": "",
+  "category": "itunes",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "AllowLegacyAgents",
+  "type": "bool",
+  "label": "Show legacy agents during library setup",
+  "defaultValue": false,
+  "category": "metadata",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "MachineIdentifier",
+  "type": "text",
+  "label": "A unique identifier for the machine",
+  "value": "47ecec6d-46bd-48a6-88ca-93d2aa834625",
+  "defaultValue": "",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "AllowHighOutputBitrates",
+  "type": "bool",
+  "defaultValue": true,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "ConfigurationUrl",
+  "type": "text",
+  "label": "Web Manager URL",
+  "defaultValue": "/web",
+  "group": "network",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "AcceptedEULA",
+  "type": "bool",
+  "label": "Has the user accepted the EULA",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "LanguageInCloud",
+  "type": "bool",
+  "label": "Use language preferences from plex.tv",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "ArticleStrings",
+  "type": "text",
+  "label": "Comma-separated list of strings considered articles when sorting titles. A server restart is required for a change to take effect.",
+  "defaultValue": "the,das,der,a,an,el,la",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderVideoResolutionLimit",
+  "type": "text",
+  "label": "Maximum video output resolution for the transcoder",
+  "defaultValue": "0x0",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderPhotoFileSizeLimitMiB",
+  "type": "int",
+  "defaultValue": 100,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "EnableIPv6",
+  "type": "bool",
+  "defaultValue": true,
+  "group": "network",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "IPNetworkType",
+  "type": "text",
+  "label": "Client Network",
+  "value": "dualstack",
+  "defaultValue": "dualstack",
+  "category": "connectivity",
+  "group": "network",
+  "Flags": {
+   "advanced": true
+  },
+  "Enum": [
+   {
+    "value": "v4only",
+    "label": "IPv4 Only"
+   },
+   {
+    "value": "v6only",
+    "label": "IPv6 Only"
+   },
+   {
+    "value": "dualstack",
+    "label": "IPv4 and IPv6"
+   }
+  ]
+ },
+ {
+  "id": "secureConnections",
+  "type": "int",
+  "label": "Secure connections",
+  "defaultValue": 1,
+  "category": "security",
+  "group": "network",
+  "Flags": {
+   "advanced": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ],
+  "Enum": [
+   {
+    "value": 1,
+    "label": "Preferred"
+   },
+   {
+    "value": 0,
+    "label": "Required"
+   }
+  ]
+ },
+ {
+  "id": "customCertificatePath",
+  "type": "text",
+  "label": "Custom certificate location",
+  "defaultValue": "",
+  "category": "certificates",
+  "group": "network",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "customCertificateKey",
+  "type": "text",
+  "label": "Custom certificate encryption key",
+  "defaultValue": "",
+  "category": "certificates",
+  "group": "network",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "customCertificateDomain",
+  "type": "text",
+  "label": "Custom certificate domain",
+  "defaultValue": "",
+  "category": "certificates",
+  "group": "network",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "PreferredNetworkInterface",
+  "type": "text",
+  "label": "Preferred network interface",
+  "defaultValue": "",
+  "category": "connectivity",
+  "group": "network",
+  "Flags": {
+   "advanced": true
+  },
+  "Enum": [
+   {
+    "value": "",
+    "label": "Any"
+   },
+   {
+    "value": "eth0",
+    "label": "eth0 (172.17.0.3)"
+   }
+  ]
+ },
+ {
+  "id": "DisableTLSv1_0",
+  "type": "bool",
+  "label": "Strict TLS configuration",
+  "defaultValue": false,
+  "category": "security",
+  "group": "network",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "allowedHttpOrigins",
+  "type": "text",
+  "defaultValue": "",
+  "group": "network",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "requestLimitsScale",
+  "type": "double",
+  "defaultValue": 1.0,
+  "group": "network",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "GdmEnabled",
+  "type": "bool",
+  "label": "Enable local network discovery (GDM)",
+  "defaultValue": true,
+  "category": "discovery",
+  "group": "network"
+ },
+ {
+  "id": "PublishServerOnPlexOnlineKey",
+  "type": "bool",
+  "label": "Publish server on Plex Online",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "PlexOnlineMail",
+  "type": "text",
+  "defaultValue": "",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "PlexOnlineUrl",
+  "type": "text",
+  "defaultValue": "https://servers.plex.tv",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "PlexWebDesktopUrl",
+  "type": "text",
+  "defaultValue": "https://app.plex.tv/desktop",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "PlexWebAuthUrl",
+  "type": "text",
+  "defaultValue": "https://app.plex.tv/auth",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "EnablePinAuth",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "ManualPortMappingMode",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "ManualPortMappingPort",
+  "type": "int",
+  "defaultValue": 32400,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "LastAutomaticMappedPort",
+  "type": "int",
+  "defaultValue": 0,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "PushNotificationsEnabled",
+  "type": "bool",
+  "label": "Push Notifications",
+  "defaultValue": false,
+  "category": "notifications",
+  "group": "general",
+  "Flags": {
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ]
+ },
+ {
+  "id": "TranscoderQuality",
+  "type": "int",
+  "label": "Transcoder quality",
+  "defaultValue": 0,
+  "category": "encoding",
+  "group": "transcoder",
+  "Enum": [
+   {
+    "value": 0,
+    "label": "Automatic"
+   },
+   {
+    "value": 1,
+    "label": "Prefer higher speed encoding"
+   },
+   {
+    "value": 2,
+    "label": "Prefer higher quality encoding"
+   },
+   {
+    "value": 3,
+    "label": "Make my CPU hurt"
+   }
+  ]
+ },
+ {
+  "id": "SegmentedTranscoderTimeout",
+  "type": "int",
+  "label": "Segmented transcoder timeout",
+  "defaultValue": 20,
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderTempDirectory",
+  "type": "text",
+  "label": "Transcoder temporary directory",
+  "value": "/transcode",
+  "defaultValue": "",
+  "category": "paths",
+  "group": "transcoder",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "DownloadsTempDirectory",
+  "type": "text",
+  "label": "Downloads temporary directory",
+  "defaultValue": "",
+  "category": "paths",
+  "group": "transcoder",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "TranscoderDefaultDuration",
+  "type": "int",
+  "label": "Transcoder default duration",
+  "defaultValue": 120,
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderThrottleBuffer",
+  "type": "int",
+  "label": "Transcoder default throttle buffer",
+  "defaultValue": 60,
+  "category": "performance",
+  "group": "transcoder",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "TranscoderPruneBuffer",
+  "type": "int",
+  "label": "Transcoder default prune buffer",
+  "defaultValue": 300,
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderLivePruneBuffer",
+  "type": "int",
+  "defaultValue": 5400,
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderH264Preset",
+  "type": "text",
+  "defaultValue": "veryfast",
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderH264BackgroundPreset",
+  "type": "text",
+  "label": "Background transcoding x264 preset",
+  "defaultValue": "veryfast",
+  "category": "encoding",
+  "group": "transcoder",
+  "Flags": {
+   "advanced": true
+  },
+  "Enum": [
+   {
+    "value": "ultrafast",
+    "label": "Ultra fast"
+   },
+   {
+    "value": "superfast",
+    "label": "Super fast"
+   },
+   {
+    "value": "veryfast",
+    "label": "Very fast"
+   },
+   {
+    "value": "faster",
+    "label": "Faster"
+   },
+   {
+    "value": "fast",
+    "label": "Fast"
+   },
+   {
+    "value": "medium",
+    "label": "Medium"
+   },
+   {
+    "value": "slow",
+    "label": "Slow"
+   },
+   {
+    "value": "slower",
+    "label": "Slower"
+   },
+   {
+    "value": "veryslow",
+    "label": "Very slow"
+   }
+  ]
+ },
+ {
+  "id": "TranscoderH264Options",
+  "type": "text",
+  "defaultValue": "",
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderH264OptionsOverride",
+  "type": "text",
+  "defaultValue": "",
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderH264MinimumCRF",
+  "type": "double",
+  "defaultValue": 16.0,
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderLogLevel",
+  "type": "text",
+  "defaultValue": "error",
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  },
+  "Enum": [
+   {
+    "value": "quiet",
+    "label": "quiet"
+   },
+   {
+    "value": "panic",
+    "label": "panic"
+   },
+   {
+    "value": "fatal",
+    "label": "fatal"
+   },
+   {
+    "value": "error",
+    "label": "error"
+   },
+   {
+    "value": "warning",
+    "label": "warning"
+   },
+   {
+    "value": "info",
+    "label": "info"
+   },
+   {
+    "value": "verbose",
+    "label": "verbose"
+   },
+   {
+    "value": "debug",
+    "label": "debug"
+   }
+  ]
+ },
+ {
+  "id": "TranscoderSessionLogLevel",
+  "type": "text",
+  "defaultValue": "quiet",
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  },
+  "Enum": [
+   {
+    "value": "quiet",
+    "label": "quiet"
+   },
+   {
+    "value": "panic",
+    "label": "panic"
+   },
+   {
+    "value": "fatal",
+    "label": "fatal"
+   },
+   {
+    "value": "error",
+    "label": "error"
+   },
+   {
+    "value": "warning",
+    "label": "warning"
+   },
+   {
+    "value": "info",
+    "label": "info"
+   },
+   {
+    "value": "verbose",
+    "label": "verbose"
+   },
+   {
+    "value": "debug",
+    "label": "debug"
+   }
+  ]
+ },
+ {
+  "id": "TranscoderToneMapping",
+  "type": "bool",
+  "label": "Enable HDR tone mapping",
+  "defaultValue": true,
+  "category": "toneMapping",
+  "group": "transcoder",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ]
+ },
+ {
+  "id": "TranscoderToneMappingAgorithm",
+  "type": "text",
+  "label": "Tonemapping Algorithm",
+  "defaultValue": "hable",
+  "category": "toneMapping",
+  "group": "transcoder",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "DependsOn": [
+   {
+    "id": "TranscoderToneMapping",
+    "value": true
+   }
+  ],
+  "Enum": [
+   {
+    "value": "linear",
+    "label": "linear"
+   },
+   {
+    "value": "gamma",
+    "label": "gamma"
+   },
+   {
+    "value": "clip",
+    "label": "clip"
+   },
+   {
+    "value": "reinhard",
+    "label": "reinhard"
+   },
+   {
+    "value": "hable",
+    "label": "hable"
+   },
+   {
+    "value": "mobius",
+    "label": "mobius"
+   }
+  ]
+ },
+ {
+  "id": "TranscoderInputTracing",
+  "type": "bool",
+  "defaultValue": false,
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderPersistSessionDirs",
+  "type": "bool",
+  "defaultValue": false,
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderCanOnlyRemuxVideo",
+  "type": "bool",
+  "label": "Disable video stream transcoding",
+  "defaultValue": false,
+  "category": "encoding",
+  "group": "transcoder",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "HardwareAcceleratedCodecs",
+  "type": "bool",
+  "label": "Use hardware acceleration when available",
+  "defaultValue": false,
+  "category": "hardwareAcceleration",
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ]
+ },
+ {
+  "id": "HardwareAcceleratedEncoders",
+  "type": "bool",
+  "label": "Use hardware-accelerated video encoding",
+  "defaultValue": true,
+  "category": "hardwareAcceleration",
+  "group": "transcoder",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "DependsOn": [
+   {
+    "id": "HardwareAcceleratedCodecs",
+    "value": true
+   }
+  ]
+ },
+ {
+  "id": "TranscoderHEVCEncoding",
+  "type": "bool",
+  "defaultValue": false,
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TranscoderHEVCEncodingMode",
+  "type": "text",
+  "label": "Enable HEVC video Encoding",
+  "defaultValue": "hevc-sources",
+  "category": "encoding",
+  "group": "transcoder",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "hardware"
+   },
+   {
+    "type": "signIn"
+   }
+  ],
+  "DependsOn": [
+   {
+    "id": "HardwareAcceleratedEncoders",
+    "value": true
+   }
+  ],
+  "Enum": [
+   {
+    "value": "never",
+    "label": "Never"
+   },
+   {
+    "value": "hevc-sources",
+    "label": "HEVC/AV1 Sources Only"
+   },
+   {
+    "value": "always",
+    "label": "Always Available"
+   }
+  ]
+ },
+ {
+  "id": "TranscoderHEVCOptimize",
+  "type": "bool",
+  "label": "Enable HEVC Optimization",
+  "defaultValue": true,
+  "category": "encoding",
+  "group": "transcoder",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "DependsOn": [
+   {
+    "id": "TranscoderHEVCEncodingMode",
+    "value": "never",
+    "condition": "notEqual"
+   }
+  ]
+ },
+ {
+  "id": "SystemAudioCodecs",
+  "type": "bool",
+  "defaultValue": true,
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "HardwareDevicePath",
+  "type": "text",
+  "label": "Hardware transcoding device",
+  "defaultValue": "",
+  "category": "hardwareAcceleration",
+  "group": "transcoder",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "DependsOn": [
+   {
+    "id": "HardwareAcceleratedCodecs",
+    "value": true
+   }
+  ],
+  "Enum": [
+   {
+    "value": "",
+    "label": "Auto"
+   }
+  ]
+ },
+ {
+  "id": "VaapiDriver",
+  "type": "text",
+  "defaultValue": "",
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "VaapiKernelDriver",
+  "type": "text",
+  "defaultValue": "",
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "CLDriver",
+  "type": "text",
+  "defaultValue": "",
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "omxdecExtraOutBufs",
+  "type": "int",
+  "defaultValue": 0,
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "PluginsLaunchTimeout",
+  "type": "int",
+  "label": "Number of seconds to wait before a plugin times out",
+  "defaultValue": 180,
+  "group": "channels",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "DlnaEnabled",
+  "type": "bool",
+  "label": "Enable the DLNA server",
+  "defaultValue": false,
+  "category": "discovery",
+  "group": "dlna"
+ },
+ {
+  "id": "DlnaPlatinumLoggingLevel",
+  "type": "text",
+  "label": "DLNA server logging level",
+  "defaultValue": "OFF",
+  "group": "dlna",
+  "Flags": {
+   "hidden": true
+  },
+  "DependsOn": [
+   {
+    "id": "DlnaEnabled",
+    "value": true
+   }
+  ],
+  "Enum": [
+   {
+    "value": "OFF",
+    "label": "OFF"
+   },
+   {
+    "value": "FATAL",
+    "label": "FATAL"
+   },
+   {
+    "value": "SEVERE",
+    "label": "SEVERE"
+   },
+   {
+    "value": "WARNING",
+    "label": "WARNING"
+   },
+   {
+    "value": "INFO",
+    "label": "INFO"
+   },
+   {
+    "value": "FINE",
+    "label": "FINE"
+   },
+   {
+    "value": "FINER",
+    "label": "FINER"
+   },
+   {
+    "value": "FINEST",
+    "label": "FINEST"
+   },
+   {
+    "value": "ALL",
+    "label": "ALL"
+   }
+  ]
+ },
+ {
+  "id": "DlnaClientPreferences",
+  "type": "text",
+  "label": "DLNA client preferences",
+  "defaultValue": "",
+  "category": "clients",
+  "group": "dlna",
+  "Flags": {
+   "advanced": true
+  },
+  "DependsOn": [
+   {
+    "id": "DlnaEnabled",
+    "value": true
+   }
+  ]
+ },
+ {
+  "id": "DlnaReportTimeline",
+  "type": "bool",
+  "label": "DLNA server timeline reporting",
+  "defaultValue": true,
+  "category": "clients",
+  "group": "dlna",
+  "Flags": {
+   "advanced": true
+  },
+  "DependsOn": [
+   {
+    "id": "DlnaEnabled",
+    "value": true
+   }
+  ]
+ },
+ {
+  "id": "DlnaDefaultProtocolInfo",
+  "type": "text",
+  "label": "DLNA default protocol info",
+  "defaultValue": "http-get:*:video/mpeg:*,http-get:*:video/mp4:*,http-get:*:video/vnd.dlna.mpeg-tts:*,http-get:*:video/avi:*,http-get:*:video/x-matroska:*,http-get:*:video/x-ms-wmv:*,http-get:*:video/wtv:*,http-get:*:audio/mpeg:*,http-get:*:audio/mp3:*,http-get:*:audio/mp4:*,http-get:*:audio/x-ms-wma*,http-get:*:audio/wav:*,http-get:*:audio/L16:*,http-get:*image/jpeg:*,http-get:*image/png:*,http-get:*image/gif:*,http-get:*image/tiff:*",
+  "category": "clients",
+  "group": "dlna",
+  "Flags": {
+   "advanced": true
+  },
+  "DependsOn": [
+   {
+    "id": "DlnaEnabled",
+    "value": true
+   }
+  ]
+ },
+ {
+  "id": "DlnaDeviceDiscoveryInterval",
+  "type": "int",
+  "label": "DLNA media renderer discovery interval",
+  "defaultValue": 60,
+  "category": "discovery",
+  "group": "dlna",
+  "Flags": {
+   "advanced": true
+  },
+  "DependsOn": [
+   {
+    "id": "DlnaEnabled",
+    "value": true
+   }
+  ]
+ },
+ {
+  "id": "DlnaAnnouncementLeaseTime",
+  "type": "int",
+  "label": "DLNA server announcement lease time",
+  "defaultValue": 1800,
+  "category": "discovery",
+  "group": "dlna",
+  "Flags": {
+   "advanced": true
+  },
+  "DependsOn": [
+   {
+    "id": "DlnaEnabled",
+    "value": true
+   }
+  ]
+ },
+ {
+  "id": "DlnaDescriptionIcons",
+  "type": "text",
+  "label": "DLNA server description icons",
+  "defaultValue": "png,jpeg;260x260,120x120,48x48",
+  "category": "clients",
+  "group": "dlna",
+  "Flags": {
+   "advanced": true
+  },
+  "DependsOn": [
+   {
+    "id": "DlnaEnabled",
+    "value": true
+   }
+  ]
+ },
+ {
+  "id": "SyncMyPlexLoginGCDeferral",
+  "type": "int",
+  "defaultValue": 14400,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "SyncPagingItemsLimit",
+  "type": "int",
+  "defaultValue": 100,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "BackgroundQueueIdlePaused",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "ScannerLowPriority",
+  "type": "bool",
+  "label": "Run scanner tasks at a lower priority",
+  "defaultValue": false,
+  "category": "scanning",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "WanPerStreamMaxUploadRate",
+  "type": "int",
+  "label": "Limit remote stream bitrate",
+  "defaultValue": 0,
+  "Flags": {
+   "hidden": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ],
+  "Enum": [
+   {
+    "value": 0,
+    "label": "Original (No limit)"
+   },
+   {
+    "value": 40000,
+    "label": "40 Mbps (4k)"
+   },
+   {
+    "value": 30000,
+    "label": "30 Mbps (4k)"
+   },
+   {
+    "value": 25000,
+    "label": "25 Mbps (4k)"
+   },
+   {
+    "value": 20000,
+    "label": "20 Mbps (1080p)"
+   },
+   {
+    "value": 15000,
+    "label": "15 Mbps (1080p)"
+   },
+   {
+    "value": 12000,
+    "label": "12 Mbps (1080p)"
+   },
+   {
+    "value": 10000,
+    "label": "10 Mbps (1080p)"
+   },
+   {
+    "value": 8000,
+    "label": "8 Mbps (1080p)"
+   },
+   {
+    "value": 4000,
+    "label": "4 Mbps (720p)"
+   },
+   {
+    "value": 3000,
+    "label": "3 Mbps (720p)"
+   },
+   {
+    "value": 2000,
+    "label": "2 Mbps (480p)"
+   },
+   {
+    "value": 1500,
+    "label": "1.5 Mbps (480p)"
+   },
+   {
+    "value": 720,
+    "label": "720 kbps"
+   },
+   {
+    "value": 320,
+    "label": "320 kbps"
+   }
+  ]
+ },
+ {
+  "id": "WanTotalMaxUploadRate",
+  "type": "int",
+  "label": "External network total upload limit (kbps)",
+  "defaultValue": 0,
+  "Flags": {
+   "hidden": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ]
+ },
+ {
+  "id": "WanPerUserStreamCount",
+  "type": "int",
+  "label": "Remote streams allowed per user",
+  "defaultValue": 0,
+  "category": "bandwidth",
+  "group": "network",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ],
+  "Enum": [
+   {
+    "value": 0,
+    "label": "Unlimited"
+   },
+   {
+    "value": 1,
+    "label": "1"
+   },
+   {
+    "value": 2,
+    "label": "2"
+   },
+   {
+    "value": 3,
+    "label": "3"
+   },
+   {
+    "value": 4,
+    "label": "4"
+   },
+   {
+    "value": 5,
+    "label": "5"
+   },
+   {
+    "value": 6,
+    "label": "6"
+   },
+   {
+    "value": 7,
+    "label": "7"
+   },
+   {
+    "value": 8,
+    "label": "8"
+   },
+   {
+    "value": 9,
+    "label": "9"
+   },
+   {
+    "value": 10,
+    "label": "10"
+   },
+   {
+    "value": 11,
+    "label": "11"
+   },
+   {
+    "value": 12,
+    "label": "12"
+   },
+   {
+    "value": 13,
+    "label": "13"
+   },
+   {
+    "value": 14,
+    "label": "14"
+   },
+   {
+    "value": 15,
+    "label": "15"
+   },
+   {
+    "value": 16,
+    "label": "16"
+   },
+   {
+    "value": 17,
+    "label": "17"
+   },
+   {
+    "value": 18,
+    "label": "18"
+   },
+   {
+    "value": 19,
+    "label": "19"
+   },
+   {
+    "value": 20,
+    "label": "20"
+   }
+  ]
+ },
+ {
+  "id": "LanNetworksBandwidth",
+  "type": "text",
+  "label": "LAN Networks",
+  "defaultValue": "",
+  "category": "bandwidth",
+  "group": "network",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ]
+ },
+ {
+  "id": "MinutesAllowedPaused",
+  "type": "int",
+  "label": "Terminate Sessions Paused for Longer Than",
+  "defaultValue": 0,
+  "category": "bandwidth",
+  "group": "network",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ]
+ },
+ {
+  "id": "forceAutoAdjustQuality",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "EnableABRDebugOverlay",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "ABRKeepOldTranscodes",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "ForceABRDisabled",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "TreatWanIpAsLocal",
+  "type": "bool",
+  "label": "Treat WAN IP As LAN Bandwidth",
+  "defaultValue": true,
+  "category": "bandwidth",
+  "group": "network",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ]
+ },
+ {
+  "id": "RelayEnabled",
+  "type": "bool",
+  "label": "Enable Relay",
+  "defaultValue": true,
+  "category": "connectivity",
+  "group": "network",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "TranscodeCountLimit",
+  "type": "int",
+  "defaultValue": 0,
+  "group": "transcoder",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "OptimizerTranscodeCountLimit",
+  "type": "int",
+  "label": "Maximum simultaneous background video transcode",
+  "defaultValue": 1,
+  "category": "performance",
+  "group": "transcoder",
+  "Enum": [
+   {
+    "value": 0,
+    "label": "Unlimited"
+   },
+   {
+    "value": 1,
+    "label": "1"
+   },
+   {
+    "value": 2,
+    "label": "2"
+   },
+   {
+    "value": 3,
+    "label": "3"
+   },
+   {
+    "value": 4,
+    "label": "4"
+   },
+   {
+    "value": 5,
+    "label": "5"
+   },
+   {
+    "value": 6,
+    "label": "6"
+   },
+   {
+    "value": 7,
+    "label": "7"
+   },
+   {
+    "value": 8,
+    "label": "8"
+   },
+   {
+    "value": 9,
+    "label": "9"
+   },
+   {
+    "value": 10,
+    "label": "10"
+   },
+   {
+    "value": 11,
+    "label": "11"
+   },
+   {
+    "value": 12,
+    "label": "12"
+   },
+   {
+    "value": 13,
+    "label": "13"
+   },
+   {
+    "value": 14,
+    "label": "14"
+   },
+   {
+    "value": 15,
+    "label": "15"
+   },
+   {
+    "value": 16,
+    "label": "16"
+   },
+   {
+    "value": 17,
+    "label": "17"
+   },
+   {
+    "value": 18,
+    "label": "18"
+   },
+   {
+    "value": 19,
+    "label": "19"
+   },
+   {
+    "value": 20,
+    "label": "20"
+   }
+  ]
+ },
+ {
+  "id": "loggingLevel",
+  "type": "text",
+  "label": "Log level",
+  "defaultValue": "debug",
+  "category": "diagnostics",
+  "group": "general",
+  "Flags": {
+   "advanced": true
+  },
+  "Enum": [
+   {
+    "value": "info",
+    "label": "Info"
+   },
+   {
+    "value": "debug",
+    "label": "Debug"
+   },
+   {
+    "value": "verbose",
+    "label": "Verbose"
+   }
+  ]
+ },
+ {
+  "id": "LogTokensForDebug",
+  "type": "bool",
+  "label": "Allow Plex Media Server tokens in logs",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "LogMemoryUse",
+  "type": "bool",
+  "label": "Add Plex Media Server and System memory use for Debug Logging",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "LogSynchronous",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "MinimumProgressTime",
+  "type": "int",
+  "defaultValue": 60000,
+  "group": "general",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "customConnections",
+  "type": "text",
+  "label": "Custom server access URLs",
+  "defaultValue": "",
+  "category": "connectivity",
+  "group": "network",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "allowedNetworks",
+  "type": "text",
+  "label": "List of IP addresses and networks that are allowed without auth",
+  "value": "0.0.0.0/0",
+  "defaultValue": "",
+  "category": "security",
+  "group": "network",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "WebHooksEnabled",
+  "type": "bool",
+  "label": "Webhooks",
+  "defaultValue": true,
+  "category": "notifications",
+  "group": "network",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ]
+ },
+ {
+  "id": "ButlerSchedule",
+  "type": "range",
+  "rangeElementType": "int",
+  "label": "Scheduled task window",
+  "acceptsUnlistedValues": true,
+  "category": "schedule",
+  "group": "butler",
+  "defaultValue": {
+   "start": 7200,
+   "end": 18000
+  },
+  "Enum": [
+   {
+    "value": 0,
+    "label": "0:00"
+   },
+   {
+    "value": 3600,
+    "label": "1:00"
+   },
+   {
+    "value": 7200,
+    "label": "2:00"
+   },
+   {
+    "value": 10800,
+    "label": "3:00"
+   },
+   {
+    "value": 14400,
+    "label": "4:00"
+   },
+   {
+    "value": 18000,
+    "label": "5:00"
+   },
+   {
+    "value": 21600,
+    "label": "6:00"
+   },
+   {
+    "value": 25200,
+    "label": "7:00"
+   },
+   {
+    "value": 28800,
+    "label": "8:00"
+   },
+   {
+    "value": 32400,
+    "label": "9:00"
+   },
+   {
+    "value": 36000,
+    "label": "10:00"
+   },
+   {
+    "value": 39600,
+    "label": "11:00"
+   },
+   {
+    "value": 43200,
+    "label": "12:00"
+   },
+   {
+    "value": 46800,
+    "label": "13:00"
+   },
+   {
+    "value": 50400,
+    "label": "14:00"
+   },
+   {
+    "value": 54000,
+    "label": "15:00"
+   },
+   {
+    "value": 57600,
+    "label": "16:00"
+   },
+   {
+    "value": 61200,
+    "label": "17:00"
+   },
+   {
+    "value": 64800,
+    "label": "18:00"
+   },
+   {
+    "value": 68400,
+    "label": "19:00"
+   },
+   {
+    "value": 72000,
+    "label": "20:00"
+   },
+   {
+    "value": 75600,
+    "label": "21:00"
+   },
+   {
+    "value": 79200,
+    "label": "22:00"
+   },
+   {
+    "value": 82800,
+    "label": "23:00"
+   }
+  ]
+ },
+ {
+  "id": "ButlerTaskBackupDatabase",
+  "type": "bool",
+  "label": "Backup database every three days",
+  "defaultValue": true,
+  "category": "database",
+  "group": "butler"
+ },
+ {
+  "id": "ButlerDatabaseBackupPath",
+  "type": "text",
+  "label": "Backup directory",
+  "defaultValue": "/config/Library/Application Support/Plex Media Server/Plug-in Support/Databases",
+  "category": "paths",
+  "group": "butler",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "ButlerTaskOptimizeDatabase",
+  "type": "bool",
+  "label": "Optimize database every week",
+  "defaultValue": true,
+  "category": "database",
+  "group": "butler"
+ },
+ {
+  "id": "ButlerTaskCleanOldBundles",
+  "type": "bool",
+  "label": "Remove old bundles every week",
+  "defaultValue": true,
+  "category": "cleanup",
+  "group": "butler"
+ },
+ {
+  "id": "ButlerTaskCleanOldCacheFiles",
+  "type": "bool",
+  "label": "Remove old cache files every week",
+  "defaultValue": true,
+  "category": "cleanup",
+  "group": "butler"
+ },
+ {
+  "id": "ButlerTaskRefreshLocalMedia",
+  "type": "bool",
+  "label": "Refresh local metadata every three days",
+  "defaultValue": true,
+  "category": "metadata",
+  "group": "butler"
+ },
+ {
+  "id": "ButlerTaskRefreshLibraries",
+  "type": "bool",
+  "label": "Update all libraries during maintenance",
+  "defaultValue": false,
+  "category": "scanning",
+  "group": "butler"
+ },
+ {
+  "id": "ButlerTaskUpgradeMediaAnalysis",
+  "type": "bool",
+  "label": "Upgrade media analysis during maintenance",
+  "defaultValue": true,
+  "category": "mediaAnalysis",
+  "group": "butler"
+ },
+ {
+  "id": "ButlerTaskRefreshPeriodicMetadata",
+  "type": "bool",
+  "label": "Refresh library metadata periodically",
+  "defaultValue": true,
+  "category": "metadata",
+  "group": "butler"
+ },
+ {
+  "id": "ButlerTaskDeepMediaAnalysis",
+  "type": "bool",
+  "label": "Perform extensive media analysis during maintenance",
+  "defaultValue": true,
+  "category": "mediaAnalysis",
+  "group": "butler"
+ },
+ {
+  "id": "ButlerTaskGarbageCollectBlobs",
+  "type": "bool",
+  "label": "Perform cleanup on blobs database",
+  "defaultValue": true,
+  "group": "butler",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "ButlerTaskRefreshEpgGuides",
+  "type": "bool",
+  "label": "Perform refresh of program guide data.",
+  "defaultValue": true,
+  "group": "butler",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "ButlerUpdateChannel",
+  "type": "text",
+  "label": "Server update Channel",
+  "defaultValue": "0",
+  "category": "updates",
+  "group": "general",
+  "Enum": [
+   {
+    "value": "0",
+    "label": "Public"
+   }
+  ]
+ },
+ {
+  "id": "GenerateIndexFilesDuringAnalysis",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "ButlerTaskGenerateMediaIndexFiles",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "GenerateBIFKeyframesOnly",
+  "type": "bool",
+  "defaultValue": true,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "MarkerSource",
+  "type": "text",
+  "label": "Marker source",
+  "defaultValue": "any",
+  "category": "markers",
+  "group": "library",
+  "Flags": {
+   "advanced": true,
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ],
+  "Enum": [
+   {
+    "value": "any",
+    "label": "both, try online first"
+   },
+   {
+    "value": "cloud",
+    "label": "only online (no local detection)"
+   },
+   {
+    "value": "local",
+    "label": "local detection only"
+   }
+  ]
+ },
+ {
+  "id": "GenerateBIFBehavior",
+  "type": "text",
+  "label": "Generate video preview thumbnails",
+  "value": "never",
+  "defaultValue": "never",
+  "category": "thumbnails",
+  "group": "library",
+  "Enum": [
+   {
+    "value": "never",
+    "label": "never"
+   },
+   {
+    "value": "scheduled",
+    "label": "as a scheduled task"
+   },
+   {
+    "value": "asap",
+    "label": "as a scheduled task and when media is added"
+   }
+  ]
+ },
+ {
+  "id": "GenerateBIFFrameInterval",
+  "type": "int",
+  "label": "Video preview thumbnail frame duration",
+  "defaultValue": 2,
+  "group": "library",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "GenerateIntroMarkerBehavior",
+  "type": "text",
+  "label": "Generate intro video markers",
+  "defaultValue": "asap",
+  "category": "markers",
+  "group": "library",
+  "Flags": {
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ],
+  "Enum": [
+   {
+    "value": "never",
+    "label": "never"
+   },
+   {
+    "value": "scheduled",
+    "label": "as a scheduled task"
+   },
+   {
+    "value": "asap",
+    "label": "as a scheduled task and when media is added"
+   }
+  ]
+ },
+ {
+  "id": "GenerateCreditsMarkerBehavior",
+  "type": "text",
+  "label": "Generate credits video markers",
+  "defaultValue": "asap",
+  "category": "markers",
+  "group": "library",
+  "Flags": {
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ],
+  "Enum": [
+   {
+    "value": "never",
+    "label": "never"
+   },
+   {
+    "value": "scheduled",
+    "label": "as a scheduled task"
+   },
+   {
+    "value": "asap",
+    "label": "as a scheduled task and when media is added"
+   }
+  ]
+ },
+ {
+  "id": "GenerateVADBehavior",
+  "type": "text",
+  "label": "Generate voice activity data",
+  "defaultValue": "never",
+  "category": "mediaAnalysis",
+  "group": "library",
+  "Flags": {
+   "plexPass": true
+  },
+  "Limitation": [
+   {
+    "type": "signIn"
+   }
+  ],
+  "Enum": [
+   {
+    "value": "never",
+    "label": "never"
+   },
+   {
+    "value": "scheduled",
+    "label": "as a scheduled task"
+   },
+   {
+    "value": "asap",
+    "label": "as a scheduled task and when media is added"
+   }
+  ]
+ },
+ {
+  "id": "GenerateChapterThumbBehavior",
+  "type": "text",
+  "label": "Generate chapter thumbnails",
+  "value": "never",
+  "defaultValue": "scheduled",
+  "category": "thumbnails",
+  "group": "library",
+  "Enum": [
+   {
+    "value": "never",
+    "label": "never"
+   },
+   {
+    "value": "scheduled",
+    "label": "as a scheduled task"
+   },
+   {
+    "value": "asap",
+    "label": "as a scheduled task and when media is added"
+   }
+  ]
+ },
+ {
+  "id": "LoudnessAnalysisBehavior",
+  "type": "text",
+  "label": "Analyze audio tracks for loudness",
+  "value": "never",
+  "defaultValue": "scheduled",
+  "category": "mediaAnalysis",
+  "group": "library",
+  "Enum": [
+   {
+    "value": "never",
+    "label": "never"
+   },
+   {
+    "value": "scheduled",
+    "label": "as a scheduled task"
+   },
+   {
+    "value": "asap",
+    "label": "as a scheduled task and when media is added"
+   }
+  ]
+ },
+ {
+  "id": "LongRunningJobThreads",
+  "type": "int",
+  "defaultValue": 0,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "LoudnessAnalysisThreads",
+  "type": "int",
+  "defaultValue": 0,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "LoudnessReplayGainStyle",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "RadioTopTracksPerAlbum",
+  "type": "int",
+  "defaultValue": 3,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "RadioDaysSinceLastPlayed",
+  "type": "int",
+  "defaultValue": 2,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "RadioDirectoryThreshold",
+  "type": "int",
+  "defaultValue": 15,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "RadioDirectoryLimit",
+  "type": "int",
+  "defaultValue": 50,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "LocationVisibility",
+  "type": "int",
+  "label": "Location visibility",
+  "defaultValue": 1,
+  "category": "security",
+  "group": "library",
+  "Enum": [
+   {
+    "value": 1,
+    "label": "admin only"
+   },
+   {
+    "value": 2,
+    "label": "everyone"
+   }
+  ]
+ },
+ {
+  "id": "DatabaseCacheSize",
+  "type": "int",
+  "label": "Database Cache Size (MB)",
+  "defaultValue": 40,
+  "category": "database",
+  "group": "library",
+  "Flags": {
+   "advanced": true
+  }
+ },
+ {
+  "id": "CertificateVersion",
+  "type": "int",
+  "defaultValue": 2,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "CertificateUUID",
+  "type": "text",
+  "defaultValue": "",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "enableLocalSecurity",
+  "type": "int",
+  "defaultValue": -1,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "EyeQUser",
+  "type": "text",
+  "defaultValue": "",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "DvrShowUnsupportedDevices",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "DvrComskipRemoveIntermediates",
+  "type": "bool",
+  "defaultValue": true,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "DvrComskipKeepOriginal",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "SubtitlesPersistIfAdmin",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "DvrIncrementalEpgLoader",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "EpgUseSelectedProvider",
+  "type": "text",
+  "defaultValue": "",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "MetadataUseDevProvider",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "SyncMPRootDirectoryOverride",
+  "type": "text",
+  "defaultValue": "",
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "MediaServerManagerAllowHttp",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "MergedRecentlyAdded",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ },
+ {
+  "id": "EnableDatabaseTrace",
+  "type": "bool",
+  "defaultValue": false,
+  "Flags": {
+   "hidden": true
+  }
+ }
+]

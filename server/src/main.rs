@@ -1,0 +1,63 @@
+mod api;
+mod app;
+mod auth;
+mod db;
+mod el;
+mod http;
+mod lang;
+mod model;
+mod prefs;
+mod query;
+mod render;
+mod seed;
+mod store;
+mod util;
+
+use clap::Parser;
+use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "symplex", version, about = "An open source media server that speaks the Plex Media Server API")]
+struct Args {
+    #[arg(long, env = "SYMPLEX_DATA_DIR", help = "Folder with Preferences.xml and the library. An existing Plex folder works")]
+    data_dir: Option<PathBuf>,
+    #[arg(long, env = "SYMPLEX_PORT", default_value_t = 32400)]
+    port: u16,
+    #[arg(long, env = "SYMPLEX_BIND", default_value = "::")]
+    bind: IpAddr,
+    #[arg(long, env = "SYMPLEX_TRANSCODE_DIR", help = "Folder for temporary playback files")]
+    transcode_dir: Option<PathBuf>,
+}
+
+fn default_data_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("PLEX_MEDIA_SERVER_APPLICATION_SUPPORT_DIR") {
+        return PathBuf::from(dir).join("Plex Media Server");
+    }
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| ".".into()));
+    if cfg!(target_os = "macos") { home.join("Library/Application Support/SymPlex") } else { home.join(".local/share/symplex") }
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let filter = tracing_subscriber::EnvFilter::try_from_env("SYMPLEX_LOG").unwrap_or_else(|_| "symplex=info,warn".into());
+    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
+    let args = Args::parse();
+    let data = args.data_dir.unwrap_or_else(default_data_dir);
+    let app = app::App::open(&data, args.transcode_dir)?;
+    let address = SocketAddr::new(args.bind, args.port);
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    tracing::info!("SymPlex {} is ready on http://localhost:{}", app::PRODUCT_VERSION, args.port);
+    let service = api::service(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service).with_graceful_shutdown(stop_signal()).await?;
+    app.store.db.flush().await;
+    Ok(())
+}
+
+async fn stop_signal() {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("listen for SIGTERM");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term.recv() => {}
+    }
+}
