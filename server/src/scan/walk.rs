@@ -32,10 +32,6 @@ impl Folder {
     pub fn path_of(&self, name: &str) -> String {
         join(&self.stored(), name)
     }
-
-    pub fn parts(&self) -> Vec<&str> {
-        self.rel.split('/').filter(|s| !s.is_empty()).collect()
-    }
 }
 
 pub fn join(a: &str, b: &str) -> String {

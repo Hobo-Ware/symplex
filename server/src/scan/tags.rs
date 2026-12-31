@@ -1,4 +1,4 @@
-use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::file::TaggedFileExt;
 use lofty::tag::{Accessor, ItemKey, Tag};
 use std::path::Path;
 
@@ -14,7 +14,6 @@ pub struct Audio {
     pub genres: Vec<String>,
     pub label: String,
     pub compilation: bool,
-    pub duration_ms: i64,
 }
 
 fn text(tag: &Tag, key: ItemKey) -> String {
@@ -23,7 +22,7 @@ fn text(tag: &Tag, key: ItemKey) -> String {
 
 pub fn audio(path: &Path) -> Audio {
     let Ok(file) = lofty::read_from_path(path) else { return Audio::default() };
-    let mut out = Audio { duration_ms: file.properties().duration().as_millis() as i64, ..Default::default() };
+    let mut out = Audio::default();
     let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) else { return out };
     out.title = tag.title().map(|s| s.trim().to_owned()).unwrap_or_default();
     out.artist = tag.artist().map(|s| s.trim().to_owned()).unwrap_or_default();

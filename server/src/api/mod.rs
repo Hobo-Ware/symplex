@@ -12,6 +12,7 @@ pub(crate) use details::{item_definitions, section_definitions};
 pub(crate) use images::{image_reply, item_image, load, resolve, sniff, stored_url};
 pub(crate) use library::{section_el, select};
 pub(crate) use server::preferences;
+pub use server::{TASKS, agent_id, builtin_groups, builtin_providers};
 
 /// The file on disk behind an item's picture address, when it is a local one.
 pub fn image_path(app: &crate::app::App, item: &crate::model::Item, url: &str) -> Option<std::path::PathBuf> {

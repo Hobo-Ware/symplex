@@ -14,7 +14,6 @@ pub const PERSONAL_AGENT: &str = "tv.plex.agents.none";
 
 pub struct Ref {
     pub item: Id,
-    pub media: Id,
     pub part: Id,
     pub size: i64,
     pub stamp: i64,
@@ -96,7 +95,6 @@ pub fn known_files(lib: &Library, section: Id) -> Known {
                 let sidecars = p.streams.iter().filter_map(|s| s.url.strip_prefix("file://")).map(str::to_owned).collect();
                 known.entry(p.file.to_string()).or_default().push(Ref {
                     item: id,
-                    media: m.id,
                     part: p.id,
                     size: p.size,
                     stamp: p.updated_at,

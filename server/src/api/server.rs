@@ -193,29 +193,8 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             req.list(El::container(), "Server", vec![server])
         }
         ["media", "providers"] if is_get => req.list(capabilities(app), "MediaProvider", vec![library_provider(app, req)]),
-        ["media", "providers", "metadata"] if is_get => {
-            let list = AGENTS.iter().chain([&LOCAL_AGENT]).map(provider).collect();
-            req.list(El::container(), "MetadataAgentProvider", list)
-        }
-        ["media", "providers", "metadata", "group"] if is_get => {
-            let list = AGENTS
-                .iter()
-                .map(|a| {
-                    let item = El::new("MetadataAgentProviderGroupItem")
-                        .a("id", a.group)
-                        .a("metadataAgentProviderGroupId", a.group)
-                        .a("metadataAgentProviderId", a.id)
-                        .a("order", 1000.0);
-                    El::new("MetadataAgentProviderGroup")
-                        .a("id", a.group)
-                        .a("title", a.title)
-                        .a("primaryIdentifier", a.identifier)
-                        .a("builtIn", true)
-                        .list("MetadataAgentProviderGroupItem", vec![item])
-                })
-                .collect();
-            req.list(El::container(), "MetadataAgentProviderGroup", list)
-        }
+        ["media", "providers", "metadata"] if is_get => req.list(El::container(), "MetadataAgentProvider", builtin_providers()),
+        ["media", "providers", "metadata", "group"] if is_get => req.list(El::container(), "MetadataAgentProviderGroup", builtin_groups()),
         ["media", "subscriptions", ..] if is_get && !app.is_claimed() => Err(Fail::DENIED),
         ["media", "grabbers"] if is_get => {
             let list = [("HDHomerun", "hdhomerun", "livetv"), ("Stream", "stream", "stream"), ("Download", "download", "download"), ("Remote", "tunerservice", "livetv")]
@@ -300,6 +279,33 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
         ["channels", "all"] if is_get => req.reply(plugins()),
         _ => Err(Fail::MISSING),
     }
+}
+
+pub fn builtin_providers() -> Vec<El> {
+    AGENTS.iter().chain([&LOCAL_AGENT]).map(provider).collect()
+}
+
+pub fn agent_id(identifier: &str) -> Option<i64> {
+    AGENTS.iter().chain([&LOCAL_AGENT]).find(|a| a.identifier == identifier).map(|a| a.id)
+}
+
+pub fn builtin_groups() -> Vec<El> {
+    AGENTS
+        .iter()
+        .map(|a| {
+            let item = El::new("MetadataAgentProviderGroupItem")
+                .a("id", a.group)
+                .a("metadataAgentProviderGroupId", a.group)
+                .a("metadataAgentProviderId", a.id)
+                .a("order", 1000.0);
+            El::new("MetadataAgentProviderGroup")
+                .a("id", a.group)
+                .a("title", a.title)
+                .a("primaryIdentifier", a.identifier)
+                .a("builtIn", true)
+                .list("MetadataAgentProviderGroupItem", vec![item])
+        })
+        .collect()
 }
 
 fn provider(a: &Agent) -> El {
