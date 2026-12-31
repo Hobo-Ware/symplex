@@ -151,6 +151,22 @@ def main():
             ask("POST", "/symplex/trakt/connect")
             check("an old sign-in is renewed", until(lambda: state["refreshed"] > 0 and ask("GET", "/symplex/trakt")["syncedAt"]), state)
 
+            def signed(method, path, token=None, body=None):
+                headers = {"Accept": "application/json", **({"X-Plex-Token": token} if token else {})}
+                request = urllib.request.Request(base + path, json.dumps(body).encode() if body else None, headers, method=method)
+                with urllib.request.urlopen(request, timeout=20) as reply:
+                    return json.loads(reply.read() or b"null")
+
+            owner = signed("POST", "/symplex/setup", body={"name": "Ann", "password": "longenough"})["token"]
+            person = signed("POST", "/symplex/users", owner, {"name": "Kim", "password": "kimkimkim"})["id"]
+            kim = signed("POST", "/symplex/sign-in", body={"name": "Kim", "password": "kimkimkim"})["token"]
+            state["polls"] = 0
+            signed("POST", "/symplex/trakt/connect", kim)
+            check("a second person connects", until(lambda: signed("GET", "/symplex/trakt", kim)["connected"]))
+            revoked = sum(where == "/oauth/revoke" for _, where, _, _ in calls)
+            signed("DELETE", f"/symplex/users/{person}", owner)
+            check("removing them revokes their Trakt access", until(lambda: sum(where == "/oauth/revoke" for _, where, _, _ in calls) == revoked + 1))
+
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
                 udp.settimeout(3)
                 udp.sendto(b"M-SEARCH * HTTP/1.1\r\n\r\n", ("127.0.0.1", 32414))

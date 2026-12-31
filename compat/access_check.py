@@ -2,7 +2,7 @@
 
 usage: access_check.py <symplex binary> <data dir with a library to copy>
 """
-import http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, time
+import http.client, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, time
 from urllib.parse import quote
 
 
@@ -109,6 +109,41 @@ def main():
             ask("PUT", f"/playlists/{own}?title=Renamed&collection%5B0%5D.tag.tag=Sneaky", kim)
             check("renaming your own list works", ask("GET", f"/playlists/{own}", kim)[1]["MediaContainer"]["Metadata"][0]["title"] == "Renamed")
             check("a list edit cannot make a collection", "Sneaky" not in json.dumps(ask("GET", "/library/tags?type=2", owner)[1]))
+
+            queue = ask("POST", f"/playQueues?type=video&uri={quote(uri)}", kim)[1]["MediaContainer"]
+            people = ask("GET", "/symplex/users", owner)[1]["users"]
+            person = next(u["id"] for u in people if u["name"] == "Kim")
+            ask("PUT", f"/symplex/users/{person}", owner, {"sections": [int(hidden["key"])]})
+            later = ask("GET", f"/playQueues/{queue['playQueueID']}", kim)[1]["MediaContainer"]
+            check("an old play queue follows a new restriction", queue.get("Metadata") and not later.get("Metadata"), later)
+
+            made = ask("POST", f"/library/collections?type=1&title=Pinned&smart=0&sectionId={shown['key']}&uri={quote(uri)}", owner)[1]["MediaContainer"]["Metadata"][0]["ratingKey"]
+            manage = f"/hubs/sections/{shown['key']}/manage"
+            ask("POST", f"{manage}?metadataItemId={made}&promotedToOwnHome=1", owner)
+            pin = f"custom.collection.{shown['key']}.{made}"
+            pinned = lambda: pin in json.dumps(ask("GET", manage, owner)[1])
+            check("a collection can be pinned", pinned())
+            check("a wrong move is refused", ask("PUT", f"{manage}/{pin}/move?after=nope", owner)[0] == 400)
+            check("and keeps the pin", pinned())
+
+            def linked(key):
+                with sqlite3.connect(f"file:{quote(os.path.join(data, 'symplex.db'))}?mode=ro", uri=True) as db:
+                    return db.execute("SELECT count(*) FROM metadata_relations WHERE metadata_item_id=?", (key,)).fetchone()[0]
+
+            for section in sections:
+                keys = [m["ratingKey"] for m in ask("GET", f"/library/sections/{section['key']}/all", owner)[1]["MediaContainer"].get("Metadata", [])]
+                rich = next((k for k in keys if linked(k)), None)
+                if section["type"] == "movie" and rich and len(keys) > 1:
+                    other = next(k for k in keys if k != rich)
+                    total = linked(rich) + linked(other)
+                    ask("PUT", f"/library/metadata/{other}/merge?ids={rich}", owner)
+                    end = time.time() + 5
+                    while linked(other) != total and time.time() < end:
+                        time.sleep(0.1)
+                    check("a merge keeps the links to extras", linked(other) == total, (linked(other), total))
+                    break
+            else:
+                print("skip merging extras: no film with extras in this library")
 
             photos = [s for s in sections if s["type"] == "photo"]
             albums = [m for s in photos for m in ask("GET", f"/library/sections/{s['key']}/all?type=14", owner)[1]["MediaContainer"].get("Metadata", [])]
