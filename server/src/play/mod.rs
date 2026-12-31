@@ -1,8 +1,13 @@
+mod ask;
+mod decide;
 mod files;
 mod library;
+mod profile;
+mod reply;
 mod streams;
 mod subs;
 mod tools;
+mod universal;
 
 use crate::app::Shared;
 use crate::http::{R, Req};
@@ -21,6 +26,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ("GET", ["library", "metadata", id, "subtitles"]) => streams::search(app, req, id),
         ("POST", ["library", "metadata", id, "subtitles"]) => streams::upload(app, req, id).await,
         ("DELETE", ["library", "metadata", id, "subtitles", stream]) => streams::remove_from(app, req, id, stream).await,
+        (_, ["video" | "music" | "audio" | "photo", ":", "transcode", "universal", rest @ ..]) => universal::route(app, req, rest).await,
         _ => return None,
     })
 }

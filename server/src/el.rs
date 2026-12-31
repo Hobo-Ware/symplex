@@ -115,6 +115,10 @@ impl El {
         }
     }
 
+    pub fn remove_list(&mut self, key: &str) {
+        self.groups.retain(|g| g.key != key);
+    }
+
     pub fn json_object(mut self, key: &'static str, item: El) -> El {
         self.groups.push(Group { key, many: Many::One, items: vec![item] });
         self
