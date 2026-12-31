@@ -1,5 +1,6 @@
 //! One scan at a time per library: walk, compare, apply, then look closer at what is new.
 
+use super::analyze;
 use super::apply::{self, Builder, Details, Outcome, Plan};
 use super::events::{self, Change, Task};
 use super::walk::{self, Stamps, Walk};
@@ -186,6 +187,15 @@ async fn scan(app: Shared, section_id: Id, wanted: Request, cancel: Arc<AtomicBo
         return;
     }
     save_stamps(&app, &section, walk, wanted.scope.is_none());
+    let jobs = {
+        let lib = app.store.lib.read();
+        analyze::pending(&lib, apply::section_items(&lib, section_id))
+    };
+    if !jobs.is_empty() {
+        let files = jobs.len();
+        analyze::run(&app, jobs, Some(&task)).await;
+        tracing::info!("analysed {files} files of section {section_id} after {:?}", started.elapsed());
+    }
 }
 
 async fn apply_plan(app: &Shared, section: Section, walk: &Walk, known: apply::Known, mut plan: Plan, details: FxHashMap<String, Details>) -> Outcome {

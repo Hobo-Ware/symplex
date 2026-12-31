@@ -1,10 +1,15 @@
+mod analyze;
 mod apply;
+mod art;
+mod container;
 mod events;
 mod hash;
 mod names;
+mod probe;
 mod routes;
 mod runner;
 mod tags;
+mod tools;
 mod walk;
 
 use crate::app::Shared;

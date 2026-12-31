@@ -35,3 +35,7 @@ pub fn find(code: &str) -> Option<&'static Language> {
     let base = code.split(['-', '_']).next()?.to_ascii_lowercase();
     BY_CODE.get(base.as_str()).map(|n| &ALL[*n])
 }
+
+pub fn by_english_name(name: &str) -> Option<&'static Language> {
+    ALL.iter().find(|l| l.english.eq_ignore_ascii_case(name))
+}

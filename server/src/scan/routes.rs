@@ -1,8 +1,11 @@
+use super::art;
 use super::runner::{self, Request};
 use crate::app::Shared;
-use crate::http::{Fail, R, Req, empty};
+use crate::http::{Fail, R, Req, bytes_reply, empty};
 use crate::model::Id;
-use http::Method;
+use http::{HeaderValue, Method, StatusCode, header};
+
+const CHAPTER_WIDTH: u32 = 320;
 
 fn id_of(text: &str) -> Result<Id, Fail> {
     text.parse().map_err(|_| Fail::BAD)
@@ -54,6 +57,38 @@ fn refresh_all(app: &Shared, req: &Req) -> R {
     empty()
 }
 
+fn picture(bytes: Vec<u8>) -> R {
+    let mut r = bytes_reply(StatusCode::OK, "image/jpeg", bytes);
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=2678400"));
+    Ok(r)
+}
+
+/// A frame from the start of a chapter, made the first time it is asked for.
+async fn chapter_image(app: &Shared, req: &Req, media: &str, chapter: &str) -> R {
+    let (media, chapter) = (id_of(media)?, chapter.parse::<usize>().map_err(|_| Fail::BAD)?);
+    let (file, hash, start) = {
+        let lib = app.store.lib.read();
+        let item = lib.media_owner.get(&media).and_then(|i| lib.items.get(i)).ok_or(Fail::MISSING)?;
+        if !req.user.can_see(item.section) {
+            return Err(Fail::MISSING);
+        }
+        let part = item.media.iter().find(|m| m.id == media).and_then(|m| m.parts.first()).ok_or(Fail::MISSING)?;
+        let chapters: serde_json::Value = part.extra.get("pv:chapters").and_then(|c| serde_json::from_str(c).ok()).ok_or(Fail::MISSING)?;
+        let start = chapter.checked_sub(1).and_then(|n| chapters["Chapters"]["Chapter"][n]["start"].as_f64()).ok_or(Fail::MISSING)?;
+        (part.file.clone(), part.hash.clone(), start)
+    };
+    let cached = (!hash.is_empty()).then(|| app.dirs.media_bundle(&hash).join(format!("Contents/Chapters/chapter{chapter}.jpg")));
+    if let Some(bytes) = cached.as_ref().and_then(|p| std::fs::read(p).ok()) {
+        return picture(bytes);
+    }
+    let bytes = art::frame(&app.real_path(&file), start + 0.5, CHAPTER_WIDTH).await.ok_or(Fail::MISSING)?;
+    if let Some(path) = cached {
+        let _ = path.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(path, &bytes);
+    }
+    picture(bytes)
+}
+
 pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
     let get = req.method == Method::GET;
     let post = req.method == Method::POST;
@@ -62,6 +97,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ["library", "sections", "all", "refresh"] if get || post || delete => refresh_all(app, req),
         ["library", "sections", "refresh"] if post => refresh_all(app, req),
         ["library", "sections", id, "refresh"] if get || post || delete => refresh_section(app, req, id),
+        ["library", "media", media, "chapterImages", chapter] if get => chapter_image(app, req, media, chapter).await,
         _ => return None,
     })
 }

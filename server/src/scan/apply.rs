@@ -80,7 +80,7 @@ fn extensions(section_kind: u8) -> &'static [&'static [&'static str]] {
     }
 }
 
-fn section_items(lib: &Library, section: Id) -> Vec<Id> {
+pub fn section_items(lib: &Library, section: Id) -> Vec<Id> {
     let mut out: Vec<Id> = lib.by_section.iter().filter(|((s, _), _)| *s == section).flat_map(|(_, v)| v.iter().copied()).collect();
     let extras: Vec<Id> = out.iter().filter_map(|i| lib.extras.get(i)).flatten().copied().filter(|x| lib.items.get(x).is_some_and(|x| x.section == 0)).collect();
     out.extend(extras);
@@ -713,10 +713,16 @@ impl<'a> Builder<'a> {
             for r in &known[&old] {
                 let (part, path, mtime) = (r.part, f.path(), f.mtime);
                 self.modify(r.item, |item| {
-                    for p in item.media.iter_mut().flat_map(|m| m.parts.iter_mut()).filter(|p| p.id == part) {
-                        p.file = path.as_str().into();
-                        p.updated_at = mtime;
-                        p.directory = Some(directory);
+                    for m in &mut item.media {
+                        for p in m.parts.iter_mut().filter(|p| p.id == part) {
+                            p.file = path.as_str().into();
+                            p.updated_at = mtime;
+                            p.directory = Some(directory);
+                            // Subtitle files are found by name, so look for them again.
+                            if p.streams.iter().any(|s| !s.url.is_empty()) {
+                                m.analysis_version = 0;
+                            }
+                        }
                     }
                 });
             }
