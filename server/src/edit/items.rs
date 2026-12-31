@@ -69,7 +69,7 @@ fn family(lib: &Library, id: Id, out: &mut Vec<Id>) {
 }
 
 /// Removes an item and its children, then any season, show, album or artist left empty by it.
-fn forget(app: &App, lib: &mut Library, id: Id) {
+pub fn forget(app: &App, lib: &mut Library, id: Id) {
     let Some(item) = lib.items.get(&id).cloned() else { return };
     let mut all = Vec::new();
     family(lib, id, &mut all);

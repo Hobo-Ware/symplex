@@ -280,7 +280,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
         ["updater", "check" | "apply"] => empty(),
         ["services", "browse", rest @ ..] if is_get => {
             req.admin()?;
-            browse(req, rest.first().copied())
+            browse(app, req, rest.first().copied())
         }
         ["butler", rest @ ..] => butler(app, req, rest),
         ["playlists"] | ["playlists", "all"] if is_get => {
@@ -514,7 +514,7 @@ fn library_provider(app: &App, req: &Req) -> El {
         .list("Feature", features)
 }
 
-fn browse(req: &Req, at: Option<&str>) -> R {
+fn browse(app: &App, req: &Req, at: Option<&str>) -> R {
     let engine = base64::engine::general_purpose::STANDARD;
     let key = |p: &str| format!("/services/browse/{}", engine.encode(p));
     let decoded = match at.or(req.get("path")) {
@@ -525,7 +525,7 @@ fn browse(req: &Req, at: Option<&str>) -> R {
         }),
     };
     let entry = |p: &std::path::Path, title: String| {
-        let path = p.to_string_lossy().into_owned();
+        let path = app.stored_path(&p.to_string_lossy());
         El::new("Path").a("key", key(&path)).a("title", title).a("path", path)
     };
     let mut list = Vec::new();
@@ -537,10 +537,16 @@ fn browse(req: &Req, at: Option<&str>) -> R {
                 roots.extend(std::fs::read_dir(parent).into_iter().flatten().flatten().map(|e| e.path()));
             }
             roots.extend(["/data", "/config"].iter().map(Into::into).filter(|p: &std::path::PathBuf| p.is_dir()));
-            list.extend(roots.iter().map(|p| entry(p, p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())));
+            roots.retain(|p| !app.path_map.iter().any(|(from, _)| p == std::path::Path::new(from)));
+            roots.extend(app.path_map.iter().map(|(from, _)| app.real_path(from)).filter(|p| p.is_dir()));
+            list.extend(roots.iter().map(|p| {
+                let shown = app.stored_path(&p.to_string_lossy());
+                let title = std::path::Path::new(&shown).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                entry(p, title)
+            }));
         }
         Some(dir) => {
-            let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(dir)?.flatten().map(|e| e.path()).collect();
+            let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(app.real_path(dir))?.flatten().map(|e| e.path()).collect();
             found.sort_by_cached_key(|p| util::fold(&p.to_string_lossy()));
             for p in found {
                 let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -550,7 +556,7 @@ fn browse(req: &Req, at: Option<&str>) -> R {
                 if p.is_dir() {
                     list.push(entry(&p, name));
                 } else if req.flag("includeFiles") {
-                    let path = p.to_string_lossy().into_owned();
+                    let path = app.stored_path(&p.to_string_lossy());
                     list.push(El::new("File").a("key", key(&path)).a("title", name).a("path", path));
                 }
             }

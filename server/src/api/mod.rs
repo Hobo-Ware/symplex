@@ -7,8 +7,8 @@ mod search;
 mod server;
 mod web;
 
-pub(crate) use details::item_definitions;
-pub(crate) use library::select;
+pub(crate) use details::{item_definitions, section_definitions};
+pub(crate) use library::{section_el, select};
 
 use crate::app::Shared;
 use crate::http::{Fail, R, Req, Response, parse_query};

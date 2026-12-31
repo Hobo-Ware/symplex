@@ -157,6 +157,16 @@ impl App {
         PathBuf::from(stored)
     }
 
+    /// The reverse of `real_path`: how the library would write a path of this computer.
+    pub fn stored_path(&self, real: &str) -> String {
+        for (from, to) in &self.path_map {
+            if let Some(rest) = real.strip_prefix(to.as_str()).filter(|r| r.is_empty() || r.starts_with('/')) {
+                return format!("{from}{rest}");
+            }
+        }
+        real.to_owned()
+    }
+
     pub fn emit(&self, name: &'static str, payload: serde_json::Value) {
         let _ = self.events.send(Event { name, json: payload.to_string().into() });
     }
