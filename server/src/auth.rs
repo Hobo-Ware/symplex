@@ -144,6 +144,12 @@ impl App {
         self.store.db.run(move |t| t.execute("DELETE FROM local_tokens WHERE token_hash=?1", [hash]).map(|_| ()));
     }
 
+    pub fn remove_user(&self, account: Id) {
+        self.revoke_tokens(account);
+        self.tokens.write().users.remove(&account);
+        self.store.db.run(move |t| t.execute("DELETE FROM local_users WHERE account_id=?1", [account]).map(|_| ()));
+    }
+
     pub fn save_user(&self, user: LocalUser) {
         self.tokens.write().users.insert(user.id, user.clone());
         self.store.db.run(move |t| {

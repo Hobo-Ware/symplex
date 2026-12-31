@@ -7,6 +7,7 @@ mod playlists;
 mod queues;
 mod sections;
 mod uri;
+mod users;
 mod watch;
 
 pub use collections::{is_smart, members};
@@ -22,6 +23,7 @@ use http::Method;
 pub struct State {
     hubs: parking_lot::Mutex<Option<Vec<managed::Row>>>,
     queues: parking_lot::Mutex<queues::Queues>,
+    attempts: parking_lot::Mutex<users::Attempts>,
 }
 
 fn number(s: &str) -> Result<Id, Fail> {
@@ -66,7 +68,21 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
     let put = req.method == Method::PUT;
     let delete = req.method == Method::DELETE;
     let get = req.method == Method::GET;
+    users::note_client(app, req);
+    let post = req.method == Method::POST;
     Some(match path {
+        ["symplex", "setup"] if get => users::setup_state(app),
+        ["symplex", "setup"] if post => users::setup(app, req).await,
+        ["symplex", "sign-in"] if post => users::sign_in(app, req).await,
+        ["symplex", "sign-out"] if post => users::sign_out(app, req),
+        ["symplex", "me"] if get => users::me(app, req),
+        ["symplex", "users"] if get => users::list(app, req),
+        ["symplex", "users"] if post => users::create(app, req).await,
+        ["symplex", "users", id] if put => match number(id) {
+            Ok(id) => users::update(app, req, id).await,
+            Err(f) => Err(f),
+        },
+        ["symplex", "users", id] if delete => number(id).and_then(|id| users::delete(app, req, id)),
         ["library", "sections", section, "all"] if put => number(section).and_then(|s| fields::edit_section(app, req, s)),
         ["library", "metadata", ids] if put => fields::edit_items(app, req, &id_list(ids)),
         ["library", "metadata", ids] if delete => items::delete(app, req, &id_list(ids)).await,
