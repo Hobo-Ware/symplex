@@ -6,7 +6,7 @@ The goal is that a program written for a Plex server cannot tell the difference.
 
 - **Recorded answers.** 414 requests were sent to Plex 1.43.6 and the answers kept. `compat/compare.py` sends the same requests to SymPlex and compares every field. 331 of 414 answers contain everything Plex sends. 296 are identical.
 - **python-plexapi.** The test suite of the most used Plex library runs against both servers with `compat/plexapi/run.py`.
-- **Behaviour.** `scan_check.py`, `play_check.py`, `access_check.py` and `trakt_check.py` cover scanning, playback, permissions and sync.
+- **Behaviour.** `scan_check.py`, `play_check.py`, `access_check.py`, `trakt_check.py` and `trakt_lookup_check.py` cover scanning, playback, permissions, sync and Trakt lookups.
 
 Most of the remaining differences are about the machine (paths, platform, time zone), the order of similar titles, or lists that Plex fills from its own online services.
 
@@ -24,7 +24,7 @@ Most of the remaining differences are about the machine (paths, platform, time z
 - Plex's own apps, which need plex.tv to find a server
 - Remote access relay, Discover, Watchlist, Plex's streaming channels
 - Loudness analysis and sonic analysis for music
-- Film posters larger than about 250 pixels, and English episode titles for some foreign shows, unless you add a TMDB key in Settings
+- Film posters larger than about 250 pixels, and English episode titles for some foreign shows, unless you add a Trakt client ID or a TMDB key in Settings
 
 ## Settings SymPlex adds
 
@@ -32,6 +32,7 @@ They live in `Preferences.xml` next to Plex's own and are all optional.
 
 | Name | Use |
 | --- | --- |
-| `SymPlexTmdbToken` | Your TMDB API key or read access token |
-| `SymPlexTraktClientId`, `SymPlexTraktClientSecret` | Your Trakt application |
+| `SymPlexTmdbToken` | Your TMDB API key or read access token, asked after Trakt |
+| `SymPlexTraktClientId` | Client ID of your Trakt app: turns on Trakt for details and pictures, and lets people connect their accounts |
+| `SymPlexTraktClientSecret` | Only for older Trakt apps that have a secret |
 | `SymPlexWebhooks` | Addresses that receive webhooks |

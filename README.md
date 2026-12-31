@@ -23,7 +23,7 @@ Open <http://localhost:32400/web/>. Coming from Plex? Read [Moving from Plex](do
 ## What it does
 
 - Scans films, shows, music and photos, with Plex's naming rules, local pictures and NFO files
-- Looks up details from TVmaze, Wikidata, Wikipedia, MusicBrainz and, with your own key, TMDB
+- Gets film and show details, posters and episode lists from Trakt with a free client ID. Without one, or for titles Trakt does not know, it uses TMDB (with your own key), TVmaze, Wikidata and Wikipedia. Music comes from MusicBrainz
 - Plays the original file when it can, and converts it when it must: HLS and DASH, hardware encoding, HDR to SDR, burned-in subtitles
 - Continue Watching, search, filters, collections, smart collections, playlists, play queues
 - Several people with their own history, and libraries you choose to share with each
