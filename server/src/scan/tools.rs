@@ -76,6 +76,11 @@ pub async fn ffprobe(args: &[OsString]) -> Option<Vec<u8>> {
     run(scan_command(&FFPROBE), args, Duration::from_secs(90)).await
 }
 
+pub async fn ffprobe_works() -> bool {
+    let answer = run(scan_command(&FFPROBE), &["-version".into()], Duration::from_secs(10)).await;
+    answer.is_some_and(|out| out.starts_with(b"ffprobe"))
+}
+
 /// A path as an ffmpeg input, so a file name can never be read as an option or a protocol.
 pub fn input(path: &Path) -> OsString {
     let mut out = OsString::from("file:");

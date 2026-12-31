@@ -171,6 +171,10 @@ async fn one(app: Shared, job: Job) {
         return;
     }
     let found = probe::file(&real, &job.path).await;
+    // A file is only written off when the tool that could not read it is known to work.
+    if found.is_none() && !tools::ffprobe_works().await {
+        return tracing::warn!("ffprobe does not work, files are left for a later scan");
+    }
     if found.is_none() {
         tracing::warn!("could not analyse a file of item {}", job.targets[0].0);
     }
