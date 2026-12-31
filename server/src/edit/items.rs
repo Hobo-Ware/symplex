@@ -152,6 +152,24 @@ fn same_place(a: &Item, b: &Item) -> bool {
     a.kind == b.kind && if a.kind == kind::ALBUM { a.title.eq_ignore_ascii_case(&b.title) } else { a.index.is_some() && a.index == b.index }
 }
 
+fn is_inside(lib: &Library, id: Id, holder: Id) -> bool {
+    let mut above = lib.items.get(&id).map_or(0, |i| i.parent);
+    for _ in 0..lib.items.len() {
+        if above == 0 || above == holder {
+            break;
+        }
+        above = lib.items.get(&above).map_or(0, |i| i.parent);
+    }
+    above == holder
+}
+
+fn move_extras(app: &App, lib: &mut Library, into: Id, from: Id) {
+    let Some(extras) = lib.extras.remove(&from) else { return };
+    lib.extras.entry(into).or_default().extend(extras);
+    lib.relations.iter_mut().filter(|r| r.0 == from).for_each(|r| r.0 = into);
+    app.store.db.run(move |t| t.execute("UPDATE metadata_relations SET metadata_item_id=?1 WHERE metadata_item_id=?2", [into, from]).map(|_| ()));
+}
+
 /// Moves everything `from` holds into `into` and drops `from`.
 fn absorb(app: &App, lib: &mut Library, into: Id, from: Id) {
     let Some(mut source) = lib.items.get(&from).cloned() else { return };
@@ -175,6 +193,7 @@ fn absorb(app: &App, lib: &mut Library, into: Id, from: Id) {
         app.store.save(lib, target);
     }
     if let Some(gone) = lib.items.get(&from).cloned() {
+        move_extras(app, lib, into, from);
         app.store.delete(lib, from);
         announce(app, &gone, REMOVED);
     }
@@ -186,6 +205,9 @@ pub fn merge(app: &Shared, req: &Req, id: Id) -> R {
     let mut lib = app.store.lib.write();
     let target = visible_item(&lib, req, id)?;
     let (kind, section) = (target.kind, target.section);
+    if others.iter().any(|o| *o != id && (is_inside(&lib, id, *o) || is_inside(&lib, *o, id))) {
+        return Err(Fail::BAD);
+    }
     for other in others.into_iter().filter(|o| *o != id) {
         if lib.items.get(&other).is_some_and(|o| o.kind == kind && o.section == section) {
             absorb(app, &mut lib, id, other);

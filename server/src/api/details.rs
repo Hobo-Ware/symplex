@@ -137,7 +137,8 @@ pub fn tag_el(t: &Tag) -> El {
 pub fn tags(app: &Shared, req: &Req) -> R {
     let kind: u16 = req.num("type").ok_or(Fail::BAD)?;
     let lib = app.store.lib.read();
-    let mut found: Vec<&Tag> = lib.tags.values().filter(|t| t.kind == kind).collect();
+    let used: Option<rustc_hash::FxHashSet<Id>> = req.user.sections.as_ref().map(|_| lib.items.values().filter(|i| i.section != 0 && req.user.can_see(i.section)).flat_map(|i| i.tags.iter().map(|t| t.tag)).collect());
+    let mut found: Vec<&Tag> = lib.tags.values().filter(|t| t.kind == kind && used.as_ref().is_none_or(|u| u.contains(&t.id))).collect();
     found.sort_by_key(|t| t.id);
     req.list(El::container().a("identifier", LIBRARY_ID), "Directory", found.into_iter().map(tag_el).collect())
 }
@@ -365,7 +366,7 @@ pub fn route(app: &Shared, req: &Req, lib: &Library, i: &Item, rest: &[&str]) ->
         }
         ["users", "top"] => {
             let mut counts: std::collections::BTreeMap<Id, i64> = Default::default();
-            for v in lib.views.iter().filter(|v| v.guid == i.guid || v.grandparent_guid == i.guid) {
+            for v in lib.views.iter().filter(|v| req.user.admin || v.account == req.user.id).filter(|v| v.guid == i.guid || v.grandparent_guid == i.guid) {
                 *counts.entry(v.account).or_default() += 1;
             }
             let counts_empty = counts.is_empty();

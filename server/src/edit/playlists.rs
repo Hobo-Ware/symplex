@@ -392,6 +392,7 @@ pub fn edit(app: &Shared, req: &Req, id: Id) -> R {
             "title" | "summary" | "titleSort" => (format!("{k}.value"), v.clone()),
             _ => (k.clone(), v.clone()),
         })
+        .filter(|(k, _)| !fields::is_edit_key(k) || k.split_once('.').is_some_and(|(field, _)| matches!(field, "title" | "summary" | "titleSort")))
         .collect();
     fields::edit_owned(app, &fields::narrowed(req, query), id)
 }

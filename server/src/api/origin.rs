@@ -1,5 +1,5 @@
 use http::{HeaderMap, header};
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 
 fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok())
@@ -36,12 +36,29 @@ pub fn may_skip_sign_in(headers: &HeaderMap, own_addresses: &str) -> bool {
     }
 }
 
-/// The address of the person behind a reverse proxy on this network.
-pub fn behind_proxy(headers: &HeaderMap, peer: IpAddr, peer_is_private: bool) -> IpAddr {
-    if !peer_is_private {
-        return peer;
+fn address(written: &str) -> Option<IpAddr> {
+    let written = written.trim();
+    let ip = written.parse::<IpAddr>().ok().or_else(|| written.parse::<SocketAddr>().ok().map(|a| a.ip()));
+    ip.or_else(|| written.strip_prefix('[')?.strip_suffix(']')?.parse().ok()).map(|ip| ip.to_canonical())
+}
+
+/// The address of the person behind a reverse proxy on this network, or nothing when the proxy's
+/// note cannot be read. A proxy adds its note last, as a new header line or at the end of one.
+pub fn behind_proxy(headers: &HeaderMap, peer: IpAddr, peer_is_private: bool) -> Option<IpAddr> {
+    match headers.get_all("x-forwarded-for").iter().next_back().filter(|_| peer_is_private) {
+        None => Some(peer),
+        Some(line) => address(line.to_str().ok()?.rsplit(',').next()?),
     }
-    text(headers, "x-forwarded-for").and_then(|v| v.rsplit(',').next()).and_then(|v| v.trim().parse::<IpAddr>().ok()).map_or(peer, |ip| ip.to_canonical())
+}
+
+/// Whether a request that changes something could come from a picture or link on another website.
+/// Browsers leave out `Origin` and `Sec-Fetch` there on plain http, but cannot be made to add
+/// an `X-Plex` header without asking this server first.
+pub fn may_be_planted(headers: &HeaderMap, path: &str) -> bool {
+    let reads = ["/:/resources/", "/:/websockets/", "/:/eventsource/"].iter().any(|p| path.starts_with(p));
+    let changes = (path.starts_with("/:/") && !reads) || ["/refresh", "/analyze", "/emptyTrash", "/stop"].iter().any(|end| path.ends_with(end));
+    let browser = text(headers, "user-agent").is_some_and(|v| v.starts_with("Mozilla/"));
+    changes && browser && !headers.keys().any(|k| k.as_str().starts_with("x-plex-"))
 }
 
 #[cfg(test)]
@@ -49,7 +66,11 @@ mod tests {
     use super::*;
 
     fn headers(list: &[(&'static str, &str)]) -> HeaderMap {
-        list.iter().map(|(k, v)| (http::HeaderName::from_static(k), v.parse().unwrap())).collect()
+        let mut out = HeaderMap::new();
+        for (k, v) in list {
+            out.append(http::HeaderName::from_static(k), v.parse().unwrap());
+        }
+        out
     }
 
     #[test]
@@ -70,8 +91,27 @@ mod tests {
 
     #[test]
     fn a_proxy_does_not_make_visitors_local() {
-        let from = headers(&[("x-forwarded-for", "10.0.0.9, 203.0.113.7")]);
-        assert_eq!(behind_proxy(&from, "172.17.0.1".parse().unwrap(), true).to_string(), "203.0.113.7");
-        assert_eq!(behind_proxy(&from, "198.51.100.1".parse().unwrap(), false).to_string(), "198.51.100.1");
+        let proxy = "172.17.0.1".parse().unwrap();
+        let person = |list: &[(&'static str, &str)]| behind_proxy(&headers(list), proxy, true).map(|ip| ip.to_string());
+        let outside = Some("203.0.113.7".to_owned());
+        assert_eq!(person(&[("x-forwarded-for", "10.0.0.9, 203.0.113.7")]), outside);
+        assert_eq!(person(&[("x-forwarded-for", "10.0.0.9"), ("x-forwarded-for", "203.0.113.7")]), outside);
+        assert_eq!(person(&[("x-forwarded-for", "203.0.113.7:51234")]), outside);
+        assert_eq!(person(&[("x-forwarded-for", "[2001:db8::1]:443")]), Some("2001:db8::1".to_owned()));
+        assert_eq!(person(&[("x-forwarded-for", "10.0.0.9, unknown")]), None);
+        assert_eq!(person(&[]), Some("172.17.0.1".to_owned()));
+        let direct: IpAddr = "198.51.100.1".parse().unwrap();
+        assert_eq!(behind_proxy(&headers(&[("x-forwarded-for", "10.0.0.9")]), direct, false), Some(direct));
+    }
+
+    #[test]
+    fn a_picture_on_another_site_changes_nothing() {
+        let browser = ("user-agent", "Mozilla/5.0");
+        assert!(may_be_planted(&headers(&[browser]), "/:/unscrobble"));
+        assert!(may_be_planted(&headers(&[browser]), "/library/sections/1/refresh"));
+        assert!(!may_be_planted(&headers(&[browser, ("x-plex-client-identifier", "a")]), "/:/unscrobble"));
+        assert!(!may_be_planted(&headers(&[("user-agent", "curl/8")]), "/:/unscrobble"));
+        assert!(!may_be_planted(&headers(&[browser]), "/library/sections"));
+        assert!(!may_be_planted(&headers(&[browser]), "/:/websockets/notifications"));
     }
 }

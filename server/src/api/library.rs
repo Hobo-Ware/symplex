@@ -722,6 +722,7 @@ async fn metadata(app: &Shared, req: &Req, ids: &str, rest: &[&str]) -> R {
     }
     if let [what, ..] = rest {
         if images::ELEMENTS.contains(what) {
+            visible(&app.store.lib.read(), req, first)?;
             return images::item_image(app, req, first, what, rest.get(1).copied()).await;
         }
     }

@@ -101,9 +101,10 @@ fn with_rows<T>(app: &App, req: &Req, section: Id, f: impl FnOnce(&Library, &mut
     lib.section(section).filter(|s| req.user.can_see(s.id)).ok_or(Fail::MISSING)?;
     let mut held = app.edit.hubs.lock();
     let rows = held.get_or_insert_with(|| stored(app));
-    let before = rows.clone();
-    let out = f(&lib, rows)?;
-    if *rows != before {
+    let mut changed = rows.clone();
+    let out = f(&lib, &mut changed)?;
+    if *rows != changed {
+        *rows = changed;
         save(app, section, rows);
     }
     Ok(out)

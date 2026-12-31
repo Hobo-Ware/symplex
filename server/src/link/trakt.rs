@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -190,17 +190,21 @@ fn queue(app: &App, id: Id, path: &str, body: Value) {
 
 /// Sends what is waiting, in order and slowly enough for Trakt's limit of one write per second.
 async fn drain(app: Shared) {
+    let mut resting: FxHashMap<Id, Instant> = FxHashMap::default();
     loop {
-        let next = app.link.trakt.accounts.lock().iter().find_map(|(id, a)| a.waiting.first().map(|j| (*id, j.clone())));
+        resting.retain(|_, until| *until > Instant::now());
+        let next = app.link.trakt.accounts.lock().iter().filter(|(id, _)| !resting.contains_key(id)).find_map(|(id, a)| a.waiting.first().map(|j| (*id, j.clone())));
         let Some((id, job)) = next else {
-            app.link.trakt.wake.notified().await;
+            let _ = tokio::time::timeout(SYNC_EVERY, app.link.trakt.wake.notified()).await;
             continue;
         };
         let result = call(&app, id, Method::POST, &job.path, Some(&job.body)).await;
         note(&app, id, result.as_ref().err());
         match result {
             Err(Trouble::Later(wait)) => tokio::time::sleep(wait).await,
-            Err(Trouble::SignedOut) => tokio::time::sleep(SYNC_EVERY).await,
+            Err(Trouble::SignedOut) => {
+                resting.insert(id, Instant::now() + SYNC_EVERY);
+            }
             _ => {
                 change(&app, id, |a| {
                     if a.waiting.first() == Some(&job) {
@@ -448,6 +452,16 @@ fn reply(v: Value) -> R {
     Ok(bytes_reply(StatusCode::OK, "application/json", v.to_string()))
 }
 
+pub async fn disconnect(app: Shared, id: Id) {
+    let old = app.link.trakt.accounts.lock().remove(&id);
+    app.link.trakt.problems.lock().remove(&id);
+    store(&app, id, None);
+    if let (Some(old), Some((client, secret))) = (old, credentials(&app)) {
+        let body = json!({ "token": old.access, "client_id": client, "client_secret": secret });
+        let _ = send(&app, Method::POST, "/oauth/revoke", None, Some(&body)).await;
+    }
+}
+
 pub async fn route(app: &Shared, req: &Req, rest: &[&str]) -> R {
     let id = req.user.id;
     if id == 0 {
@@ -456,13 +470,7 @@ pub async fn route(app: &Shared, req: &Req, rest: &[&str]) -> R {
     match (&req.method, rest) {
         (&Method::GET, []) => reply(status(app, id)),
         (&Method::DELETE, []) => {
-            let old = app.link.trakt.accounts.lock().remove(&id);
-            app.link.trakt.problems.lock().remove(&id);
-            store(app, id, None);
-            if let (Some(old), Some((client, secret))) = (old, credentials(app)) {
-                let body = json!({ "token": old.access, "client_id": client, "client_secret": secret });
-                let _ = send(app, Method::POST, "/oauth/revoke", None, Some(&body)).await;
-            }
+            disconnect(app.clone(), id).await;
             reply(status(app, id))
         }
         (&Method::POST, ["connect"]) => connect(app, id).await,

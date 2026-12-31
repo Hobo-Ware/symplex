@@ -151,6 +151,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             req.list(El::container(), "Activity", list)
         }
         ["activities", id] if req.method == Method::DELETE => {
+            req.admin()?;
             let activities = app.activities.lock();
             let a = activities.iter().find(|a| a.uuid == *id).ok_or(Fail::MISSING)?;
             if !a.cancellable {
@@ -162,6 +163,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
         ["accounts"] if is_get => accounts(app, req, None),
         ["accounts", id] if is_get => accounts(app, req, Some(id.parse().map_err(|_| Fail::BAD)?)),
         ["devices", rest @ ..] if is_get => {
+            req.admin()?;
             let lib = app.store.lib.read();
             let wanted: Option<Id> = rest.first().and_then(|r| r.parse().ok());
             let list = lib

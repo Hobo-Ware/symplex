@@ -77,14 +77,14 @@ pub fn items(ctx: &Ctx, req: &Req, kind: u8, query: &str, section: Option<Id>, l
     let lib = ctx.lib;
     let sections: Vec<Id> = match (kind, section) {
         (kind::PLAYLIST, _) => vec![0],
-        (_, Some(s)) => vec![s],
+        (_, Some(s)) => vec![s].into_iter().filter(|s| req.user.can_see(*s)).collect(),
         _ => lib.sections.iter().filter(|s| req.user.can_see(s.id) && s.user_fields.get("pr:hidden").unwrap_or("0") != "2").map(|s| s.id).collect(),
     };
     let mut out: Vec<Found> = sections
         .iter()
         .flat_map(|s| lib.of_kind(*s, kind))
         .filter_map(|id| {
-            let i = &lib.items[id];
+            let i = lib.items.get(id).filter(|i| crate::edit::may_see(i, &req.user))?;
             let mut score = word_score(&query, &words, &i.search_key);
             if !i.original_title.is_empty() {
                 score = score.max(word_score(&query, &words, &normal(&i.original_title)) * 0.9);

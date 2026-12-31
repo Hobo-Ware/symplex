@@ -196,7 +196,7 @@ fn respond(req: &Req, lib: &Library, id: Id, q: &Queue) -> R {
     let items: Vec<El> = q
         .around(center, window, on("includeBefore"), on("includeAfter"))
         .iter()
-        .filter_map(|e| lib.items.get(&e.item).map(|i| view.item(i).a("playQueueItemID", e.id)))
+        .filter_map(|e| lib.items.get(&e.item).filter(|i| super::may_see(i, &req.user)).map(|i| view.item(i).a("playQueueItemID", e.id)))
         .collect();
     let selected = q.at(q.selected);
     let mut el = El::container()

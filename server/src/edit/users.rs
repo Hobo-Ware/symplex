@@ -279,6 +279,7 @@ pub fn delete(app: &Shared, req: &Req, id: Id) -> R {
         return Err(Fail(StatusCode::CONFLICT));
     }
     app.remove_user(id);
+    tokio::spawn(crate::link::disconnect_trakt(app.clone(), id));
     lib.accounts.retain(|a| a.id != id);
     app.store.db.run(move |t| t.execute("DELETE FROM accounts WHERE id=?1", [id]).map(|_| ()));
     crate::http::empty()

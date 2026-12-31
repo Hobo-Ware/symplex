@@ -52,7 +52,7 @@ impl Edits {
     }
 }
 
-fn is_edit_key(key: &str) -> bool {
+pub(super) fn is_edit_key(key: &str) -> bool {
     key.ends_with(".value") || key.ends_with(".locked") || key.contains('[')
 }
 
