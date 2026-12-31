@@ -78,7 +78,6 @@ pub fn start(app: &Shared, bind: IpAddr, port: u16, web: u16) {
                 shutdown(&app);
             }
             if app.prefs.flag("DlnaEnabled") {
-                // Players asking for the id also advance it, so what subscribers last heard is kept apart.
                 let id = update_id(&app);
                 if std::mem::replace(&mut told, id) != id {
                     tell_subscribers(&app);
@@ -96,7 +95,6 @@ async fn serve(app: &Shared, bind: IpAddr, port: u16, web: u16) -> std::io::Resu
             tracing::error!("the DLNA server stopped: {e}");
         }
     });
-    // A server that only listens to this computer has nothing to tell the network.
     let discovery = (!bind.is_loopback()).then(|| tokio::spawn(ssdp::run(app.clone(), port)));
     tracing::info!("DLNA server is ready on port {port}");
     Ok(Serving { http, discovery })
@@ -212,7 +210,6 @@ fn subscribe(app: &Shared, peer: IpAddr, directory: bool, headers: &HeaderMap) -
         known.expires = Instant::now() + SUBSCRIPTION;
         known.id.clone()
     } else {
-        // Events only go back to the machine that asked for them.
         let callback = text("CALLBACK").and_then(|c| c.split(['<', '>']).find(|u| u.starts_with("http://")));
         let own = |u: &&str| {
             let url = reqwest::Url::parse(u).ok();
@@ -351,7 +348,6 @@ async fn download(app: &Shared, peer: IpAddr, path: &[&str], query: Option<&str>
         ["media" | "convert", item, name] => {
             let (Some(item), Some(part)) = (stem(item), stem(name)) else { return plain(StatusCode::NOT_FOUND) };
             let Some(mut file) = shared_item(item).and_then(|e| e.file) else { return plain(StatusCode::NOT_FOUND) };
-            // The listing names the first part; the others of a film in several files are asked for by number.
             if file.part != part {
                 let lib = app.store.lib.read();
                 let other = lib.items.get(&item).and_then(|i| i.parts().find(|p| p.id == part && p.deleted_at.is_none()));
@@ -419,7 +415,6 @@ async fn handle(Held((app, web)): Held<(Shared, u16)>, ConnectInfo(peer): Connec
         [name, "control"] if parts.method == Method::POST => {
             let Some(directory) = service(name) else { return plain(StatusCode::NOT_FOUND) };
             let Ok(body) = axum::body::to_bytes(body, LONGEST_REQUEST).await else { return plain(StatusCode::PAYLOAD_TOO_LARGE) };
-            // Listing and searching a large library takes long enough to hold up other requests.
             let headers = parts.headers;
             let answered = tokio::task::spawn_blocking(move || control(&app, directory, &headers, &String::from_utf8_lossy(&body), &base));
             answered.await.unwrap_or_else(|_| plain(StatusCode::INTERNAL_SERVER_ERROR))

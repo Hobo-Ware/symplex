@@ -139,7 +139,6 @@ async fn scan(app: &Shared, req: &Req, id: u32) -> R {
     if start {
         if hdhomerun && tuner::scanning(&uri).await {
             let app = app.clone();
-            // The channel list is only complete once the tuner has finished looking.
             tokio::spawn(async move {
                 let began = std::time::Instant::now();
                 while tuner::scanning(&uri).await && began.elapsed() < LONGEST_SCAN {
@@ -240,7 +239,6 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             req.list(El::container(), "Device", list)
         }
         ["devices"] if post => add(app, req).await,
-        // Tuners are added by address, so there is nothing to search the network for; the known ones are asked again.
         ["devices", "discover"] if post => {
             let known: Vec<u32> = app.tv.config.read().devices.iter().map(|d| d.id).collect();
             for id in known {

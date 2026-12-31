@@ -27,7 +27,6 @@ async fn known(app: &Shared, lineup: &str) -> Result<(), Fail> {
         if let Some(loading) = load_guide(app, lineup) {
             let _ = tokio::time::timeout(WAIT_FOR_GUIDE, loading).await;
         }
-        // Another request may already be reading it.
         let waited = std::time::Instant::now();
         while app.tv.loads.lock().contains_key(lineup) && waited.elapsed() < WAIT_FOR_GUIDE {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -65,7 +64,6 @@ pub async fn epg(app: &Shared, req: &Req, path: &[&str]) -> R {
         ["countries", country, provider, "lineups"] => none(format!("lineup-group://{provider}/{country}/")),
         ["countries", _, _, "regions"] => req.reply(El::container().a("size", 0)),
         ["countries", country, provider, "regions", region, "lineups"] => none(format!("lineup-group://{provider}/{country}/{region}")),
-        // The rest fetch the address they are given, so only the administrator may name one.
         ["channelmap"] => {
             let (device, lineup) = (req.need("device")?, req.need("lineup")?);
             req.admin()?;
@@ -90,7 +88,6 @@ pub async fn epg(app: &Shared, req: &Req, path: &[&str]) -> R {
             known(app, lineup).await?;
             req.list(El::container(), "Channel", station_channels(app, lineup))
         }
-        // Lineup groups are how a cloud guide offers choices; an XMLTV guide is one lineup.
         ["lineup"] => {
             req.need("device")?;
             req.need("lineupGroup")?;

@@ -236,7 +236,6 @@ fn start(app: &Shared, id: u32) {
         Entry::Vacant(free) => free.insert(control.clone()),
     };
     let app = app.clone();
-    // The entry stays until the file is in the library, so a recording is never handled twice at once.
     tokio::spawn(async move {
         record(&app, id, &control).await;
         let finishing = app.clone();
@@ -426,7 +425,6 @@ async fn record(app: &Shared, id: u32, control: &Control) {
     };
     update(app, id, |g| g.error.clear());
     let airing = grab.airing.clone();
-    // Taking up a file again means something is missing from the middle.
     let mut partial = grab.partial || size > 0;
     let mut heard_at = 0;
     let mut heard = Instant::now();
@@ -475,7 +473,6 @@ async fn record(app: &Shared, id: u32, control: &Control) {
     drop(lease);
     let _ = file.flush().await;
     drop(file);
-    // A newer guide may have moved the programme's end while it was being recorded.
     let stop = app.tv.config.read().grabs.iter().find(|g| g.id == id).map_or(airing.stop, |g| g.airing.stop);
     partial |= heard_at < stop - TOLERATED;
     let cancelled = stopped();
@@ -511,7 +508,6 @@ fn finish(app: &Shared, id: u32) {
     if grab.status != Status::InProgress {
         return;
     }
-    // With the library out of reach the file cannot be judged or moved, so this is tried again.
     if !grab.file.is_empty() && library_root(app, &grab).is_some_and(|root| !app.real_path(&root).is_dir()) {
         return;
     }
@@ -554,7 +550,6 @@ fn finish(app: &Shared, id: u32) {
     }
     {
         let mut config = app.tv.config.write();
-        // A rule for one programme has done its work once that is safely in the library.
         if status == Status::Complete && !partial && rule.is_some_and(|r| matches!(r.0, 1 | 4)) {
             config.subscriptions.retain(|r| r.id != grab.subscription);
             config::delete_subscription(app, grab.subscription);

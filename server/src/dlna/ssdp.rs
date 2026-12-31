@@ -104,7 +104,6 @@ fn open() -> std::io::Result<UdpSocket> {
 /// Announces the server and answers searches until the task is stopped.
 pub async fn run(app: Shared, port: u16) {
     let mut complained = false;
-    // The network may not be up yet when the server starts.
     let socket = loop {
         match open() {
             Ok(socket) => break std::sync::Arc::new(socket),

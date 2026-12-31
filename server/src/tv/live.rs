@@ -174,7 +174,6 @@ fn close(app: &Shared, live: &Arc<Live>) {
     if let Some(task) = live.task.lock().take() {
         task.abort();
     }
-    // Dropped here, not with the task, so the tuner is free before the next channel asks for it.
     live.lease.lock().take();
     let dir = live.dir.clone();
     tokio::spawn(async move {

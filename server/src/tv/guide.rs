@@ -225,7 +225,6 @@ impl Guide {
         if channels == 0 && programmes == 0 {
             return Err("the guide holds no channels or programmes".into());
         }
-        // A guide may list programmes for channels it never declares.
         t.execute("INSERT OR IGNORE INTO channels SELECT DISTINCT lineup, channel, channel, '', '' FROM programmes WHERE lineup=?1", [lineup]).map_err(db)?;
         t.execute("INSERT OR REPLACE INTO sources VALUES (?1,?2,?3,?4)", params![lineup, util::now(), channels, programmes]).map_err(db)?;
         t.commit().map_err(db)?;

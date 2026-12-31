@@ -224,7 +224,6 @@ fn guid_of(app: &Shared, rule_kind: u8, hints: &Map) -> Option<String> {
     if matches!(rule_kind, 2 | 3) {
         return match given {
             Some(g) if g.starts_with("tv.plex.xmltv://show/") => Some(g),
-            // An episode stands for its show.
             Some(g) => app.tv.guide(app).find(&g).map(|a| a.show_guid).filter(|g| !g.is_empty()),
             None => hints.get("grandparentTitle").or_else(|| hints.get("title")).filter(|t| !t.is_empty()).map(|t| guide::show_guid(t)),
         };
@@ -254,7 +253,6 @@ fn create(app: &Shared, req: &Req) -> R {
         let mut hints = hints;
         hints.insert("guid".into(), guid);
         hints.entry(named.to_owned()).or_insert_with(|| title.clone());
-        // Paddings and the like set on the DVR apply to new rules.
         let mut prefs = config.dvrs.first().map(|d| d.prefs.clone()).unwrap_or_default();
         prefs.extend(bracketed(req, "prefs"));
         let rule = config.add_subscription(Subscription {

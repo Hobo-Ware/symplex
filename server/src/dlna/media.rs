@@ -122,7 +122,6 @@ pub fn resources(file: &File, base: &str, accepts: &str) -> Vec<Resource> {
         }],
         Sort::Audio if plays && file.audio_codec != "alac" => vec![direct],
         Sort::Audio => vec![made(MP3, "mp3"), direct],
-        // A player that names a container may still lack a decoder for what is inside, so a converted stream is listed too.
         Sort::Video if plays && decodes(file) => vec![direct, made(TS, "ts")],
         Sort::Video => vec![made(TS, "ts"), direct],
     }

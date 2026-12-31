@@ -290,7 +290,6 @@ impl<'a> Shared<'a> {
         let mut open = self.children(object)?;
         open.reverse();
         while let Some(next) = open.pop() {
-            // Newest additions only repeat what the library holds.
             if matches!(next, Object::Recent(_)) {
                 continue;
             }
@@ -347,7 +346,6 @@ impl Criteria {
         }
         let mut understood = false;
         let mut rest = text;
-        // Each clause reads `property operator "value"`.
         while let Some(open) = rest.find('"') {
             let close = open + 1 + rest[open + 1..].find('"')?;
             let value = &rest[open + 1..close];
@@ -364,7 +362,6 @@ impl Criteria {
             rest = &rest[close + 1..];
         }
         let clauses = out.classes.len() + out.titles.len() + out.names.len();
-        // Every clause is tried against every item, so their number is what a search costs.
         ((understood || text.contains("exists")) && clauses <= MOST_CLAUSES).then_some(out)
     }
 
