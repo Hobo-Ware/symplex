@@ -338,6 +338,11 @@ fn not_for_sync(mut el: El) -> El {
     el
 }
 
+fn without_sync(mut el: El) -> El {
+    el.remove("allowSync");
+    el
+}
+
 fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str]) -> R {
     let view = View { guids: req.flag("includeGuids"), ..View::list(lib, req.user.id) };
     let ctx = Ctx { lib, account: req.user.id, now: util::now() };
@@ -358,7 +363,15 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
             if req.flag("includeMeta") {
                 el = el.json_object("Meta", meta(s, req));
             }
-            paged(req, el, select(lib, req, s.id, s.kind), &view)
+            let mut ids = select(lib, req, s.id, s.kind);
+            if s.kind == kind::PHOTO && !req.query.iter().any(|(k, _)| matches!(k.as_str(), "type" | "cluster") || k.starts_with("clustering") || k.starts_with("originallyAvailableAt")) {
+                ids.retain(|i| lib.items[i].parent == 0);
+                let mut albums: Vec<Id> = lib.of_kind(s.id, kind::PHOTO_ALBUM).iter().copied().filter(|i| lib.items[i].parent == 0).collect();
+                query::sort(&ctx, &mut albums, req.get("sort").unwrap_or(""));
+                albums.append(&mut ids);
+                ids = albums;
+            }
+            paged(req, el, ids, &view)
         }
         ["filters"] | ["sorts"] => {
             let t = type_definition(s, requested_kinds(req, s.kind).first().copied().unwrap_or(s.kind));
@@ -416,7 +429,7 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
             let view = View { unwatched_links: rest[0] == "unwatched", ..view };
             let group = match rest[0] {
                 "unwatched" if s.kind == kind::SHOW => group_of(s),
-                "recentlyAdded" if s.kind == kind::ARTIST => group_of(s),
+                "recentlyAdded" if s.kind == kind::ARTIST => "album",
                 _ => leaf_group_of(s),
             };
             let mut el = listing(title, group);
@@ -454,7 +467,7 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
         ["albums"] => {
             let mut ids = lib.of_kind(s.id, kind::ALBUM).to_vec();
             query::sort(&ctx, &mut ids, "artist.titleSort,album.year");
-            paged(req, section_container(s, Some("By Album"), "album").a("mixedParents", true), ids, &view)
+            paged(req, not_for_sync(section_container(s, Some("By Album"), "album")).a("mixedParents", true), ids, &super::hubs::full_view(&ctx))
         }
         ["arts"] => {
             let mut list: Vec<&Item> = lib.of_kind(s.id, s.kind).iter().map(|i| &lib.items[i]).filter(|i| s.kind == kind::PHOTO || !i.art.is_empty()).collect();
@@ -579,6 +592,7 @@ fn facet_title(field: &str) -> String {
     match field {
         "actor" => "By Starring Actor".into(),
         "hdr" => "By HDR".into(),
+        "editionTitle" => "By Edition".into(),
         _ => format!("By {name}"),
     }
 }
@@ -724,8 +738,12 @@ async fn metadata(app: &Shared, req: &Req, ids: &str, rest: &[&str]) -> R {
         }
         ["grandchildren"] => {
             let s = lib.section(i.section).ok_or(Fail::MISSING)?;
-            let ids = i.children.iter().flat_map(|c| lib.items[c].children.clone()).collect();
-            paged(req, section_container(s, None, group_of(s)), ids, &View::list(&lib, req.user.id))
+            let ids = match i.kind {
+                kind::MOVIE | kind::PHOTO | kind::PHOTO_ALBUM | kind::COLLECTION => Vec::new(),
+                kind::EPISODE | kind::TRACK => vec![i.id],
+                _ => lib.leaves(i.id),
+            };
+            paged(req, without_sync(section_container(s, None, group_of(s))), ids, &View::list(&lib, req.user.id))
         }
         _ => details::route(app, req, &lib, i, rest),
     }
@@ -837,6 +855,10 @@ fn children(req: &Req, lib: &Library, i: &Item) -> R {
     }
     let group = kind::child_of(i.kind).unwrap_or(i.kind);
     let mut el = parent_container(lib, i, group);
+    let mut kids = i.children.clone();
+    if i.kind == kind::PHOTO_ALBUM {
+        kids.sort_by_key(|c| lib.items[c].kind != kind::PHOTO_ALBUM);
+    }
     let mut extra = 0;
     if i.kind == kind::SHOW && i.children.len() > 1 && !req.flag("excludeAllLeaves") {
         let (all, seen) = lib.leaf_counts(req.user.id, i.id);
@@ -849,9 +871,9 @@ fn children(req: &Req, lib: &Library, i: &Item) -> R {
         extra = 1;
     }
     if extra == 0 || req.page().is_some() {
-        return paged(req, el, i.children.clone(), &view);
+        return paged(req, el, kids, &view);
     }
-    let items = view.many(i.children.iter().copied());
+    let items = view.many(kids);
     el.set("size", V::I(items.len() as i64 + extra));
     el.add_list("Metadata", items);
     req.reply(el)

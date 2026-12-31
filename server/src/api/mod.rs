@@ -9,6 +9,7 @@ mod web;
 
 use crate::app::Shared;
 use crate::http::{Fail, R, Req, Response, parse_query};
+use crate::listen::Peer;
 use crate::util;
 use axum::Router;
 use axum::body::Body;
@@ -31,7 +32,7 @@ fn header_or_query(headers: &HeaderMap, query: &[(String, String)], name: &str) 
         .or_else(|| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned))
 }
 
-async fn entry(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, request: Request) -> Response {
+async fn entry(State(app): State<Shared>, ConnectInfo(Peer(peer)): ConnectInfo<Peer>, request: Request) -> Response {
     let origin = request.headers().get(header::ORIGIN).cloned();
     let mut response = if request.method() == Method::OPTIONS {
         preflight(request.headers())

@@ -26,7 +26,7 @@ fn word_score(query: &str, words: &[&str], title: &str) -> f64 {
                     1.0
                 } else if t.starts_with(w) {
                     0.6 + 0.3 * w.len() as f64 / t.len() as f64
-                } else if w.len() > 3 && close(w, t) {
+                } else if w.len() > 4 && close(w, t) {
                     0.45
                 } else {
                     0.0
@@ -242,7 +242,7 @@ fn by_person(ctx: &Ctx, req: &Req, kind: u8, query: &str, section: Option<Id>, l
                 let i = &ctx.lib.items[id];
                 if i.tags.iter().any(|t| t.tag == p.tag.id) {
                     let el = view.section_attrs(view.item(i), i);
-                    list.push(el.a("score", format!("{:.5}", p.score)).a("reason", reason).a("reasonID", p.tag.id).a("reasonTitle", p.tag.name.to_string()));
+                    list.push(el.a("score", format!("{:.5}", p.score * 0.51)).a("reason", reason).a("reasonID", p.tag.id).a("reasonTitle", p.tag.name.to_string()));
                 }
             }
         }

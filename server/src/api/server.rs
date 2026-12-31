@@ -336,7 +336,7 @@ fn accounts(app: &App, req: &Req, only: Option<Id>) -> R {
                 .a("key", format!("/accounts/{}", a.id))
                 .a("name", a.name.to_string())
                 .a("defaultAudioLanguage", a.audio_language.to_string())
-                .a("autoSelectAudio", a.auto_audio)
+                .a("autoSelectAudio", a.auto_audio && a.audio_language.len() > 1 && !a.audio_language.starts_with('C'))
                 .a("defaultSubtitleLanguage", a.subtitle_language.to_string())
                 .a("subtitleMode", 0)
                 .a("thumb", "")

@@ -265,7 +265,7 @@ pub fn categories(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
 pub fn timeline(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
     let mut ids = select(ctx.lib, req, s.id, s.kind);
     ids.sort_by_key(|i| std::cmp::Reverse((ctx.lib.items[i].changed_at, *i)));
-    let latest = ids.iter().map(|i| ctx.lib.items[i].added_at).max().unwrap_or(0);
+    let latest = ids.iter().map(|i| ctx.lib.items[i].created_at).max().unwrap_or(0);
     let view = View { photo_backdrop: false, ..View::list(ctx.lib, ctx.account) };
     let list = ids.iter().map(|i| {
             let i = &ctx.lib.items[i];
@@ -347,12 +347,11 @@ pub fn route(app: &Shared, req: &Req, lib: &Library, i: &Item, rest: &[&str]) ->
             paged(req, plain(), ids, &View::list(lib, req.user.id))
         }
         ["related"] => hubs::related_reply(req, &ctx, i),
-        ["similar"] => {
+        ["similar"] if matches!(i.kind, kind::MOVIE | kind::SHOW | kind::ARTIST) => {
             let mut ids = hubs::similar(&ctx, i);
             ids.truncate(req.num("count").unwrap_or(usize::MAX));
             paged(req, plain(), ids, &View::detail(lib, req.user.id))
         }
-        ["onDeck"] => paged(req, plain(), hubs::next_up(&ctx, i.id).into_iter().collect(), &hubs::full_view(&ctx)),
         ["prefs"] => req.list(plain(), "Setting", item_settings(i)),
         ["tree"] => {
             let top = lib.grandparent(i).or(lib.parent(i)).unwrap_or(i);
@@ -363,7 +362,6 @@ pub fn route(app: &Shared, req: &Req, lib: &Library, i: &Item, rest: &[&str]) ->
             let list = super::images::choices(app, i, rest[0]);
             req.list(plain(), "Metadata", list)
         }
-        ["nearest"] => paged(req, plain(), Vec::new(), &View::list(lib, req.user.id)),
         ["users", "top"] => {
             let mut counts: std::collections::BTreeMap<Id, i64> = Default::default();
             for v in lib.views.iter().filter(|v| v.guid == i.guid || v.grandparent_guid == i.guid) {

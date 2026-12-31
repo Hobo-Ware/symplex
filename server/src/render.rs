@@ -283,7 +283,8 @@ impl<'a> View<'a> {
             add("snapshot", pick(i, "thumb", &i.thumb));
         }
         let art_owner = if matches!(i.kind, kind::PHOTO | kind::TRACK) { parent.unwrap_or(i) } else { top };
-        add("background", if folder { Some(art_url(i, "art")) } else { pick(art_owner, "art", &art_owner.art).or_else(|| (i.kind == kind::PHOTO && self.photo_backdrop).then(|| art_url(art_owner, "art"))) });
+        let hidden = i.kind == kind::PHOTO && !self.photo_backdrop;
+        add("background", if hidden { None } else if folder { Some(art_url(i, "art")) } else { pick(art_owner, "art", &art_owner.art).or_else(|| (i.kind == kind::PHOTO).then(|| art_url(art_owner, "art"))) });
         add("clearLogo", pick(top, "clearLogo", &top.clear_logo));
         add("backgroundSquare", pick(top, "squareArt", &top.square_art));
         el.add_list("Image", out);

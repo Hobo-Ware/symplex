@@ -6,6 +6,7 @@ mod edit;
 mod el;
 mod http;
 mod lang;
+mod listen;
 mod model;
 mod play;
 mod prefs;
@@ -53,8 +54,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let address = SocketAddr::new(args.bind, args.port);
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!("SymPlex {} is ready on http://localhost:{}", app::PRODUCT_VERSION, args.port);
-    let service = api::service(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).with_graceful_shutdown(stop_signal()).await?;
+    let service = api::service(app.clone()).into_make_service_with_connect_info::<listen::Peer>();
+    axum::serve(listen::Plain(listener), service).with_graceful_shutdown(stop_signal()).await?;
     app.store.db.flush().await;
     Ok(())
 }
