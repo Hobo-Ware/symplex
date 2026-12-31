@@ -7,6 +7,7 @@ mod container;
 mod events;
 mod hash;
 mod manage;
+mod markers;
 mod meta;
 mod names;
 mod probe;
@@ -26,6 +27,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+pub use markers::is_library_switch;
 pub use runner::request_scan;
 
 #[derive(Default)]
@@ -36,6 +38,7 @@ pub struct State {
     tasks: Mutex<FxHashMap<&'static str, Arc<AtomicBool>>>,
     custom: RwLock<Vec<meta::custom::Registered>>,
     groups: RwLock<Vec<providers::Group>>,
+    markers: markers::State,
 }
 
 /// Loads what the owner added and starts the work that runs by itself.
@@ -49,5 +52,8 @@ pub fn start(app: &Shared) {
 }
 
 pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
-    routes::route(app, req, path).await
+    match markers::route(app, req, path) {
+        Some(answer) => Some(answer),
+        None => routes::route(app, req, path).await,
+    }
 }

@@ -1,7 +1,7 @@
 //! Maintenance tasks: the ones `/butler` starts, and the same ones run nightly.
 
 use super::events::Task;
-use super::{analyze, apply, bif, meta, runner};
+use super::{analyze, apply, bif, markers, meta, runner};
 use crate::api::TASKS;
 use crate::app::Shared;
 use crate::model::*;
@@ -111,6 +111,8 @@ async fn perform(app: &Shared, name: &'static str, cancel: Arc<AtomicBool>) {
                 }
             }
         }
+        "ButlerTaskGenerateIntroMarkers" => markers::scheduled(app, markers::Marker::Intro, &task).await,
+        "ButlerTaskGenerateCreditsMarkers" => markers::scheduled(app, markers::Marker::Credits, &task).await,
         _ => {}
     }
 }

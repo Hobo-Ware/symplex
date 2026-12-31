@@ -131,7 +131,7 @@ pub fn set_prefs(app: &Shared, req: &Req, id: Id) -> R {
         let known = crate::api::section_definitions(s.kind);
         let plain = req.query.iter().filter(|(k, _)| !k.starts_with("X-Plex-") && !k.starts_with("prefs[")).map(|(k, v)| (k.as_str(), v.as_str()));
         for (name, value) in plain.chain(bracketed(&req.query)) {
-            if !known.iter().any(|d| d["id"] == name) {
+            if !known.iter().any(|d| d["id"] == name) && !crate::scan::is_library_switch(s.kind, name) {
                 return Err(Fail::BAD);
             }
             s.user_fields.set(&format!("pr:{name}"), value);

@@ -21,26 +21,43 @@ fn locate(name: &str) -> PathBuf {
 static FFMPEG: LazyLock<PathBuf> = LazyLock::new(|| locate("ffmpeg"));
 static FFPROBE: LazyLock<PathBuf> = LazyLock::new(|| locate("ffprobe"));
 
-async fn run(program: &Path, args: &[OsString], limit: Duration) -> Option<Vec<u8>> {
-    let child = Command::new(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true).output();
+async fn run(mut command: Command, args: &[OsString], limit: Duration) -> Option<Vec<u8>> {
+    let child = command.args(args).stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true).output();
     match tokio::time::timeout(limit, child).await {
         Ok(Ok(out)) if out.status.success() => Some(out.stdout),
         Ok(Err(e)) => {
-            tracing::warn!("cannot run {}: {e}", program.display());
+            tracing::warn!("cannot run a media tool: {e}");
             None
         }
         _ => None,
     }
 }
 
-pub async fn ffmpeg(args: &[OsString], limit: Duration) -> Option<Vec<u8>> {
+fn quiet(args: &[OsString]) -> Vec<OsString> {
     let mut all: Vec<OsString> = ["-v", "error", "-nostdin", "-y"].map(Into::into).into();
     all.extend_from_slice(args);
-    run(&FFMPEG, &all, limit).await
+    all
+}
+
+pub async fn ffmpeg(args: &[OsString], limit: Duration) -> Option<Vec<u8>> {
+    run(Command::new(&*FFMPEG), &quiet(args), limit).await
+}
+
+/// Like `ffmpeg`, at a lower priority than whatever is playing.
+pub async fn ffmpeg_in_background(args: &[OsString], limit: Duration) -> Option<Vec<u8>> {
+    let mut command = Command::new(&*FFMPEG);
+    // SAFETY: nice() is async-signal-safe, which is all that may run between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            libc::nice(10);
+            Ok(())
+        });
+    }
+    run(command, &quiet(args), limit).await
 }
 
 pub async fn ffprobe(args: &[OsString]) -> Option<Vec<u8>> {
-    run(&FFPROBE, args, Duration::from_secs(90)).await
+    run(Command::new(&*FFPROBE), args, Duration::from_secs(90)).await
 }
 
 /// A path as an ffmpeg input, so a file name can never be read as an option or a protocol.

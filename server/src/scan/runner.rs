@@ -4,7 +4,7 @@ use super::analyze;
 use super::apply::{self, Builder, Details, Outcome, Plan};
 use super::events::{self, Change, Task};
 use super::walk::{self, Stamps, Walk};
-use super::{hash, meta, names, tags};
+use super::{hash, markers, meta, names, tags};
 use crate::app::Shared;
 use crate::model::*;
 use crate::util;
@@ -204,6 +204,7 @@ async fn scan(app: Shared, section_id: Id, wanted: Request, cancel: Arc<AtomicBo
     if section.scanned_at != 0 {
         signal_added(&app, &created);
     }
+    markers::added(&app, created.into_iter().collect());
 }
 
 /// One signal for a new show or album, not one more for each episode or track in it.

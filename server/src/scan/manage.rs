@@ -2,7 +2,7 @@
 
 use super::events::{self, Change, Task};
 use super::routes::{id_of, picture};
-use super::{analyze, apply, bif, butler, meta};
+use super::{analyze, apply, bif, butler, markers, meta};
 use crate::api::image_path;
 use crate::app::{LIBRARY_ID, Shared};
 use crate::el::El;
@@ -16,7 +16,7 @@ use std::sync::atomic::AtomicBool;
 const IMAGE_LIMIT: (u32, u32) = (3840, 2160);
 
 /// The ids in `1,2,3` that exist and the caller can see.
-fn items(app: &Shared, req: &Req, list: &str) -> Result<Vec<Id>, Fail> {
+pub(super) fn items(app: &Shared, req: &Req, list: &str) -> Result<Vec<Id>, Fail> {
     let lib = app.store.lib.read();
     let ids: Vec<Id> = list.split(',').map(id_of).collect::<Result<_, _>>()?;
     let seen = |id: &Id| lib.items.get(id).is_some_and(|i| crate::edit::may_see(&lib, i, &req.user));
@@ -60,7 +60,8 @@ fn analyze_items(app: &Shared, ids: Vec<Id>) {
         let jobs = analyze::pending(&app.store.lib.read(), ids.iter().copied());
         let task = Task::start(&app, "media.analyze", "Analyzing media".to_owned(), None, Arc::new(AtomicBool::new(false)));
         analyze::run(&app, jobs, Some(&task)).await;
-        events::timeline(&app, Change::Updated, ids);
+        events::timeline(&app, Change::Updated, ids.iter().copied());
+        markers::analyzed(&app, ids);
     });
 }
 
