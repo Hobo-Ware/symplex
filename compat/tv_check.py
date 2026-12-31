@@ -92,6 +92,10 @@ class Tuner:
                     self.send(json.dumps({"ScanInProgress": 0, "ScanPossible": 1, "Source": "Antenna", "SourceList": ["Antenna", "Cable"]}).encode())
                 elif path == "/guide.xml":
                     self.send(tuner.guide().encode(), "text/xml")
+                elif path == "/hls/index.m3u8":
+                    self.send(tuner.hls_list().encode(), "application/vnd.apple.mpegurl")
+                elif path.startswith("/hls/") and path[5:].startswith("part") and path.endswith(".ts"):
+                    self.send((tuner.hls / path[5:]).read_bytes(), "video/mp2t")
                 elif path.startswith("/auto/v") and path[7:] in tuner.clips:
                     tuner.broadcast(self, tuner.clips[path[7:]])
                 else:
@@ -101,6 +105,16 @@ class Tuner:
         self.server.daemon_threads = True
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def hls_list(self):
+        """A live playlist that grows with the clock, as an IPTV provider's does."""
+        parts = sorted(self.hls.glob("part*.ts"))
+        self.hls_started = self.hls_started or time.time()
+        shown = parts[:int((time.time() - self.hls_started) / 2) + 3]
+        lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:2", "#EXT-X-MEDIA-SEQUENCE:0"]
+        for part in shown:
+            lines += ["#EXTINF:2.0,", part.name]
+        return "\n".join(lines + (["#EXT-X-ENDLIST"] if len(shown) == len(parts) else [])) + "\n"
 
     def broadcast(self, handler, clip):
         with self.lock:
@@ -508,15 +522,34 @@ def check_rules(server, tuner, dvr):
     check("unknown operation is 404", server.call("/media/grabbers/operations/nope", "DELETE")[0] == 404)
 
 
+def make_hls(clip, folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    out = run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", clip, "-c", "copy", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0",
+               "-hls_segment_filename", folder / "part%03d.ts", folder / "own.m3u8"])
+    if out.returncode:
+        raise SystemExit(out.stderr.decode()[-600:])
+    return folder
+
+
 def check_playlist_and_removal(server, tuner, device, dvr, work):
+    tuner.hls, tuner.hls_started = make_hls(tuner.clips["2.1"], work / "hls"), None
     playlist = work / "list.m3u"
     playlist.write_text(f'#EXTM3U\n#EXTINF:-1 tvg-id="c2.1.check" tvg-chno="9",Playlist News\n{tuner.base}/auto/v2.1\n'
+                        f'#EXTINF:-1 tvg-chno="8",Playlist HLS\n{tuner.base}/hls/index.m3u8\n'
                         "#EXTINF:-1,Local file\nfile:///etc/passwd\n")
     status, body = server.call("/media/grabbers/devices", "POST", {"uri": str(playlist)})
     added = body["Device"][0] if status == 200 else {}
     listed = server.call(f"/media/grabbers/devices/{added.get('key')}/channels")[1].get("DeviceChannel", [])
-    check("an M3U playlist is a tuner too, without its local files", [c["identifier"] for c in listed] == ["9"], listed)
+    check("an M3U playlist is a tuner too, without its local files", [c["identifier"] for c in listed] == ["9", "8"], listed)
     check("join it to the DVR", server.call(f"/livetv/dvrs/{dvr['key']}/devices/{added['key']}", "PUT")[0] == 200)
+    status, body = tune(server, dvr, "8", "tv-hls")
+    if check("tune an HLS channel of the playlist", status == 200, body if status != 200 else ""):
+        seen = collect(server, part_of(body), 8)
+        watched = work / "hls-watched.ts"
+        watched.write_bytes(b"".join(seen[name] for name in sorted(seen)))
+        good, errors = decodes(watched)
+        check("it plays", good and codecs(watched) == ["aac", "h264"] and duration(watched) >= 4, errors or f"{duration(watched):.1f}s")
+        server.call("/:/timeline", params={"key": body["Metadata"][0]["key"], "state": "stopped"}, headers={"X-Plex-Client-Identifier": "tv-hls"})
     check("remove it from the DVR and delete it", server.call(f"/livetv/dvrs/{dvr['key']}/devices/{added['key']}", "DELETE")[0] == 200 and
           server.call(f"/media/grabbers/devices/{added['key']}", "DELETE")[0] == 200)
     check("delete the DVR", server.call(f"/livetv/dvrs/{dvr['key']}", "DELETE")[0] == 200 and server.call("/livetv/dvrs")[1] == {"size": 0})
