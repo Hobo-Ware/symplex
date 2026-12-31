@@ -1,11 +1,25 @@
+mod apply;
+mod events;
+mod hash;
+mod names;
+mod routes;
+mod runner;
+mod tags;
+mod walk;
+
 use crate::app::Shared;
 use crate::http::{R, Req};
+use crate::model::Id;
+use parking_lot::Mutex;
+use rustc_hash::FxHashMap;
+
+pub use runner::{empty_trash, request_scan};
 
 #[derive(Default)]
-pub struct State {}
+pub struct State {
+    queue: Mutex<FxHashMap<Id, Vec<runner::Request>>>,
+}
 
-pub fn request_scan(_app: &Shared, _section: crate::model::Id) {}
-
-pub async fn route(_app: &Shared, _req: &Req, _path: &[&str]) -> Option<R> {
-    None
+pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
+    routes::route(app, req, path).await
 }
