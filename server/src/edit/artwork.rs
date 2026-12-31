@@ -1,4 +1,4 @@
-use super::{UPDATED, announce, visible_item};
+use super::{UPDATED, announce, editable, visible_item};
 use crate::app::{App, Shared};
 use crate::http::{Fail, R, Req, empty};
 use crate::model::*;
@@ -91,7 +91,7 @@ async fn download(app: &App, url: &str) -> Result<Vec<u8>, Fail> {
 
 fn choose(app: &App, req: &Req, id: Id, element: Element, url: &str) -> Result<(), Fail> {
     let mut lib = app.store.lib.write();
-    let mut item = visible_item(&lib, req, id)?.clone();
+    let mut item = editable(&lib, req, id)?.clone();
     *slot(&mut item, element.field) = url.into();
     item.updated_at = util::now();
     if !url.is_empty() {
@@ -103,7 +103,7 @@ fn choose(app: &App, req: &Req, id: Id, element: Element, url: &str) -> Result<(
 }
 
 pub async fn upload(app: &Shared, req: &Req, id: Id, element: Element) -> R {
-    req.admin()?;
+    editable(&app.store.lib.read(), req, id)?;
     let bytes = match req.get("url") {
         Some(url) if web(url) => download(app, url).await?,
         Some(_) => return Err(Fail::BAD),
@@ -126,7 +126,6 @@ pub async fn upload(app: &Shared, req: &Req, id: Id, element: Element) -> R {
 }
 
 pub fn select(app: &Shared, req: &Req, id: Id, element: Element) -> R {
-    req.admin()?;
     let url = req.need("url")?;
     if url == "default://" {
         choose(app, req, id, element, "")?;
@@ -140,7 +139,6 @@ pub fn select(app: &Shared, req: &Req, id: Id, element: Element) -> R {
 }
 
 pub fn clear(app: &Shared, req: &Req, id: Id, element: Element) -> R {
-    req.admin()?;
     choose(app, req, id, element, "")?;
     empty()
 }

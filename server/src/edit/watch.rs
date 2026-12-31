@@ -6,11 +6,11 @@ use crate::util;
 use std::collections::HashSet;
 
 /// What watching `id` amounts to: the things that can be played inside it.
-fn playable(lib: &Library, id: Id) -> Vec<Id> {
+pub fn playable(lib: &Library, account: Id, id: Id) -> Vec<Id> {
     let Some(i) = lib.items.get(&id) else { return Vec::new() };
     match i.kind {
-        kind::COLLECTION => lib.collection_items(i).into_iter().flat_map(|x| lib.leaves(x)).collect(),
-        kind::PLAYLIST => lib.generators.get(&id).into_iter().flatten().filter_map(|g| g.item).flat_map(|x| lib.leaves(x)).collect(),
+        kind::COLLECTION => super::collections::members(lib, account, i).into_iter().flat_map(|x| lib.leaves(x)).collect(),
+        kind::PLAYLIST => super::playlists::entries(lib, account, id).into_iter().map(|(_, x)| x).collect(),
         _ => lib.leaves(id),
     }
 }
@@ -33,7 +33,7 @@ pub fn scrobble(app: &Shared, req: &Req, watched: bool) -> R {
     let user = req.user.id;
     let now = util::now();
     let by = device(&lib, req);
-    let mut ids = playable(&lib, id);
+    let mut ids = playable(&lib, user, id);
     if !watched && !ids.contains(&id) {
         ids.push(id);
     }

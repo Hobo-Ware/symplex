@@ -706,7 +706,7 @@ pub fn parse_ids(s: &str) -> Vec<Id> {
 }
 
 pub fn visible<'a>(lib: &'a Library, req: &Req, id: Id) -> Result<&'a Item, Fail> {
-    lib.items.get(&id).filter(|i| i.section == 0 || req.user.can_see(i.section)).ok_or(Fail::MISSING)
+    lib.items.get(&id).filter(|i| crate::edit::may_see(i, &req.user)).ok_or(Fail::MISSING)
 }
 
 async fn metadata(app: &Shared, req: &Req, ids: &str, rest: &[&str]) -> R {

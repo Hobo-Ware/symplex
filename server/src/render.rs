@@ -84,6 +84,10 @@ impl<'a> View<'a> {
     }
 
     pub fn item(&self, i: &Item) -> El {
+        if i.kind == kind::PLAYLIST {
+            let user = crate::http::User { id: self.account, admin: false, sections: None };
+            return crate::edit::playlist_element(self.lib, &user, i, self.detail);
+        }
         let parent = self.lib.parent(i);
         let grand = self.lib.grandparent(i);
         let mut el = El::new(tag_name(i)).a("ratingKey", i.id.to_string()).a("key", if self.unwatched_links && has_children(i.kind) { key_of(i) + "?unwatched=1" } else { key_of(i) });

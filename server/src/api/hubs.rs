@@ -190,6 +190,7 @@ fn home(app: &App, req: &Req, ctx: &Ctx) -> Vec<Hub> {
 
 fn playlists(ctx: &Ctx) -> Hub {
     let mut ids: Vec<Id> = ctx.lib.of_kind(0, kind::PLAYLIST).to_vec();
+    ids.retain(|id| crate::edit::playlist_owner(&ctx.lib.items[id]) == ctx.account);
     query::sort(ctx, &mut ids, "lastViewedAt:desc");
     Hub::new("home.playlists", "home.playlists", "playlist", "Recent Playlists", "/playlists/all?type=15&sort=lastViewedAt:desc&playlistType=video,audio", ids)
 }

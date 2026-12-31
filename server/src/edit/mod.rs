@@ -3,11 +3,14 @@ mod collections;
 mod fields;
 mod items;
 mod managed;
+mod playlists;
+mod queues;
 mod sections;
 mod uri;
 mod watch;
 
 pub use collections::{is_smart, members};
+pub use playlists::{element as playlist_element, may_see, owner as playlist_owner};
 pub use uri::resolve_uri;
 
 use crate::app::{App, LIBRARY_ID, Shared};
@@ -29,7 +32,16 @@ fn id_list(s: &str) -> Vec<Id> {
 }
 
 fn visible_item<'a>(lib: &'a Library, req: &Req, id: Id) -> Result<&'a Item, Fail> {
-    lib.items.get(&id).filter(|i| i.section == 0 || req.user.can_see(i.section)).ok_or(Fail::MISSING)
+    lib.items.get(&id).filter(|i| playlists::may_see(i, &req.user)).ok_or(Fail::MISSING)
+}
+
+/// Changing shared metadata takes an administrator; a playlist takes its owner.
+fn editable<'a>(lib: &'a Library, req: &Req, id: Id) -> Result<&'a Item, Fail> {
+    let item = visible_item(lib, req, id)?;
+    if item.kind != kind::PLAYLIST {
+        req.admin()?;
+    }
+    Ok(item)
 }
 
 /// Tells connected clients that an item changed or went away, so they reload it.
@@ -133,6 +145,36 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ["hubs", "sections", section, "manage", identifier, "move"] if put => {
             number(section).and_then(|s| managed::reorder(app, req, s, identifier))
         }
+        ["playlists"] if req.method == Method::POST => playlists::create(app, req),
+        ["playlists"] | ["playlists", "all"] if get => playlists::list(app, req),
+        ["playlists", "upload"] if req.method == Method::POST => playlists::upload(app, req).await,
+        ["playlists", id] => match number(id) {
+            Ok(id) if get => playlists::one(app, req, id),
+            Ok(id) if put => playlists::edit(app, req, id),
+            Ok(id) if delete => playlists::delete(app, req, id),
+            _ => Err(Fail::MISSING),
+        },
+        ["playlists", id, "items"] => match number(id) {
+            Ok(id) if get => playlists::items(app, req, id),
+            Ok(id) if put => playlists::add(app, req, id),
+            Ok(id) if delete => playlists::clear(app, req, id),
+            _ => Err(Fail::MISSING),
+        },
+        ["playlists", id, "items", entry] if get => number(id).and_then(|id| playlists::rows(app, req, id, Some(entry))),
+        ["playlists", id, "items", entry] if delete || put => match (number(id), number(entry)) {
+            (Ok(id), Ok(entry)) if delete => playlists::remove(app, req, id, entry),
+            (Ok(id), Ok(entry)) => playlists::shift(app, req, id, entry),
+            _ => Err(Fail::MISSING),
+        },
+        ["playlists", id, "items", entry, "move"] if put => match (number(id), number(entry)) {
+            (Ok(id), Ok(entry)) => playlists::shift(app, req, id, entry),
+            _ => Err(Fail::MISSING),
+        },
+        ["playlists", id, "generators"] if get => number(id).and_then(|id| playlists::rows(app, req, id, None)),
+        ["playlists", id, "composite", ..] if get => match number(id) {
+            Ok(id) => playlists::composite(app, req, id).await,
+            Err(f) => Err(f),
+        },
         [":", "scrobble"] => watch::scrobble(app, req, true),
         [":", "unscrobble"] => watch::scrobble(app, req, false),
         [":", "rate"] => watch::rate(app, req),

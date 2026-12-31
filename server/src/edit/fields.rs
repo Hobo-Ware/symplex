@@ -312,6 +312,12 @@ pub fn edit_section(app: &Shared, req: &Req, section: Id) -> R {
     empty()
 }
 
+/// Edits one item for a caller already known to be allowed to.
+pub fn edit_owned(app: &Shared, req: &Req, id: Id) -> R {
+    edit(app, req, &[id], &parse(&req.query)?);
+    empty()
+}
+
 pub fn edit_items(app: &Shared, req: &Req, ids: &[Id]) -> R {
     req.admin()?;
     let edits = parse(&req.query)?;
