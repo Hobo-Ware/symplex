@@ -324,7 +324,7 @@ pub fn common(req: &Req, lib: &Library, s: &Section, el: El) -> R {
             Some(first) => mixed.extend(FIELDS.iter().filter(|f| first.get(f) != el.get(f))),
         }
     }
-    let mut one = El::new("Directory");
+    let mut one = El::new("Common");
     let unmixed: Vec<&&str> = FIELDS.iter().filter(|f| !mixed.contains(f)).collect();
     let differing: Vec<&str> = FIELDS.iter().filter(|f| mixed.contains(f)).copied().collect();
     one = one.a("mixedFields", differing.join(",")).a("guid", "").a("type", "common").a("titleSort", "").a("index", 1);

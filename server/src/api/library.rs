@@ -732,7 +732,7 @@ async fn metadata(app: &Shared, req: &Req, ids: &str, rest: &[&str]) -> R {
             if let Some(s) = lib.section(i.section).filter(|_| found.iter().all(|x| x.section == i.section)) {
                 el = with_section_id(el, s);
             }
-            let items = found.into_iter().map(|x| detail(req, &lib, &view, x)).collect();
+            let items = found.into_iter().map(|x| detail(app, req, &lib, &view, x)).collect();
             req.list(el, "Metadata", items)
         }
         ["children"] => {
@@ -743,7 +743,8 @@ async fn metadata(app: &Shared, req: &Req, ids: &str, rest: &[&str]) -> R {
         }
         ["allLeaves"] => {
             let el = parent_container(&lib, i, leaf_kind(i.kind)).a("mixedParents", true);
-            paged(req, el, lib.leaves(first), &View::list(&lib, req.user.id))
+            let view = View { guids: req.flag("includeGuids"), ..View::list(&lib, req.user.id) };
+            paged(req, el, lib.leaves(first), &view)
         }
         ["grandchildren"] => {
             let s = lib.section(i.section).ok_or(Fail::MISSING)?;
@@ -758,13 +759,13 @@ async fn metadata(app: &Shared, req: &Req, ids: &str, rest: &[&str]) -> R {
     }
 }
 
-fn detail(req: &Req, lib: &Library, view: &View, i: &Item) -> El {
+fn detail(app: &App, req: &Req, lib: &Library, view: &View, i: &Item) -> El {
     let mut el = view.item(i);
     if req.flag("checkFiles") {
         for m in el.children_mut("Media").into_iter().flatten() {
             for p in m.children_mut("Part").into_iter().flatten() {
                 let found = match p.get("file") {
-                    Some(V::S(f)) => std::path::Path::new(&**f).exists(),
+                    Some(V::S(f)) => app.real_path(f).exists(),
                     _ => false,
                 };
                 p.set("accessible", found);
@@ -817,6 +818,12 @@ fn detail(req: &Req, lib: &Library, view: &View, i: &Item) -> El {
             let item = View::detail(lib, req.user.id).item(&lib.items[&next]);
             el = el.json_object("OnDeck", El::new("OnDeck").json_object("Metadata", item));
         }
+    }
+    for name in req.get("excludeElements").unwrap_or("").split(',') {
+        el.remove_list(name);
+    }
+    for name in req.get("excludeFields").unwrap_or("").split(',') {
+        el.remove(name);
     }
     el
 }

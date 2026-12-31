@@ -95,6 +95,9 @@ impl<'a> View<'a> {
             el = el.opt("parentRatingKey", parent.map(|p| p.id.to_string())).opt("grandparentRatingKey", grand.map(|g| g.id.to_string()));
         }
         el = el.a("guid", i.guid.to_string());
+        if i.kind == kind::EPISODE && grand.is_some_and(|g| g.extra.get("pr:flattenSeasons") == Some("1")) {
+            el = el.a("skipParent", true);
+        }
         if let Some(p) = parent {
             el = el.non_empty("parentGuid", &p.guid);
         }

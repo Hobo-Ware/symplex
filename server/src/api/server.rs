@@ -472,8 +472,17 @@ fn library_provider(app: &App, req: &Req) -> El {
         if !lib.of_kind(s.id, kind::COLLECTION).is_empty() {
             pivots.push(pivot("collections", format!("/library/sections/{}/collections", s.id), "list", "Collections", "content.collections", "stack"));
         }
-        El::new("Directory")
-            .a("agent", s.agent.to_string())
+        let mut dir = El::new("Directory");
+        if req.flag("includeStorage") {
+            let media = lib.items.values().filter(|i| i.section == s.id).flat_map(|i| &i.media);
+            let (mut duration, mut size) = (0, 0);
+            for m in media {
+                duration += m.duration.unwrap_or(0);
+                size += m.parts.iter().map(|p| p.size).sum::<i64>();
+            }
+            dir = dir.a("durationTotal", duration).a("storageTotal", size);
+        }
+        dir.a("agent", s.agent.to_string())
             .a("language", s.language.to_string())
             .a("refreshing", app.refreshing.lock().contains_key(&s.id))
             .a("scanner", s.scanner.to_string())

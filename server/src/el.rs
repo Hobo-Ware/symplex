@@ -105,6 +105,10 @@ impl El {
         self
     }
 
+    pub fn remove_list(&mut self, key: &str) {
+        self.groups.retain(|g| g.key != key);
+    }
+
     pub fn add_list(&mut self, key: &'static str, items: Vec<El>) {
         if !items.is_empty() {
             self.groups.push(Group { key, many: Many::List, items });

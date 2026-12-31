@@ -97,6 +97,10 @@ impl<'a> Ctx<'a> {
         let w = || self.lib.watch(self.account, i);
         let num = |v: Option<f64>| Value::Number(v);
         let int = |v: Option<i64>| Value::Number(v.map(|x| x as f64));
+        if field == "guid" {
+            let external = self.lib.tags_of(i, tag::GUID).map(|(_, t)| t.name.to_string());
+            return Value::Texts(std::iter::once(i.guid.to_string()).chain(external).collect());
+        }
         if let Some(k) = tag_field(field) {
             return Value::Tags(k);
         }
