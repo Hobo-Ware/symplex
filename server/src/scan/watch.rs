@@ -3,7 +3,7 @@
 use super::names;
 use super::runner::{self, Request};
 use crate::app::Shared;
-use crate::model::Id;
+use crate::model::{Id, kind};
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use rustc_hash::FxHashMap;
 use std::collections::hash_map::Entry;
@@ -29,7 +29,8 @@ fn wanted_roots(app: &Shared) -> Vec<Root> {
     if !app.prefs.flag("FSEventLibraryUpdatesEnabled") {
         return Vec::new();
     }
-    let locations: Vec<(Id, String)> = app.store.lib.read().sections.iter().flat_map(|s| s.locations.iter().map(|l| (s.id, l.path.to_string()))).collect();
+    let music = app.prefs.flag("watchMusicSections");
+    let locations: Vec<(Id, String)> = app.store.lib.read().sections.iter().filter(|s| music || s.kind != kind::ARTIST).flat_map(|s| s.locations.iter().map(|l| (s.id, l.path.to_string()))).collect();
     locations
         .into_iter()
         .filter_map(|(section, stored)| Some(Root { section, real: std::fs::canonicalize(app.real_path(&stored)).ok()?, stored }))

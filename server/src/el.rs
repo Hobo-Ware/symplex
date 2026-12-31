@@ -122,6 +122,17 @@ impl El {
         self.groups.iter().find(|g| g.key == key).map(|g| g.items.as_slice()).unwrap_or(&[])
     }
 
+    /// Leaves out where files are stored.
+    pub fn hide_files(&mut self) {
+        let hidden = match self.tag {
+            "Part" | "MediaPart" => "file",
+            "Location" => "path",
+            _ => "",
+        };
+        self.attrs.retain(|(name, _)| name != hidden);
+        self.groups.iter_mut().flat_map(|g| &mut g.items).for_each(El::hide_files);
+    }
+
     pub fn children_mut(&mut self, key: &str) -> Option<&mut Vec<El>> {
         self.groups.iter_mut().find(|g| g.key == key).map(|g| &mut g.items)
     }

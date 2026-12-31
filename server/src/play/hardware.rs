@@ -56,9 +56,14 @@ async fn first_working(hevc: bool) -> Accel {
     Accel::Software
 }
 
+static H264: OnceCell<Accel> = OnceCell::const_new();
+static HEVC: OnceCell<Accel> = OnceCell::const_new();
+
+pub fn is_working() -> bool {
+    [&H264, &HEVC].iter().any(|c| c.get().is_some_and(|a| *a != Accel::Software))
+}
+
 pub async fn detect(hevc: bool) -> Accel {
-    static H264: OnceCell<Accel> = OnceCell::const_new();
-    static HEVC: OnceCell<Accel> = OnceCell::const_new();
     let cell = if hevc { &HEVC } else { &H264 };
     *cell.get_or_init(|| first_working(hevc)).await
 }

@@ -4,12 +4,18 @@ use parking_lot::Mutex;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
+use tracing_subscriber::{EnvFilter, Registry, reload};
 
 const LARGEST: u64 = 10 * 1024 * 1024;
 const OLD_FILES: u8 = 5;
+
+const CHOICE: &str = "SYMPLEX_LOG";
+
+static FILTER: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
 
 struct Open {
     file: File,
@@ -80,8 +86,27 @@ pub fn folder(data: &Path) -> PathBuf {
     data.join("Logs")
 }
 
+fn level(detailed: bool, everything: bool) -> &'static str {
+    match (detailed, everything) {
+        (_, true) => "symplex=trace,debug",
+        (true, false) => "symplex=debug,warn",
+        (false, false) => "symplex=info,warn",
+    }
+}
+
+/// Follows the owner's log settings, unless the program was started with a choice of its own.
+pub fn set_detail(detailed: bool, everything: bool) {
+    if std::env::var_os(CHOICE).is_some() {
+        return;
+    }
+    if let Some(filter) = FILTER.get() {
+        let _ = filter.reload(EnvFilter::from(level(detailed, everything)));
+    }
+}
+
 pub fn start(data: &Path) {
-    let filter = tracing_subscriber::EnvFilter::try_from_env("SYMPLEX_LOG").unwrap_or_else(|_| "symplex=info,warn".into());
+    let (filter, handle) = reload::Layer::new(EnvFilter::try_from_env(CHOICE).unwrap_or_else(|_| level(false, false).into()));
+    let _ = FILTER.set(handle);
     let screen = tracing_subscriber::fmt::layer().with_target(false);
     let file = tracing_subscriber::fmt::layer().with_target(false).with_ansi(false).with_writer(Rolling { dir: folder(data), now: Mutex::new(None) });
     tracing_subscriber::registry().with(filter).with(screen).with(file).init();

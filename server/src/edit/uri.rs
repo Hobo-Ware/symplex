@@ -36,6 +36,7 @@ fn request(account: Id, path: &str, query: &str) -> Req {
         peer: std::net::Ipv4Addr::LOCALHOST.into(),
         user: User { id: account, admin: true, sections: None },
         wants_json: false,
+        shows_files: true,
     }
 }
 

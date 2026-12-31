@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::process::Command;
 
@@ -16,6 +17,13 @@ fn locate(name: &str) -> PathBuf {
     let beside_ffmpeg = std::env::var_os("SYMPLEX_FFMPEG").and_then(|f| Path::new(&f).parent().map(Path::to_owned));
     let beside_server = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_owned));
     sibling(beside_ffmpeg).or_else(|| sibling(beside_server)).unwrap_or_else(|| name.into())
+}
+
+static GENTLE: AtomicBool = AtomicBool::new(false);
+
+/// Whether scanning gives way to playback and other programs.
+pub fn be_gentle(on: bool) {
+    GENTLE.store(on, Ordering::Relaxed);
 }
 
 static FFMPEG: LazyLock<PathBuf> = LazyLock::new(|| locate("ffmpeg"));
@@ -40,12 +48,20 @@ fn quiet(args: &[OsString]) -> Vec<OsString> {
 }
 
 pub async fn ffmpeg(args: &[OsString], limit: Duration) -> Option<Vec<u8>> {
-    run(Command::new(&*FFMPEG), &quiet(args), limit).await
+    run(scan_command(&FFMPEG), &quiet(args), limit).await
 }
 
 /// Like `ffmpeg`, at a lower priority than whatever is playing.
 pub async fn ffmpeg_in_background(args: &[OsString], limit: Duration) -> Option<Vec<u8>> {
-    let mut command = Command::new(&*FFMPEG);
+    run(at_low_priority(Command::new(&*FFMPEG)), &quiet(args), limit).await
+}
+
+fn scan_command(program: &Path) -> Command {
+    let command = Command::new(program);
+    if GENTLE.load(Ordering::Relaxed) { at_low_priority(command) } else { command }
+}
+
+fn at_low_priority(mut command: Command) -> Command {
     // SAFETY: nice() is async-signal-safe, which is all that may run between fork and exec.
     unsafe {
         command.pre_exec(|| {
@@ -53,11 +69,11 @@ pub async fn ffmpeg_in_background(args: &[OsString], limit: Duration) -> Option<
             Ok(())
         });
     }
-    run(command, &quiet(args), limit).await
+    command
 }
 
 pub async fn ffprobe(args: &[OsString]) -> Option<Vec<u8>> {
-    run(Command::new(&*FFPROBE), args, Duration::from_secs(90)).await
+    run(scan_command(&FFPROBE), args, Duration::from_secs(90)).await
 }
 
 /// A path as an ffmpeg input, so a file name can never be read as an option or a protocol.

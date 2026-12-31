@@ -353,6 +353,7 @@ async fn own_picture(app: &Shared, req: &Req, address: &str) -> Result<Bytes, Fa
         peer: req.peer,
         user: req.user.clone(),
         wants_json: false,
+        shows_files: false,
     };
     let response = Box::pin(crate::api::route(app, &inner)).await?;
     if !response.status().is_success() {

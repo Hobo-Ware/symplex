@@ -205,6 +205,10 @@ impl State {
         all
     }
 
+    pub fn processor_encodes(&self, besides: &str) -> usize {
+        self.sessions.lock().values().filter(|s| s.spec.key != besides && s.spec.encodes_video() && s.live.lock().accel == Accel::Software).count()
+    }
+
     fn make_room(&self, app: &Shared, account: Id) {
         let own: Vec<_> = self.all().into_iter().filter(|s| s.spec.account == account).collect();
         if own.len() >= MOST_PER_SHARED_ACCOUNT {

@@ -289,6 +289,7 @@ pub fn narrowed(req: &Req, query: Vec<(String, String)>) -> Req {
         peer: req.peer,
         user: req.user.clone(),
         wants_json: req.wants_json,
+        shows_files: req.shows_files,
     }
 }
 

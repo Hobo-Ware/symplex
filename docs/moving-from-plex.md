@@ -37,4 +37,6 @@ symplex --data-dir /path/to/copy --path-map /data=/mnt/media
 
 Libraries, titles and your edits, pictures, watch state and history, ratings, playlists, collections, markers for intros and credits, stream choices, settings, and every item ID.
 
+Your own HTTPS certificate keeps working when its file is at the same path. In Docker, share its folder with the container too.
+
 The import runs once. What you watch in Plex afterwards does not appear in SymPlex.

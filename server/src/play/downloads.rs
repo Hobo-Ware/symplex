@@ -69,6 +69,7 @@ impl Order {
             peer: self.peer,
             user: self.user.clone(),
             wants_json,
+            shows_files: false,
         }
     }
 }

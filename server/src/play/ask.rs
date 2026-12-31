@@ -103,7 +103,11 @@ pub fn ask(app: &App, req: &Req, protocol: Protocol, direct_play_unset: bool) ->
     let session = session_key(req);
     let limit = app.prefs.int("TranscodeCountLimit");
     let encodes = decision.conversion.as_ref().is_some_and(|c| c.video.as_ref().is_some_and(|v| v.action == Action::Encode));
-    if limit > 0 && encodes && app.play.engine.video_encodes(&session) as i64 >= limit {
+    let on_processor = app.prefs.int("_CPU-TranscodeCountLimit");
+    let uses_chip = app.prefs.flag("HardwareAcceleratedCodecs") && super::hardware::is_working();
+    let full = limit > 0 && app.play.engine.video_encodes(&session) as i64 >= limit;
+    let processor_full = on_processor > 0 && !uses_chip && app.play.engine.processor_encodes(&session) as i64 >= on_processor;
+    if encodes && (full || processor_full) {
         decision.conversion = None;
         decision.conversion_refusal = Some("the server is already converting as many videos as it allows".into());
     }

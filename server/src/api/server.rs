@@ -418,6 +418,7 @@ pub fn preferences(app: &Shared, req: &Req, rest: &[&str]) -> R {
                 changes.push((k.clone(), v.clone()));
             }
             app.prefs.set(&changes)?;
+            app.obey_settings();
             let list: Vec<serde_json::Value> = changes.iter().map(|(k, v)| serde_json::json!({"id": k, "value": if prefs::is_secret(k) { "" } else { v }})).collect();
             app.emit("preference", serde_json::json!({"NotificationContainer": {"type": "preference", "size": list.len(), "Setting": list}}));
             empty()

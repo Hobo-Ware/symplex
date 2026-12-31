@@ -150,6 +150,12 @@ impl App {
         if name.is_empty() { hostname() } else { name }
     }
 
+    /// Passes on the settings that are kept outside the settings file.
+    pub fn obey_settings(&self) {
+        crate::logs::set_detail(self.prefs.flag("logDebug"), self.prefs.flag("LogVerbose"));
+        crate::scan::be_gentle(self.prefs.flag("ScannerLowPriority"));
+    }
+
     pub fn real_path(&self, stored: &str) -> PathBuf {
         for (from, to) in &self.path_map {
             if let Some(rest) = stored.strip_prefix(from.as_str()).filter(|r| r.is_empty() || r.starts_with('/')) {

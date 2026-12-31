@@ -72,6 +72,7 @@ pub struct Req {
     pub peer: IpAddr,
     pub user: User,
     pub wants_json: bool,
+    pub shows_files: bool,
 }
 
 pub fn parse_query(raw: &str) -> Vec<(String, String)> {
@@ -143,7 +144,10 @@ impl Req {
         self.reply_status(StatusCode::OK, el)
     }
 
-    pub fn reply_status(&self, status: StatusCode, el: El) -> R {
+    pub fn reply_status(&self, status: StatusCode, mut el: El) -> R {
+        if !self.shows_files {
+            el.hide_files();
+        }
         Ok(if self.wants_json {
             bytes_reply(status, "application/json", el.to_json())
         } else {

@@ -1,37 +1,98 @@
+use crate::app::Shared;
+use crate::tls::Certificate;
 use axum::extract::connect_info::Connected;
 use axum::serve::{IncomingStream, Listener};
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc::{Receiver, Sender, channel};
+use tokio_rustls::TlsAcceptor;
+use tokio_rustls::server::TlsStream;
 
 const LONGEST_METHOD: usize = 8;
 
-pub struct Plain(pub TcpListener);
+/// How long a new connection may take to say what it wants when both HTTP and HTTPS are possible.
+const GREETING: Duration = Duration::from_secs(30);
+const TLS_HANDSHAKE: u8 = 0x16;
+
+/// One port that answers HTTP and, when the owner has set a certificate, HTTPS.
+pub struct Doors {
+    port: TcpListener,
+    certificate: Arc<Certificate>,
+    greeted: (Sender<(Tolerant, SocketAddr)>, Receiver<(Tolerant, SocketAddr)>),
+}
+
+impl Doors {
+    pub fn new(port: TcpListener, app: Shared) -> Doors {
+        Doors { port, certificate: Arc::new(Certificate::new(app)), greeted: channel(64) }
+    }
+}
+
+async fn greet(stream: TcpStream, tls: TlsAcceptor) -> Option<Tolerant> {
+    let mut first = [0u8];
+    if stream.peek(&mut first).await.ok()? == 0 {
+        return None;
+    }
+    if first[0] != TLS_HANDSHAKE {
+        return Some(Tolerant::new(Wire::Plain(stream)));
+    }
+    let secure = tls.accept(stream).await.ok()?;
+    Some(Tolerant::new(Wire::Secure(Box::new(secure))))
+}
+
+enum Wire {
+    Plain(TcpStream),
+    Secure(Box<TlsStream<TcpStream>>),
+}
+
+macro_rules! on_wire {
+    ($wire:expr, $stream:ident => $what:expr) => {
+        match $wire {
+            Wire::Plain($stream) => $what,
+            Wire::Secure($stream) => $what,
+        }
+    };
+}
 
 #[derive(Clone, Copy)]
 pub struct Peer(pub SocketAddr);
 
-impl Connected<IncomingStream<'_, Plain>> for Peer {
-    fn connect_info(stream: IncomingStream<'_, Plain>) -> Self {
+impl Connected<IncomingStream<'_, Doors>> for Peer {
+    fn connect_info(stream: IncomingStream<'_, Doors>) -> Self {
         Peer(*stream.remote_addr())
     }
 }
 
-impl Listener for Plain {
+impl Listener for Doors {
     type Io = Tolerant;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Tolerant, SocketAddr) {
-        let (stream, peer) = Listener::accept(&mut self.0).await;
-        let _ = stream.set_nodelay(true);
-        (Tolerant { stream, line: Line::Method(0), ready: Vec::new(), sent: 0 }, peer)
+        loop {
+            let (stream, peer) = tokio::select! {
+                new = Listener::accept(&mut self.port) => new,
+                Some(ready) = self.greeted.1.recv() => return ready,
+            };
+            let _ = stream.set_nodelay(true);
+            let Some(tls) = self.certificate.current() else {
+                return (Tolerant::new(Wire::Plain(stream)), peer);
+            };
+            let ready = self.greeted.0.clone();
+            tokio::spawn(async move {
+                if let Ok(Some(stream)) = tokio::time::timeout(GREETING, greet(stream, tls)).await {
+                    let _ = ready.send((stream, peer)).await;
+                }
+            });
+        }
     }
 
     fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.0.local_addr()
+        self.port.local_addr()
     }
 }
 
@@ -45,10 +106,16 @@ enum Line {
 /// Plex accepts addresses such as `/all?year>=2020` as they are, and writes them itself. The HTTP
 /// library refuses them, so those characters are encoded before it reads the request.
 pub struct Tolerant {
-    stream: TcpStream,
+    stream: Wire,
     line: Line,
     ready: Vec<u8>,
     sent: usize,
+}
+
+impl Tolerant {
+    fn new(stream: Wire) -> Tolerant {
+        Tolerant { stream, line: Line::Method(0), ready: Vec::new(), sent: 0 }
+    }
 }
 
 fn must_encode(b: u8) -> bool {
@@ -80,11 +147,11 @@ impl AsyncRead for Tolerant {
         let me = self.get_mut();
         if me.sent == me.ready.len() {
             if me.line == Line::Rest {
-                return Pin::new(&mut me.stream).poll_read(cx, buf);
+                return on_wire!(&mut me.stream, s => Pin::new(s).poll_read(cx, buf));
             }
             let mut raw = [0u8; 8192];
             let mut part = ReadBuf::new(&mut raw);
-            std::task::ready!(Pin::new(&mut me.stream).poll_read(cx, &mut part))?;
+            std::task::ready!(on_wire!(&mut me.stream, s => Pin::new(s).poll_read(cx, &mut part)))?;
             me.ready.clear();
             me.sent = 0;
             encode(&mut me.line, part.filled(), &mut me.ready);
@@ -100,25 +167,25 @@ impl AsyncWrite for Tolerant {
     fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
         let me = self.get_mut();
         me.line = Line::Method(0);
-        Pin::new(&mut me.stream).poll_write(cx, buf)
+        on_wire!(&mut me.stream, s => Pin::new(s).poll_write(cx, buf))
     }
 
     fn poll_write_vectored(self: Pin<&mut Self>, cx: &mut Context<'_>, bufs: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
         let me = self.get_mut();
         me.line = Line::Method(0);
-        Pin::new(&mut me.stream).poll_write_vectored(cx, bufs)
+        on_wire!(&mut me.stream, s => Pin::new(s).poll_write_vectored(cx, bufs))
     }
 
     fn is_write_vectored(&self) -> bool {
-        self.stream.is_write_vectored()
+        on_wire!(&self.stream, s => s.is_write_vectored())
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().stream).poll_flush(cx)
+        on_wire!(&mut self.get_mut().stream, s => Pin::new(s).poll_flush(cx))
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().stream).poll_shutdown(cx)
+        on_wire!(&mut self.get_mut().stream, s => Pin::new(s).poll_shutdown(cx))
     }
 }
 

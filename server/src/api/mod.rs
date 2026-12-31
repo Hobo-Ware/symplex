@@ -54,6 +54,8 @@ fn header_or_query(headers: &HeaderMap, query: &[(String, String)], name: &str) 
 }
 
 async fn entry(State(app): State<Shared>, ConnectInfo(Peer(peer)): ConnectInfo<Peer>, request: Request) -> Response {
+    let started = std::time::Instant::now();
+    let (method, path) = (request.method().clone(), request.uri().path().to_owned());
     let origin = request.headers().get(header::ORIGIN).cloned();
     let mut response = if request.method() == Method::OPTIONS {
         preflight(request.headers())
@@ -63,6 +65,7 @@ async fn entry(State(app): State<Shared>, ConnectInfo(Peer(peer)): ConnectInfo<P
             Err(f) => f.response(),
         }
     };
+    tracing::debug!("{} {method} {path} for {} in {:.1?}", response.status().as_u16(), peer.ip().to_canonical(), started.elapsed());
     let h = response.headers_mut();
     h.insert("X-Plex-Protocol", HeaderValue::from_static("1.0"));
     if !h.contains_key(header::CACHE_CONTROL) {
@@ -95,6 +98,9 @@ fn is_open(path: &str) -> bool {
         || path.starts_with("/:/resources/")
 }
 
+/// The value of `LocationVisibility` that shows file paths to people who are not in charge.
+const EVERYONE: i64 = 2;
+
 async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
     let (mut parts, body) = request.into_parts();
     let path = parts.uri.path().to_owned();
@@ -121,7 +127,8 @@ async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
     let limit = if user.id == 0 { STRANGER_BODY_LIMIT } else { BODY_LIMIT };
     let body = axum::body::to_bytes(body, limit).await.map_err(|_| Fail(StatusCode::PAYLOAD_TOO_LARGE))?;
     let segments = path.split('/').filter(|s| !s.is_empty()).map(util::path_decode).collect();
-    let req = Req { method, path, segments, query, headers: parts.headers, body, peer, user, wants_json };
+    let shows_files = user.admin || app.prefs.int("LocationVisibility") == EVERYONE;
+    let req = Req { method, path, segments, query, headers: parts.headers, body, peer, user, wants_json, shows_files };
     let Some(key) = saved::key(&req) else {
         return route(&app, &req).await;
     };

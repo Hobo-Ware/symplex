@@ -17,6 +17,7 @@ mod render;
 mod scan;
 mod seed;
 mod store;
+mod tls;
 mod util;
 
 #[global_allocator]
@@ -55,6 +56,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let data = args.data_dir.unwrap_or_else(default_data_dir);
     logs::start(&data);
     let app = app::App::open(&data, args.transcode_dir, &args.path_map)?;
+    app.obey_settings();
     let address = SocketAddr::new(args.bind, args.port);
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!("SymPlex {} is ready on http://localhost:{}", app::PRODUCT_VERSION, args.port);
@@ -68,7 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         stop_signal().await;
         play::shutdown(&stopping);
     };
-    axum::serve(listen::Plain(listener), service).with_graceful_shutdown(stop).await?;
+    axum::serve(listen::Doors::new(listener, app.clone()), service).with_graceful_shutdown(stop).await?;
     app.store.db.flush().await;
     Ok(())
 }

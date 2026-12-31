@@ -593,10 +593,17 @@ fn is_special(lib: &Library, episode: Id) -> bool {
     lib.items.get(&episode).and_then(|e| lib.parent(e)).is_some_and(|s| s.index == Some(0))
 }
 
+/// True for an unstarted first episode of a season, which only follows from finishing the season before.
+fn opens_new_season(ctx: &Ctx, episode: Id) -> bool {
+    let Some(season) = ctx.lib.items.get(&episode).and_then(|e| ctx.lib.parent(e)) else { return false };
+    season.children.iter().all(|e| ctx.lib.items.get(e).is_none_or(|e| ctx.lib.watch(ctx.account, e).is_none_or(|w| w.count == 0 && w.offset == 0)))
+}
+
 pub fn on_deck(ctx: &Ctx, app: &App, section: Option<Id>) -> Vec<Id> {
     let lib = ctx.lib;
     let oldest = ctx.now - app.prefs.int("OnDeckWindow") * 7 * 86400;
     let limit = app.prefs.int("OnDeckLimit").max(1) as usize;
+    let premieres = app.prefs.flag("OnDeckIncludePremieres");
     let mut found: Vec<(i64, Id)> = Vec::new();
     for s in lib.sections.iter().filter(|s| section.is_none_or(|x| x == s.id)) {
         if section.is_none() && s.user_fields.get("pr:hidden").unwrap_or("0") != "0" {
@@ -609,7 +616,7 @@ pub fn on_deck(ctx: &Ctx, app: &App, section: Option<Id>) -> Vec<Id> {
         }
         for id in lib.of_kind(s.id, kind::SHOW) {
             let Some(at) = ctx.last_viewed(&lib.items[id]) else { continue };
-            if let Some(next) = next_up(ctx, *id) {
+            if let Some(next) = next_up(ctx, *id).filter(|n| premieres || !opens_new_season(ctx, *n)) {
                 found.push((at, next));
             }
         }

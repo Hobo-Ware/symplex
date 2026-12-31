@@ -187,7 +187,8 @@ fn database(app: &Shared) -> PathBuf {
 async fn backup(app: &Shared) {
     app.store.db.flush().await;
     let source = database(app);
-    let dir = app.dirs.data.join("Plug-in Support/Databases");
+    let chosen = app.prefs.get("ButlerDatabaseBackupPath");
+    let dir = if chosen.is_empty() { app.dirs.data.join("Plug-in Support/Databases") } else { app.real_path(&chosen) };
     let target = dir.join(format!("{BACKUP_PREFIX}{}", util::date_string(util::now())));
     let done = tokio::task::spawn_blocking(move || -> Result<(), String> {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
