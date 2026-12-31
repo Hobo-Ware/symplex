@@ -99,6 +99,7 @@ impl App {
     pub fn open(data: &Path, transcode: Option<PathBuf>, path_map: &[String]) -> Result<Shared, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(data)?;
         let prefs = Prefs::load(&data.join("Preferences.xml"))?;
+        first_run_choices(&prefs)?;
         let machine_id = machine_identifier(&prefs)?;
         let mut conn = crate::db::open(&data.join("symplex.db"))?;
         let imported: bool = conn.query_row("SELECT count(*) FROM symplex_meta WHERE key='imported_at'", [], |r| r.get::<_, i64>(0))? > 0;
@@ -113,8 +114,10 @@ impl App {
         let link = crate::link::State::load(&conn)?;
         let store = Store::new(conn)?;
         let configured = prefs.get("TranscoderTempDirectory");
-        let transcode = transcode
-            .or_else(|| (!configured.is_empty()).then(|| PathBuf::from(configured)))
+        let transcode = (!configured.is_empty())
+            .then(|| PathBuf::from(configured))
+            .filter(|p| std::fs::create_dir_all(p).is_ok())
+            .or(transcode)
             .filter(|p| std::fs::create_dir_all(p).is_ok())
             .unwrap_or_else(|| data.join("Cache/Transcode"));
         let dirs = Dirs { data: data.to_owned(), cache: data.join("Cache"), transcode: transcode.join("SymPlex") };
@@ -157,6 +160,17 @@ impl App {
     pub fn emit(&self, name: &'static str, payload: serde_json::Value) {
         let _ = self.events.send(Event { name, json: payload.to_string().into() });
     }
+}
+
+/// The settings that Plex's Docker image takes from the environment on its first run.
+fn first_run_choices(prefs: &Prefs) -> std::io::Result<()> {
+    let choices = [("ADVERTISE_IP", "customConnections"), ("ALLOWED_NETWORKS", "allowedNetworks")];
+    let new: Vec<(String, String)> = choices
+        .iter()
+        .filter(|(_, id)| prefs.raw(id).is_none())
+        .filter_map(|(name, id)| Some(((*id).to_owned(), std::env::var(name).ok().filter(|v| !v.is_empty())?)))
+        .collect();
+    if new.is_empty() { Ok(()) } else { prefs.set(&new) }
 }
 
 fn machine_identifier(prefs: &Prefs) -> std::io::Result<String> {

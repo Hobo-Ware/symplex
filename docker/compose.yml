@@ -1,0 +1,16 @@
+services:
+  symplex:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: symplex
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Amsterdam
+      PLEX_UID: 1000
+      PLEX_GID: 1000
+    volumes:
+      - ./config:/config
+      - ./transcode:/transcode
+      - ./media:/data:ro
