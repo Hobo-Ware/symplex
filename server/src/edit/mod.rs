@@ -2,6 +2,7 @@ mod artwork;
 mod fields;
 mod items;
 mod sections;
+mod watch;
 
 use crate::app::{App, LIBRARY_ID, Shared};
 use crate::http::{Fail, R, Req};
@@ -43,6 +44,7 @@ const REMOVED: i32 = 9;
 pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
     let put = req.method == Method::PUT;
     let delete = req.method == Method::DELETE;
+    let get = req.method == Method::GET;
     Some(match path {
         ["library", "sections", section, "all"] if put => number(section).and_then(|s| fields::edit_section(app, req, s)),
         ["library", "metadata", ids] if put => fields::edit_items(app, req, &id_list(ids)),
@@ -85,6 +87,13 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
             Some(element) => number(id).and_then(|id| artwork::clear(app, req, id, element)),
             None => return None,
         },
+        [":", "scrobble"] => watch::scrobble(app, req, true),
+        [":", "unscrobble"] => watch::scrobble(app, req, false),
+        [":", "rate"] => watch::rate(app, req),
+        ["actions", "removeFromContinueWatching"] if put => watch::dismiss(app, req),
+        ["status", "sessions", "history", "all"] if get => watch::history(app, req),
+        ["status", "sessions", "history", id] if get => number(id).and_then(|id| watch::history_one(app, req, id)),
+        ["status", "sessions", "history", id] if delete => number(id).and_then(|id| watch::history_remove(app, req, id)),
         _ => return None,
     })
 }

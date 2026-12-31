@@ -69,6 +69,9 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
         "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA mmap_size=268435456; PRAGMA cache_size=-32768;",
     )?;
     conn.execute_batch(SCHEMA)?;
+    if !columns(&conn, "main", "metadata_item_views")?.iter().any(|c| c == "view_type") {
+        conn.execute_batch("ALTER TABLE metadata_item_views ADD COLUMN view_type INTEGER DEFAULT 0")?;
+    }
     conn.set_prepared_statement_cache_capacity(64);
     Ok(conn)
 }
@@ -390,7 +393,7 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
         let key = lib.guid_key(&guid);
         lib.watches.insert((account, key), w);
     })?;
-    each(conn, "SELECT id,account_id,guid,metadata_type,library_section_id,grandparent_title,parent_index,parent_title,\"index\",title,thumb_url,viewed_at,grandparent_guid,originally_available_at,device_id FROM metadata_item_views ORDER BY id", |mut c| {
+    each(conn, "SELECT id,account_id,guid,metadata_type,library_section_id,grandparent_title,parent_index,parent_title,\"index\",title,thumb_url,viewed_at,grandparent_guid,originally_available_at,device_id,view_type FROM metadata_item_views ORDER BY id", |mut c| {
         lib.views.push(View {
             id: c.id(),
             account: c.id(),
@@ -407,6 +410,7 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
             grandparent_guid: c.text(),
             released: c.next(),
             device: c.next(),
+            view_type: c.int(),
         });
     })?;
     each(conn, "SELECT id,name,default_audio_language,default_subtitle_language,auto_select_audio FROM accounts ORDER BY id", |mut c| {
@@ -523,8 +527,8 @@ pub fn save_watch(t: &Transaction, account: Id, guid: &str, w: &Watch) -> rusqli
 }
 
 pub fn save_view(t: &Transaction, v: &View) -> rusqlite::Result<()> {
-    t.prepare_cached("INSERT OR REPLACE INTO metadata_item_views (id,account_id,guid,metadata_type,library_section_id,grandparent_title,parent_index,parent_title,\"index\",title,thumb_url,viewed_at,grandparent_guid,originally_available_at,device_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)")?
-        .execute(params![v.id, v.account, v.guid, v.kind, v.section, null(&v.grandparent_title), v.parent_index, null(&v.parent_title), v.index, v.title, null(&v.thumb), v.viewed_at, null(&v.grandparent_guid), v.released, v.device])?;
+    t.prepare_cached("INSERT OR REPLACE INTO metadata_item_views (id,account_id,guid,metadata_type,library_section_id,grandparent_title,parent_index,parent_title,\"index\",title,thumb_url,viewed_at,grandparent_guid,originally_available_at,device_id,view_type) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)")?
+        .execute(params![v.id, v.account, v.guid, v.kind, v.section, null(&v.grandparent_title), v.parent_index, null(&v.parent_title), v.index, v.title, null(&v.thumb), v.viewed_at, null(&v.grandparent_guid), v.released, v.device, v.view_type])?;
     Ok(())
 }
 

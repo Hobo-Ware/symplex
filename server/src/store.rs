@@ -408,6 +408,15 @@ impl Store {
     }
 
     pub fn add_view(&self, lib: &mut Library, account: Id, item: Id, device: Option<Id>, at: i64) {
+        self.record_view(lib, account, item, device, at, 0);
+    }
+
+    /// A view that came from "mark as played", which the play history leaves out.
+    pub fn add_marked_view(&self, lib: &mut Library, account: Id, item: Id, device: Option<Id>, at: i64) {
+        self.record_view(lib, account, item, device, at, 1);
+    }
+
+    fn record_view(&self, lib: &mut Library, account: Id, item: Id, device: Option<Id>, at: i64, view_type: i64) {
         let Some(i) = lib.items.get(&item) else { return };
         let (p, g) = (lib.parent(i), lib.grandparent(i));
         let view = View {
@@ -426,6 +435,7 @@ impl Store {
             grandparent_guid: g.map(|g| g.guid.clone()).unwrap_or_default(),
             released: i.released,
             device,
+            view_type,
         };
         lib.views.push(view.clone());
         self.db.run(move |t| db::save_view(t, &view));

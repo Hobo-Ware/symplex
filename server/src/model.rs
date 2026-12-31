@@ -455,6 +455,8 @@ pub struct View {
     pub grandparent_guid: Str,
     pub released: Option<i64>,
     pub device: Option<Id>,
+    /// 0 for something played, 1 for something only marked as played.
+    pub view_type: i64,
 }
 
 #[derive(Clone, Debug, Default)]
