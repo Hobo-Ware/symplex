@@ -22,6 +22,11 @@ const SHORTEST_COPY: f64 = 6.0;
 /// A final piece shorter than this is merged into the segment before it.
 const SLIVER: f64 = 0.5;
 
+/// For a probe that may have to read the whole file.
+const WHOLE_READ: Duration = Duration::from_secs(90);
+/// For a probe that looks at one spot while a player waits.
+const PEEK: Duration = Duration::from_secs(15);
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     starts: Vec<f64>,
@@ -134,8 +139,12 @@ async fn indexed(path: &Path, duration: f64) -> Option<Vec<f64>> {
 }
 
 async fn ffprobe(path: &Path, args: &[&str]) -> Option<String> {
+    ffprobe_within(path, args, WHOLE_READ).await
+}
+
+async fn ffprobe_within(path: &Path, args: &[&str], limit: Duration) -> Option<String> {
     let probe = tokio::process::Command::new(&*FFPROBE).args(["-v", "error"]).args(args).arg(path).stdin(Stdio::null()).kill_on_drop(true).output();
-    let output = tokio::time::timeout(Duration::from_secs(90), probe).await.ok()?.ok()?;
+    let output = tokio::time::timeout(limit, probe).await.ok()?.ok()?;
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
@@ -163,10 +172,14 @@ pub async fn probe_duration(path: &Path) -> Option<f64> {
 
 /// When the last video frame of a file comes, counted from the start of the file. Sound often runs on for a few seconds after it.
 pub async fn last_video_time(path: &Path, duration: f64) -> Option<f64> {
-    for back in [20.0, 240.0] {
-        let from = format!("{:.3}%", (duration - back).max(0.0));
+    // Where to read from is a time on the file's own clock, which a recording may start hours in.
+    let said = ffprobe_within(path, &["-show_entries", "format=start_time", "-of", "csv=p=0"], PEEK).await?;
+    let begin: f64 = said.trim().parse().unwrap_or(0.0);
+    // The later points find the end of a film that stops far short of the length its index claims.
+    for from in [duration - 20.0, duration - 240.0, duration * 0.5, duration * 0.25, 0.0] {
+        let from = format!("{:.3}%", begin + from.max(0.0));
         let args = ["-select_streams", "v:0", "-read_intervals", &from, "-show_entries", "packet=pts_time:format=start_time", "-of", "compact"];
-        let last = last_packet(&ffprobe(path, &args).await?);
+        let last = last_packet(&ffprobe_within(path, &args, PEEK).await?);
         if last.is_some() {
             return last;
         }
@@ -183,7 +196,7 @@ fn last_packet(output: &str) -> Option<f64> {
 /// How long after the start of the file its first video frame comes. Zero for almost every file.
 pub async fn first_video_time(path: &Path) -> f64 {
     let args = ["-select_streams", "v:0", "-read_intervals", "%+#1", "-show_entries", "packet=pts_time,flags:format=start_time", "-of", "compact"];
-    ffprobe(path, &args).await.and_then(|text| parse_packets(&text).first().copied()).unwrap_or(0.0)
+    ffprobe_within(path, &args, PEEK).await.and_then(|text| parse_packets(&text).first().copied()).unwrap_or(0.0)
 }
 
 #[cfg(test)]
