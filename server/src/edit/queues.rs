@@ -253,7 +253,10 @@ pub fn create(app: &Shared, req: &Req) -> R {
 pub fn show(app: &Shared, req: &Req, id: Id) -> R {
     let lib = app.store.lib.read();
     let mut queues = app.edit.queues.lock();
-    respond(req, &lib, id, queues.owned(id, req.user.id)?)
+    match queues.owned(id, req.user.id) {
+        Ok(queue) => respond(req, &lib, id, queue),
+        Err(_) => req.list(El::container().a("identifier", LIBRARY_ID).a("mediaTagPrefix", "/system/bundle/media/flags/").a("playQueueVersion", -1), "Metadata", Vec::new()),
+    }
 }
 
 /// Applies a change to the caller's queue and answers with the result.

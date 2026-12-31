@@ -226,11 +226,14 @@ pub fn requested_kinds(req: &Req, fallback: u8) -> Vec<u8> {
     }
 }
 
+fn picks_photos_only(req: &Req) -> bool {
+    req.query.iter().any(|(k, _)| matches!(k.as_str(), "type" | "cluster") || k.starts_with("clustering") || k.starts_with("originallyAvailableAt"))
+}
+
 pub fn select(lib: &Library, req: &Req, section: Id, fallback: u8) -> Vec<Id> {
     let ctx = Ctx { lib, account: req.user.id, now: util::now() };
     let filter = Filter::parse(&req.query);
-    // An untyped photo library lists its top level, and searches every level when filtered.
-    let mixed = fallback == kind::PHOTO && req.get("type").is_none();
+    let mixed = fallback == kind::PHOTO && !filter.is_empty() && !picks_photos_only(req);
     let kinds = if mixed { vec![kind::PHOTO_ALBUM, kind::PHOTO] } else { requested_kinds(req, fallback) };
     let mut ids: Vec<Id> = kinds
         .iter()
@@ -238,7 +241,7 @@ pub fn select(lib: &Library, req: &Req, section: Id, fallback: u8) -> Vec<Id> {
         .copied()
         .filter(|id| {
             let i = &lib.items[id];
-            let nested = i.parent != 0 && if mixed { filter.is_empty() } else { i.kind == kind::PHOTO_ALBUM };
+            let nested = i.parent != 0 && i.kind == kind::PHOTO_ALBUM && !mixed;
             !nested && (filter.is_empty() || filter.matches(&ctx, i))
         })
         .collect();
@@ -368,7 +371,7 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
                 el = el.json_object("Meta", meta(s, req));
             }
             let mut ids = select(lib, req, s.id, s.kind);
-            if s.kind == kind::PHOTO && !req.query.iter().any(|(k, _)| matches!(k.as_str(), "type" | "cluster") || k.starts_with("clustering") || k.starts_with("originallyAvailableAt")) {
+            if s.kind == kind::PHOTO && !picks_photos_only(req) && Filter::parse(&req.query).is_empty() {
                 ids.retain(|i| lib.items[i].parent == 0);
                 let mut albums: Vec<Id> = lib.of_kind(s.id, kind::PHOTO_ALBUM).iter().copied().filter(|i| lib.items[i].parent == 0).collect();
                 query::sort(&ctx, &mut albums, req.get("sort").unwrap_or(""));
@@ -729,7 +732,7 @@ async fn metadata(app: &Shared, req: &Req, ids: &str, rest: &[&str]) -> R {
             let found: Vec<&Item> = ids.iter().filter_map(|id| visible(&lib, req, *id).ok()).collect();
             let view = View::detail(&lib, req.user.id);
             let mut el = media_container();
-            if let Some(s) = lib.section(i.section).filter(|_| found.iter().all(|x| x.section == i.section)) {
+            if let Some(s) = lib.section(i.section) {
                 el = with_section_id(el, s);
             }
             let items = found.into_iter().map(|x| detail(app, req, &lib, &view, x)).collect();

@@ -342,6 +342,7 @@ pub fn route(app: &Shared, req: &Req, lib: &Library, i: &Item, rest: &[&str]) ->
     let ctx = Ctx { lib, account: req.user.id, now: util::now() };
     let plain = || El::container().a("identifier", LIBRARY_ID);
     match rest {
+        ["extras"] if i.kind == kind::ALBUM => Err(Fail::BAD),
         ["extras"] => {
             let ids = local_extras(lib, i);
             paged(req, plain(), ids, &View::list(lib, req.user.id))

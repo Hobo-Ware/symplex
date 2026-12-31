@@ -1,7 +1,7 @@
 //! Local accounts, which stand in for plex.tv sign-in. Answers are plain JSON objects.
 
 use crate::app::{App, Shared};
-use crate::auth::{LocalUser, OWNER, check_password, hash_password, is_private};
+use crate::auth::{LocalUser, OWNER, check_password, hash_password};
 use crate::http::{Fail, R, Req, bytes_reply};
 use crate::model::*;
 use crate::store::next;
@@ -84,15 +84,30 @@ fn needed(app: &App) -> bool {
     !app.tokens.read().is_claimed()
 }
 
-pub fn setup_state(app: &Shared) -> R {
-    reply(StatusCode::OK, json!({"needed": needed(app)}))
+/// Prints the code that lets someone create the owner of a server that already had one in Plex.
+pub fn announce_setup(app: &App) {
+    if needed(app) {
+        tracing::info!("No owner yet. Setup code: {}", app.edit.setup_code);
+    }
+}
+
+pub fn setup_state(app: &Shared, req: &Req) -> R {
+    reply(StatusCode::OK, json!({"needed": needed(app), "code": !req.user.admin}))
 }
 
 pub async fn setup(app: &Shared, req: &Req) -> R {
-    if !needed(app) || !is_private(req.peer) {
+    if !needed(app) {
         return Err(Fail::FORBIDDEN);
     }
     let v = body(req)?;
+    if !req.user.admin {
+        if !app.edit.attempts.lock().allow(req.peer, Instant::now()) {
+            return Err(Fail(StatusCode::TOO_MANY_REQUESTS));
+        }
+        if v["code"].as_str().map(str::trim) != Some(app.edit.setup_code.as_str()) {
+            return Err(Fail::FORBIDDEN);
+        }
+    }
     let name = name_of(&v)?;
     let password = password_of(&v)?.ok_or(Fail::BAD)?;
     let hash = hashed(password).await?;

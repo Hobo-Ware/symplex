@@ -14,18 +14,24 @@ mod watch;
 pub use collections::{is_smart, members};
 pub use misc::bookmarks;
 pub use playlists::{element as playlist_element, may_see, owner as playlist_owner};
-pub use uri::resolve_uri;
+pub use users::announce_setup;
 
 use crate::app::{App, LIBRARY_ID, Shared};
 use crate::http::{Fail, R, Req};
 use crate::model::*;
 use http::Method;
 
-#[derive(Default)]
 pub struct State {
     hubs: parking_lot::Mutex<Option<Vec<managed::Row>>>,
     queues: parking_lot::Mutex<queues::Queues>,
     attempts: parking_lot::Mutex<users::Attempts>,
+    setup_code: String,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State { hubs: Default::default(), queues: Default::default(), attempts: Default::default(), setup_code: crate::util::random_token(8) }
+    }
 }
 
 fn number(s: &str) -> Result<Id, Fail> {
@@ -73,7 +79,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
     users::note_client(app, req);
     let post = req.method == Method::POST;
     Some(match path {
-        ["symplex", "setup"] if get => users::setup_state(app),
+        ["symplex", "setup"] if get => users::setup_state(app, req),
         ["symplex", "setup"] if post => users::setup(app, req).await,
         ["symplex", "sign-in"] if post => users::sign_in(app, req).await,
         ["symplex", "sign-out"] if post => users::sign_out(app, req),
