@@ -16,6 +16,7 @@ mod runner;
 mod tags;
 mod tools;
 mod walk;
+mod watch;
 
 use crate::app::Shared;
 use crate::http::{R, Req};
@@ -42,6 +43,7 @@ pub fn start(app: &Shared) {
     tokio::spawn(async move {
         providers::load(&app).await;
         tokio::spawn(butler::nightly(app.clone()));
+        tokio::spawn(watch::run(app.clone()));
     });
 }
 
