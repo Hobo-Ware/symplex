@@ -13,6 +13,14 @@ pub(crate) use images::{image_reply, item_image, load, resolve, sniff, stored_ur
 pub(crate) use library::{section_el, select};
 pub(crate) use server::preferences;
 
+/// The file on disk behind an item's picture address, when it is a local one.
+pub fn image_path(app: &crate::app::App, item: &crate::model::Item, url: &str) -> Option<std::path::PathBuf> {
+    match images::resolve(app, item, url)? {
+        images::Source::File(path) => Some(path),
+        images::Source::Remote(_) => None,
+    }
+}
+
 use crate::app::Shared;
 use crate::http::{Fail, R, Req, Response, parse_query};
 use crate::listen::Peer;

@@ -4,7 +4,7 @@ use super::analyze;
 use super::apply::{self, Builder, Details, Outcome, Plan};
 use super::events::{self, Change, Task};
 use super::walk::{self, Stamps, Walk};
-use super::{hash, names, tags};
+use super::{hash, meta, names, tags};
 use crate::app::Shared;
 use crate::model::*;
 use crate::util;
@@ -196,6 +196,7 @@ async fn scan(app: Shared, section_id: Id, wanted: Request, cancel: Arc<AtomicBo
         analyze::run(&app, jobs, Some(&task)).await;
         tracing::info!("analysed {files} files of section {section_id} after {:?}", started.elapsed());
     }
+    look_up(&app, section_id, wanted.force, &task, started).await;
 }
 
 async fn apply_plan(app: &Shared, section: Section, walk: &Walk, known: apply::Known, mut plan: Plan, details: FxHashMap<String, Details>) -> Outcome {
@@ -234,6 +235,25 @@ fn update_section(app: &Shared, section: &Section, walk: &Walk, content_changed:
         s.content_changed_at = change;
     }
     app.store.save_section(&mut lib, s);
+}
+
+async fn look_up(app: &Shared, section_id: Id, force: bool, task: &Task, started: std::time::Instant) {
+    let waiting = meta::pending(&app.store.lib.read(), section_id, force);
+    let total = waiting.len();
+    for (done, id) in waiting.into_iter().enumerate() {
+        // A newer scan goes first; it comes back here for what is left.
+        if task.cancelled() || app.scan.queue.lock().get(&section_id).is_some_and(|q| !q.is_empty()) {
+            return;
+        }
+        let title = app.store.lib.read().items.get(&id).map(|i| i.title.to_string()).unwrap_or_default();
+        task.progress(80 + done * 20 / total.max(1), 100, &title);
+        // Offline leaves the item waiting for the next scan.
+        let _ = meta::refresh(app, id, meta::Options { force, guid: None }).await;
+        events::timeline(app, Change::Updated, [id]);
+    }
+    if total > 0 {
+        tracing::info!("looked up {total} items of section {section_id} after {:?}", started.elapsed());
+    }
 }
 
 /// Removes everything a section holds in its trash, whatever `autoEmptyTrash` says.
