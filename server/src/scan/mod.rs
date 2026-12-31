@@ -22,7 +22,7 @@ use crate::app::Shared;
 use crate::http::{R, Req};
 use crate::model::Id;
 use parking_lot::{Mutex, RwLock};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -31,6 +31,7 @@ pub use runner::request_scan;
 #[derive(Default)]
 pub struct State {
     queue: Mutex<FxHashMap<Id, Vec<runner::Request>>>,
+    retrying: Mutex<FxHashSet<Id>>,
     pace: meta::net::Pace,
     tasks: Mutex<FxHashMap<&'static str, Arc<AtomicBool>>>,
     custom: RwLock<Vec<meta::custom::Registered>>,

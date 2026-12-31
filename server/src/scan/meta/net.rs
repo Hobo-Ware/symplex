@@ -114,7 +114,7 @@ pub async fn bytes(app: &App, get: Get<'_>) -> Result<Option<Vec<u8>>, Offline> 
         let status = reply.status().as_u16();
         if status == 429 || status == 503 {
             let asked = reply.headers().get(http::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
-            app.scan.pace.delay(&host, Duration::from_secs(asked.unwrap_or(5 << attempt).clamp(1, 60)));
+            app.scan.pace.delay(&host, pause(asked, attempt));
             continue;
         }
         if status == 404 || status == 400 {
@@ -135,8 +135,14 @@ pub async fn bytes(app: &App, get: Get<'_>) -> Result<Option<Vec<u8>>, Offline> 
         write_cache(&cached, &found);
         return Ok(Some(found));
     }
+    tracing::warn!("{host} stayed too busy to answer");
     app.scan.pace.down.lock().insert(host, Instant::now());
     Err(Offline)
+}
+
+/// Some services ask for no pause at all while they still refuse, so each try waits longer.
+fn pause(asked: Option<u64>, attempt: u32) -> Duration {
+    Duration::from_secs(asked.unwrap_or(5).max(2 << attempt).min(60))
 }
 
 fn write_cache(path: &std::path::Path, data: &[u8]) {
@@ -158,4 +164,15 @@ pub async fn json(app: &App, get: Get<'_>) -> Result<Option<Value>, Offline> {
 pub fn url(base: &str, pairs: &[(&str, &str)]) -> String {
     let query: Vec<String> = pairs.iter().map(|(k, v)| format!("{k}={}", util::url_encode(v))).collect();
     format!("{base}?{}", query.join("&"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_service_gets_more_time_each_try() {
+        assert_eq!([0, 1, 2, 3].map(|attempt| pause(Some(0), attempt).as_secs()), [2, 4, 8, 16]);
+        assert_eq!((pause(Some(30), 0).as_secs(), pause(Some(900), 0).as_secs(), pause(None, 0).as_secs()), (30, 60, 5));
+    }
 }

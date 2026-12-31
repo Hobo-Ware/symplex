@@ -12,8 +12,10 @@ use futures_util::StreamExt;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 const MOST_SIGNALS: usize = 100;
+const RETRY_LOOKUPS: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Default, Clone, PartialEq)]
 pub struct Request {
@@ -271,6 +273,7 @@ async fn look_up(app: &Shared, section_id: Id, force: bool, task: &Task, started
     let total = waiting.len();
     let done = AtomicUsize::new(0);
     let done = &done;
+    let unanswered = &AtomicBool::new(false);
     // The services are paced per host, so this mostly overlaps picture work.
     futures_util::stream::iter(waiting)
         .for_each_concurrent(workers(), |id| async move {
@@ -280,12 +283,21 @@ async fn look_up(app: &Shared, section_id: Id, force: bool, task: &Task, started
             }
             let title = app.store.lib.read().items.get(&id).map(|i| i.title.to_string()).unwrap_or_default();
             task.progress(80 + done.fetch_add(1, Ordering::Relaxed) * 20 / total.max(1), 100, &title);
-            // Offline leaves the item waiting for the next scan.
-            let _ = meta::refresh(app, id, meta::Options { force, ..Default::default() }).await;
+            if meta::refresh(app, id, meta::Options { force, ..Default::default() }).await.is_err() {
+                unanswered.store(true, Ordering::Relaxed);
+            }
             events::timeline(app, Change::Updated, [id]);
         })
         .await;
     if total > 0 {
         tracing::info!("looked up {total} items of section {section_id} after {:?}", started.elapsed());
+    }
+    if unanswered.load(Ordering::Relaxed) && app.scan.retrying.lock().insert(section_id) {
+        let app = app.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(RETRY_LOOKUPS).await;
+            app.scan.retrying.lock().remove(&section_id);
+            request_scan(&app, section_id);
+        });
     }
 }
