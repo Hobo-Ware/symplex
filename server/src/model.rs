@@ -309,19 +309,77 @@ pub struct Item {
     pub children: Vec<Id>,
 }
 
+/// Plex stores locked fields as these numbers in `user_fields`.
+pub const LOCK_FIELDS: &[(&str, u16)] = &[
+    ("title", 1),
+    ("titleSort", 2),
+    ("originalTitle", 3),
+    ("studio", 4),
+    ("rating", 5),
+    ("tagline", 6),
+    ("summary", 7),
+    ("contentRating", 8),
+    ("thumb", 9),
+    ("art", 10),
+    ("banner", 11),
+    ("theme", 12),
+    ("originallyAvailableAt", 13),
+    ("year", 14),
+    ("genre", 15),
+    ("collection", 16),
+    ("director", 17),
+    ("writer", 18),
+    ("actor", 19),
+    ("tag", 20),
+    ("duration", 21),
+    ("producer", 23),
+    ("country", 24),
+    ("index", 25),
+    ("label", 29),
+    ("audienceRating", 30),
+    ("editionTitle", 33),
+    ("clearLogo", 36),
+    ("squareArt", 39),
+    ("addedAt", 100),
+    ("mood", 300),
+    ("style", 301),
+    ("format", 302),
+    ("subformat", 303),
+    ("similar", 305),
+    ("network", 319),
+    ("place", 400),
+    ("userRating", 1002),
+    ("parentIndex", 1054),
+];
+
+pub fn lock_id(field: &str) -> Option<u16> {
+    LOCK_FIELDS.iter().find(|(n, _)| *n == field).map(|(_, id)| *id)
+}
+
 impl Item {
-    pub fn is_locked(&self, field: &str) -> bool {
-        self.user_fields
-            .strip_prefix("lockedFields=")
-            .is_some_and(|f| f.split('|').any(|n| n == field))
+    fn lock_ids(&self) -> impl Iterator<Item = u16> {
+        self.user_fields.strip_prefix("lockedFields=").unwrap_or("").split('|').filter_map(|n| n.parse().ok())
     }
 
-    pub fn locked_fields(&self) -> impl Iterator<Item = &str> {
-        self.user_fields
-            .strip_prefix("lockedFields=")
-            .unwrap_or("")
-            .split('|')
-            .filter(|s| !s.is_empty())
+    pub fn is_locked(&self, field: &str) -> bool {
+        lock_id(field).is_some_and(|id| self.lock_ids().any(|n| n == id))
+    }
+
+    pub fn locked_fields(&self) -> impl Iterator<Item = &'static str> {
+        self.lock_ids().filter_map(|id| LOCK_FIELDS.iter().find(|(_, n)| *n == id).map(|(name, _)| *name))
+    }
+
+    pub fn set_lock(&mut self, field: &str, locked: bool) {
+        let Some(id) = lock_id(field) else { return };
+        let mut ids: Vec<u16> = self.lock_ids().filter(|n| *n != id).collect();
+        if locked {
+            ids.push(id);
+            ids.sort_unstable();
+        } else if self.user_fields.is_empty() {
+            return;
+        }
+        let joined: Vec<String> = ids.iter().map(u16::to_string).collect();
+        self.user_fields = format!("lockedFields={}", joined.join("|")).into();
     }
 
     pub fn parts(&self) -> impl Iterator<Item = &Part> {
@@ -462,4 +520,24 @@ pub struct Library {
     pub relations: Vec<(Id, Id, u8)>,
     pub part_choices: FxHashMap<(Id, Id), PartChoice>,
     pub change: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locks_use_plex_numbers() {
+        let mut i = Item { user_fields: "lockedFields=16".into(), ..Default::default() };
+        assert!(i.is_locked("collection"));
+        i.set_lock("title", true);
+        i.set_lock("title", true);
+        assert_eq!(&*i.user_fields, "lockedFields=1|16");
+        assert_eq!(i.locked_fields().collect::<Vec<_>>(), ["title", "collection"]);
+        i.set_lock("collection", false);
+        i.set_lock("title", false);
+        assert_eq!(&*i.user_fields, "lockedFields=");
+        i.set_lock("nonsense", true);
+        assert_eq!(&*i.user_fields, "lockedFields=");
+    }
 }
