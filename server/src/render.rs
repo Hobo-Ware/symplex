@@ -14,6 +14,7 @@ pub struct View<'a> {
     pub senses: bool,
     pub rich: bool,
     pub unwatched_links: bool,
+    pub photo_backdrop: bool,
 }
 
 pub fn is_remote_only(p: &Part) -> bool {
@@ -70,11 +71,11 @@ fn extra_attrs(el: &mut El, extra: &Extra) {
 
 impl<'a> View<'a> {
     pub fn list(lib: &'a Library, account: Id) -> View<'a> {
-        View { lib, account, detail: false, guids: false, section_info: false, leaf_counts: true, senses: false, rich: false, unwatched_links: false }
+        View { lib, account, detail: false, guids: false, section_info: false, leaf_counts: true, senses: false, rich: false, unwatched_links: false, photo_backdrop: true }
     }
 
     pub fn detail(lib: &'a Library, account: Id) -> View<'a> {
-        View { lib, account, detail: true, guids: true, section_info: true, leaf_counts: true, senses: true, rich: true, unwatched_links: false }
+        View { lib, account, detail: true, guids: true, section_info: true, leaf_counts: true, senses: true, rich: true, unwatched_links: false, photo_backdrop: true }
     }
 
     pub fn many(&self, ids: impl IntoIterator<Item = Id>) -> Vec<El> {
@@ -282,7 +283,7 @@ impl<'a> View<'a> {
             add("snapshot", pick(i, "thumb", &i.thumb));
         }
         let art_owner = if matches!(i.kind, kind::PHOTO | kind::TRACK) { parent.unwrap_or(i) } else { top };
-        add("background", if folder { Some(art_url(i, "art")) } else { pick(art_owner, "art", &art_owner.art).or_else(|| (i.kind == kind::PHOTO).then(|| art_url(art_owner, "art"))) });
+        add("background", if folder { Some(art_url(i, "art")) } else { pick(art_owner, "art", &art_owner.art).or_else(|| (i.kind == kind::PHOTO && self.photo_backdrop).then(|| art_url(art_owner, "art"))) });
         add("clearLogo", pick(top, "clearLogo", &top.clear_logo));
         add("backgroundSquare", pick(top, "squareArt", &top.square_art));
         el.add_list("Image", out);
@@ -523,7 +524,7 @@ fn frame_rate(f: f64, interlaced: bool) -> String {
     let scan = if interlaced { "i" } else { "p" };
     match f {
         f if (f - 25.0).abs() < 0.01 => "PAL".into(),
-        f if (29.9..=30.0).contains(&f) => "NTSC".into(),
+        f if (29.9..=30.001).contains(&f) => "NTSC".into(),
         f => format!("{}{scan}", f.round() as i64),
     }
 }

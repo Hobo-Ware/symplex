@@ -124,6 +124,22 @@ fn image_folder(what: &str) -> (&'static str, &'static str) {
     }
 }
 
+fn provider_of(url: &str) -> &'static str {
+    const HOSTS: &[(&str, &str)] = &[
+        ("image.tmdb.org", "tmdb"),
+        ("fanart.tv", "fanarttv"),
+        ("thetvdb.com", "tvdb"),
+        ("tvmaze", "tvmaze"),
+        ("media-amazon.com", "imdb"),
+        ("coverartarchive.org", "musicbrainz"),
+        ("plex.tv", "plex"),
+    ];
+    if url.starts_with("metadata://") && url.contains("/tv.plex.agents.") {
+        return "plex";
+    }
+    HOSTS.iter().find(|(host, _)| url.contains(host)).map_or("local", |(_, name)| name)
+}
+
 pub fn choices(app: &App, i: &Item, what: &str) -> Vec<crate::el::El> {
     let (folder, field) = image_folder(what);
     let current = stored_url(i, field);
@@ -136,7 +152,7 @@ pub fn choices(app: &App, i: &Item, what: &str) -> Vec<crate::el::El> {
             found.extend(names.into_iter().map(|n| format!("{scheme}://{folder}/{n}")));
         }
     }
-    if !current.is_empty() && !found.iter().any(|f| f == current) {
+    if !current.is_empty() && !current.starts_with("id://") && !found.iter().any(|f| f == current) {
         found.insert(0, current.to_owned());
     }
     let remembered = i.extra.get(&format!("pv:choices.{folder}")).unwrap_or("");
@@ -146,7 +162,7 @@ pub fn choices(app: &App, i: &Item, what: &str) -> Vec<crate::el::El> {
         .into_iter()
         .map(|u| {
             let key = if u.starts_with("http") { u.clone() } else { format!("/library/metadata/{}/file?url={}", i.id, crate::util::url_encode(&u)) };
-            let provider = if u.contains("image.tmdb.org") { "tmdb" } else if u.contains("tvmaze") { "tvmaze" } else { "local" };
+            let provider = provider_of(&u);
             crate::el::El::new("Photo")
                 .a("key", key.clone())
                 .a("ratingKey", u.clone())

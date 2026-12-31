@@ -100,7 +100,11 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
                 .chain(lib.sections.iter().filter(|s| req.user.can_see(s.id)).flat_map(|s| section_hubs(app, &ctx, s)))
                 .find(|h| h.identifier == wanted)
                 .ok_or(Fail::MISSING)?;
-            paged(req, media_container(), hub.ids, &full_view(&ctx))
+            let mut ids = hub.ids;
+            if wanted.contains(".recentlyadded") && !wanted.starts_with("tv.") {
+                query::sort(&ctx, &mut ids, "addedAt:desc,titleSort");
+            }
+            paged(req, media_container(), ids, &full_view(&ctx))
         }
         ["search"] => search::hubs(req, &ctx),
         ["search", "voice"] => search::voice(req, &ctx),
@@ -132,7 +136,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
 }
 
 pub fn full_view<'a>(ctx: &Ctx<'a>) -> View<'a> {
-    View { section_info: true, ..View::list(ctx.lib, ctx.account) }
+    View { section_info: true, photo_backdrop: false, ..View::list(ctx.lib, ctx.account) }
 }
 
 fn reply(req: &Req, ctx: &Ctx, el: El, hubs: Vec<Hub>) -> R {

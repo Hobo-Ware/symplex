@@ -52,8 +52,12 @@ fn section_container(s: &Section, title2: Option<&str>, group: &'static str) -> 
     if let Some(t) = title2 {
         el = el.a("title2", t.to_owned());
     }
-    let photo = group == "photo";
-    el.a("viewGroup", group).a("viewMode", if photo { view_mode(kind::PHOTO) } else { 65592 })
+    let mode = match group {
+        "photo" => view_mode(kind::PHOTO),
+        "track" => view_mode(kind::TRACK),
+        _ => 65592,
+    };
+    el.a("viewGroup", group).a("viewMode", mode)
 }
 
 pub fn with_section_id(el: El, s: &Section) -> El {
@@ -321,6 +325,19 @@ fn group_of(s: &Section) -> &'static str {
     section_type_name(s.kind)
 }
 
+fn leaf_group_of(s: &Section) -> &'static str {
+    match s.kind {
+        kind::SHOW => "episode",
+        kind::ARTIST => "track",
+        _ => group_of(s),
+    }
+}
+
+fn not_for_sync(mut el: El) -> El {
+    el.set("allowSync", false);
+    el
+}
+
 fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str]) -> R {
     let view = View { guids: req.flag("includeGuids"), ..View::list(lib, req.user.id) };
     let ctx = Ctx { lib, account: req.user.id, now: util::now() };
@@ -361,11 +378,15 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
             req.list(section_container(s, Some("By First Letter"), "secondary"), "Directory", dirs)
         }
         ["recentlyAdded"] | ["newest"] | ["recentlyViewed"] | ["unwatched"] | ["onDeck"] => {
-            let leaf = if s.kind == kind::SHOW { kind::EPISODE } else { s.kind };
+            let leaf = match s.kind {
+                kind::SHOW => kind::EPISODE,
+                kind::ARTIST => kind::ALBUM,
+                k => k,
+            };
             let (title, base, sort) = match rest[0] {
                 "recentlyAdded" => ("Recently Added", leaf, "addedAt:desc"),
                 "newest" => ("Recently Released", leaf, "originallyAvailableAt:desc"),
-                "recentlyViewed" if s.kind == kind::SHOW => ("Recently Viewed Episodes", leaf, "lastViewedAt:desc"),
+                "recentlyViewed" if s.kind != kind::MOVIE => ("Recently Viewed Episodes", leaf, "lastViewedAt:desc"),
                 "recentlyViewed" => ("Recently Viewed", leaf, "lastViewedAt:desc"),
                 "unwatched" => ("Unplayed", s.kind, ""),
                 _ => ("On Deck", leaf, ""),
@@ -376,6 +397,7 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
                 lib.of_kind(s.id, base).to_vec()
             };
             match rest[0] {
+                "unwatched" if matches!(s.kind, kind::ARTIST | kind::PHOTO) => ids.clear(),
                 "unwatched" => ids.retain(|i| ctx.view_count(&lib.items[i]) == 0),
                 "recentlyViewed" => ids.retain(|i| ctx.last_viewed(&lib.items[i]).is_some()),
                 _ => {}
@@ -388,16 +410,30 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
             } else {
                 query::sort(&ctx, &mut ids, sort);
             }
+            if rest[0] == "newest" && leaf == kind::EPISODE {
+                ids.truncate(70);
+            }
             let view = View { unwatched_links: rest[0] == "unwatched", ..view };
-            let mut el = listing(title, if base == kind::EPISODE { "episode" } else { group_of(s) });
-            if s.kind != kind::MOVIE && rest[0] != "unwatched" {
+            let group = match rest[0] {
+                "unwatched" if s.kind == kind::SHOW => group_of(s),
+                "recentlyAdded" if s.kind == kind::ARTIST => group_of(s),
+                _ => leaf_group_of(s),
+            };
+            let mut el = listing(title, group);
+            let mixed = match s.kind {
+                kind::MOVIE => false,
+                kind::PHOTO => matches!(rest[0], "recentlyAdded" | "recentlyViewed"),
+                _ => rest[0] != "unwatched",
+            };
+            if mixed {
                 el = el.a("mixedParents", true);
             }
             paged(req, el, ids, &view)
         }
         ["allLeaves"] => {
-            let ids = lib.of_kind(s.id, s.kind).iter().flat_map(|i| lib.leaves(*i)).collect();
-            paged(req, section_container(s, None, group_of(s)), ids, &view)
+            let tops = if s.kind == kind::PHOTO { &[] } else { lib.of_kind(s.id, s.kind) };
+            let ids = tops.iter().flat_map(|i| lib.leaves(*i)).collect();
+            paged(req, not_for_sync(section_container(s, None, group_of(s))), ids, &view)
         }
         ["prefs"] => req.list(El::container(), "Setting", details::section_settings(s)),
         ["autocomplete"] => search::autocomplete(req, &ctx, s),
@@ -406,7 +442,7 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
             let kind = requested_kinds(req, s.kind).first().copied().unwrap_or(s.kind);
             let wanted = util::words(query).join(" ");
             let ids = lib.of_kind(s.id, kind).iter().copied().filter(|i| !wanted.is_empty() && lib.items[i].search_key.contains(&wanted)).collect();
-            paged(req, section_container(s, Some(&format!("Search for '{query}'")), group_of(s)), ids, &view)
+            paged(req, not_for_sync(section_container(s, Some(&format!("Search for '{query}'")), kind::name(kind))), ids, &view)
         }
         ["folder"] => {
             let mut el = with_section_id(section_container(s, Some("By Folder"), "secondary"), s);
@@ -421,8 +457,11 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
             paged(req, section_container(s, Some("By Album"), "album").a("mixedParents", true), ids, &view)
         }
         ["arts"] => {
-            let list = lib.of_kind(s.id, s.kind).iter().map(|i| &lib.items[i]).filter(|i| !i.art.is_empty()).map(details::image_entry).collect();
-            req.list(section_container(s, None, group_of(s)), "Metadata", list)
+            let mut list: Vec<&Item> = lib.of_kind(s.id, s.kind).iter().map(|i| &lib.items[i]).filter(|i| s.kind == kind::PHOTO || !i.art.is_empty()).collect();
+            if s.kind != kind::MOVIE {
+                list.sort_by_cached_key(|i| util::fold(&i.title));
+            }
+            req.list(not_for_sync(section_container(s, None, leaf_group_of(s))), "Metadata", list.into_iter().map(details::image_entry).collect())
         }
         ["cluster" | "moment"] => details::moments(req, &ctx, s, section_container(s, Some("By Moment"), "secondary")),
         ["common"] => details::common(req, lib, s, section_container(s, Some("Common"), "secondary")),
@@ -513,7 +552,8 @@ fn section_menu(s: &Section) -> Vec<El> {
         if PLAIN.contains(k) { el } else { el.a("secondary", true) }
     }));
     dirs.extend(searches.iter().map(|(k, t)| {
-        El::new("Directory").a("prompt", format!("Search {}", s.name)).a("search", true).a("key", *k).a("title", *t)
+        let prompt = if s.kind == kind::MOVIE { format!("Search {}", s.name) } else { t.trim_end_matches('.').replacen("Search", "Search for", 1) };
+        El::new("Directory").a("prompt", prompt).a("search", true).a("key", *k).a("title", *t)
     }));
     dirs
 }

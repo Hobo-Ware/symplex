@@ -138,7 +138,7 @@ pub fn tags(app: &Shared, req: &Req) -> R {
     let kind: u16 = req.num("type").ok_or(Fail::BAD)?;
     let lib = app.store.lib.read();
     let mut found: Vec<&Tag> = lib.tags.values().filter(|t| t.kind == kind).collect();
-    found.sort_by_cached_key(|t| (util::fold(&t.name), t.id));
+    found.sort_by_key(|t| t.id);
     req.list(El::container().a("identifier", LIBRARY_ID), "Directory", found.into_iter().map(tag_el).collect())
 }
 
@@ -171,10 +171,12 @@ pub fn person(app: &Shared, req: &Req, id: &str, rest: &[&str]) -> R {
 }
 
 pub fn image_entry(i: &Item) -> El {
+    let file = i.parts().next().filter(|_| i.kind == kind::PHOTO).map(|p| (p.id, p.file.rsplit('/').next().unwrap_or("").to_owned()));
+    let key = file.map_or_else(|| art_url(i, "art"), |(id, name)| format!("/library/parts/{id}/{name}"));
     El::new("Photo")
         .a("title", title_of(i))
         .a("type", "image")
-        .a("key", art_url(i, "art"))
+        .a("key", key)
         .a("thumb", "")
         .a("label", "")
         .a("mediaType", "")
@@ -232,12 +234,21 @@ pub fn categories(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
         }
     }
     let mut genres: Vec<&Tag> = ids.iter().filter_map(|t| ctx.lib.tags.get(t)).collect();
+    const DRAWN: &[&str] = &[
+        "action", "animation", "comedy", "crime", "documentary", "drama", "history", "horror", "musical", "romance", "science-fiction", "thriller", "western",
+    ];
+    let mut others: Vec<Id> = genres.iter().filter(|t| !DRAWN.contains(&util::slugify(&t.name).as_str())).map(|t| t.id).collect();
+    others.sort_unstable();
+    let picture_of = |t: &Tag| match others.iter().position(|o| *o == t.id) {
+        Some(n) => format!("extra-{:02}", n + 1),
+        None => util::slugify(&t.name),
+    };
     genres.sort_by_cached_key(|t| util::fold(&t.name));
     let list = genres
-        .into_iter()
+        .iter()
         .map(|t| {
             El::new("Directory")
-                .a("thumb", format!("/:/resources/category-art/{}.png", util::slugify(&t.name)))
+                .a("thumb", format!("/:/resources/category-art/{}.png", picture_of(t)))
                 .a("type", "directory")
                 .a("key", format!("/library/sections/{}/all?genre={}", s.id, t.id))
                 .a("title", t.name.to_string())
@@ -253,9 +264,9 @@ pub fn categories(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
 
 pub fn timeline(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
     let mut ids = select(ctx.lib, req, s.id, s.kind);
-    ids.sort_by_key(|i| std::cmp::Reverse((ctx.lib.items[i].added_at, *i)));
-    let latest = ids.iter().map(|i| ctx.lib.items[i].updated_at).max().unwrap_or(0);
-    let view = View::list(ctx.lib, ctx.account);
+    ids.sort_by_key(|i| std::cmp::Reverse((ctx.lib.items[i].changed_at, *i)));
+    let latest = ids.iter().map(|i| ctx.lib.items[i].added_at).max().unwrap_or(0);
+    let view = View { photo_backdrop: false, ..View::list(ctx.lib, ctx.account) };
     let list = ids.iter().map(|i| {
             let i = &ctx.lib.items[i];
             if i.refreshed_at == 0 { view.item(i).a("metadataState", "created").a("state", 0) } else { view.item(i).a("state", 5) }
@@ -287,7 +298,7 @@ pub fn moments(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
             let title = util::long_date(start);
             let ratios: Vec<f64> = items.iter().filter_map(|i| i.media.first()).filter_map(|m| Some(m.width? as f64 / m.height?.max(1) as f64)).collect();
             El::new("Directory")
-                .a("fastKey", format!("/library/sections/{}/all?originallyAvailableAt>={start}&originallyAvailableAt<={end}", s.id))
+                .a("fastKey", format!("/library/sections/{}/all?cluster={}&clustering<={count}", s.id, n + 1))
                 .a("title", title)
                 .a("id", n + 1)
                 .a("size", items.len())
@@ -358,10 +369,14 @@ pub fn route(app: &Shared, req: &Req, lib: &Library, i: &Item, rest: &[&str]) ->
             for v in lib.views.iter().filter(|v| v.guid == i.guid || v.grandparent_guid == i.guid) {
                 *counts.entry(v.account).or_default() += 1;
             }
+            let counts_empty = counts.is_empty();
             let list = counts
                 .into_iter()
                 .filter_map(|(a, n)| Some(El::new("Account").a("id", a).a("globalViewCount", n).a("name", lib.accounts.iter().find(|x| x.id == a)?.name.to_string())))
                 .collect();
+            if counts_empty {
+                return Err(Fail::MISSING);
+            }
             req.list(plain(), "Account", list)
         }
         _ => Err(Fail::MISSING),
@@ -382,6 +397,7 @@ fn tree(lib: &Library, i: &Item, only: Option<&Item>) -> El {
         .a("instanceRatingKey", "")
         .opt("index", i.index)
         .a("originallyAvailableAt", i.released.map(util::date_string).unwrap_or_default())
+        .opt("absoluteIndex", i.absolute_index)
         .a("addedAt", i.added_at)
         .a("refreshedAt", i.refreshed_at);
     let kids = i.children.iter().filter(|c| only.is_none_or(|o| o.id == **c || o.parent == **c || o.id == i.id || o.parent == i.id && o.id == **c));
@@ -399,7 +415,7 @@ fn tree(lib: &Library, i: &Item, only: Option<&Item>) -> El {
                             .streams
                             .iter()
                             .map(|s| {
-                                let mut x = El::new("MediaStream").a("id", s.id).opt("index", s.index).a("type", s.kind).a("codec", s.codec.to_string());
+                                let mut x = El::new("MediaStream").a("id", s.id).opt("index", s.index).a("type", s.kind).opt("channels", s.channels).a("codec", s.codec.to_string());
                                 x = x.non_empty("language", &s.language);
                                 for (k, v) in &s.extra.0 {
                                     if let Some(name) = k.strip_prefix("ma:") {
