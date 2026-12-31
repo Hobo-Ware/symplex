@@ -125,6 +125,7 @@ async fn spec(app: &Shared, req: &Req, asked: &Asked) -> Result<Spec, Fail> {
         account: req.user.id,
         client: req.client(),
         item: source.item,
+        part: source.part.id,
         input,
         video_start,
         keyframes,

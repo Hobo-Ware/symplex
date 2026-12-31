@@ -14,6 +14,7 @@ mod playlist;
 mod profile;
 mod remote;
 mod reply;
+mod sessions;
 mod streams;
 mod subs;
 mod tonemap;
@@ -27,6 +28,7 @@ use crate::http::{R, Req};
 pub struct State {
     engine: engine::State,
     pictures: photo::Memory,
+    sessions: sessions::Sessions,
 }
 
 /// Clears up after a run of the server that did not end cleanly.
@@ -54,6 +56,13 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ("GET", ["photo", ":", "transcode"]) => photo::transcode(app, req).await,
         ("GET", ["playlists", id, "composite", ..]) => photo::composite(app, req, "playlists", id).await,
         ("GET", ["library", owner @ ("sections" | "collections" | "metadata"), id, "composite", ..]) => photo::composite(app, req, owner, id).await,
+        ("GET" | "POST", [":", "timeline"]) => sessions::timeline(app, req),
+        ("GET" | "POST" | "PUT", [":", "progress"]) => sessions::progress(app, req),
+        ("GET", ["status", "sessions"]) => sessions::status(app, req),
+        ("GET", ["status", "sessions", "background"]) => req.reply(crate::el::El::container().a("size", 0)),
+        ("GET" | "POST", ["status", "sessions", "terminate"]) => sessions::terminate(app, req),
+        ("GET", ["transcode", "sessions"]) => sessions::conversions(app, req, None),
+        ("GET", ["transcode", "sessions", key]) => sessions::conversions(app, req, Some(key)),
         ("DELETE", ["transcode", "sessions", key]) => universal::stop(app, req, Some(key)),
         _ => return None,
     })

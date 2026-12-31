@@ -55,6 +55,7 @@ pub struct Spec {
     pub account: Id,
     pub client: String,
     pub item: Id,
+    pub part: Id,
     pub input: PathBuf,
     pub video_start: f64,
     /// Set for copied video and for codecs that can only be decoded from a keyframe.
