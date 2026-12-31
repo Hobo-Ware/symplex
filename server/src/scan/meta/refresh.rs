@@ -1,7 +1,7 @@
 //! Bringing one film, show or artist, with everything under it, up to date.
 
 use super::pictures::{self, Kept};
-use super::{Candidate, Details, Offline, Query, SURE_ENOUGH, apply, local, providers};
+use super::{Candidate, Details, Offline, Provider, Query, SURE_ENOUGH, apply, local, providers};
 use crate::app::{App, Shared};
 use crate::model::*;
 use crate::scan::{art, tags};
@@ -99,20 +99,29 @@ async fn ask(app: &App, t: &Target, hints: &[String], options: &Options) -> Resu
         Some(g) => vec![g.clone()],
         None => known_guids(app, &t.item).into_iter().chain(hints.iter().cloned()).collect(),
     };
-    for p in &list {
-        if let Some(guid) = known.iter().find(|g| p.handles(g)) {
-            if let Some(found) = p.fetch(app, guid, &q).await? {
-                return Ok(Some(found));
-            }
-        }
+    if let Some(found) = by_guid(app, &list, &known, &q).await? {
+        return Ok(Some(found));
     }
     if options.guid.as_ref().is_some_and(|g| list.iter().any(|p| p.handles(g))) {
         return Ok(None);
     }
-    for p in &list {
-        let found = p.search(app, &q).await?;
-        if let Some(best) = found.first().filter(|c| c.score >= SURE_ENOUGH) {
-            return p.fetch(app, &best.guid, &q).await;
+    for (n, p) in list.iter().enumerate() {
+        let results = p.search(app, &q).await?;
+        if let Some(best) = results.first().filter(|c| c.score >= SURE_ENOUGH) {
+            let Some(found) = p.fetch(app, &best.guid, &q).await? else { return Ok(None) };
+            let preferred = by_guid(app, &list[..n], &found.guids, &q).await?;
+            return Ok(Some(preferred.unwrap_or(found)));
+        }
+    }
+    Ok(None)
+}
+
+async fn by_guid(app: &App, list: &[Box<dyn Provider>], guids: &[String], q: &Query) -> Result<Option<Details>, Offline> {
+    for p in list {
+        if let Some(guid) = guids.iter().find(|g| p.handles(g)) {
+            if let Some(found) = p.fetch(app, guid, q).await? {
+                return Ok(Some(found));
+            }
         }
     }
     Ok(None)
