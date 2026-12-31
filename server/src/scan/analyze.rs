@@ -101,6 +101,15 @@ fn put_part(app: &App, item: &mut Item, part_id: Id, probe: Option<&Probe>) {
     }
 }
 
+/// Room for the 200 megapixel pictures some phones take.
+const LARGEST_SCANNED_PIXELS: u64 = 250_000_000;
+
+/// Decoding allocates what the header claims, so a picture claiming more than a camera makes is left alone.
+fn oversized(path: &Path) -> bool {
+    let claimed = image::ImageReader::open(path).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|r| r.into_dimensions().ok());
+    claimed.is_some_and(|(w, h)| u64::from(w) * u64::from(h) > LARGEST_SCANNED_PIXELS)
+}
+
 fn thumbnail(source: &Path, target: &Path) -> Option<()> {
     let mut decoder = image::ImageReader::open(source).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
     let orientation = decoder.orientation().ok()?;
@@ -114,6 +123,10 @@ fn thumbnail(source: &Path, target: &Path) -> Option<()> {
 }
 
 async fn photo(app: &Shared, path: &Path) -> Option<(String, String)> {
+    let source = path.to_owned();
+    if tokio::task::spawn_blocking(move || oversized(&source)).await.ok()? {
+        return None;
+    }
     let source = path.to_owned();
     let hashed = tokio::task::spawn_blocking(move || hash::photo(&source)).await.ok()?.ok()?;
     let (a, b) = hashed.split_at(1);
@@ -179,5 +192,27 @@ pub async fn run(app: &Shared, jobs: Vec<Job>, task: Option<&Task>) {
             }
             t.progress(20 + done * 60 / total.max(1), 100, "Analyzing");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_claiming_to_be_enormous_is_not_unpacked() {
+        let file = tempfile::Builder::new().suffix(".png").tempfile().unwrap();
+        let header = |side: u32| [b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".as_slice(), &side.to_be_bytes(), &side.to_be_bytes(), b"\x08\0\0\0\0"].concat();
+        let crc = |mut png: Vec<u8>| {
+            let mut sum = flate2::Crc::new();
+            sum.update(&png[12..]);
+            png.extend(sum.sum().to_be_bytes());
+            png.extend(*b"\0\0\0\0IDAT\x35\xaf\x06\x1e");
+            png
+        };
+        std::fs::write(file.path(), crc(header(20_000))).unwrap();
+        assert!(oversized(file.path()));
+        std::fs::write(file.path(), crc(header(64))).unwrap();
+        assert!(!oversized(file.path()));
     }
 }
