@@ -13,6 +13,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+const MOST_SIGNALS: usize = 100;
+
 #[derive(Default, Clone, PartialEq)]
 pub struct Request {
     pub scope: Option<String>,
@@ -197,6 +199,18 @@ async fn scan(app: Shared, section_id: Id, wanted: Request, cancel: Arc<AtomicBo
         tracing::info!("analysed {files} files of section {section_id} after {:?}", started.elapsed());
     }
     look_up(&app, section_id, wanted.force, &task, started).await;
+    if section.scanned_at != 0 {
+        signal_added(&app, &created);
+    }
+}
+
+/// One signal for a new show or album, not one more for each episode or track in it.
+fn signal_added(app: &Shared, created: &FxHashSet<Id>) {
+    let topmost: Vec<Id> = {
+        let lib = app.store.lib.read();
+        created.iter().filter_map(|id| lib.items.get(id)).filter(|i| i.section != 0 && !created.contains(&i.parent)).map(|i| i.id).take(MOST_SIGNALS).collect()
+    };
+    topmost.into_iter().for_each(|item| app.signal(crate::link::Signal::Added { item }));
 }
 
 /// The folders this scan may delete from.
@@ -223,10 +237,9 @@ async fn apply_plan(app: &Shared, section: Section, reach: Vec<String>, known: a
         builder.refresh_parts(&known, &plan);
         builder.add_files(&plan.fresh, &details);
         if empty_trash {
-            // Files the rules now leave out are still on disk; the rest must be certainly deleted.
-            let left_out: FxHashSet<&str> = plan.missing.iter().map(String::as_str).filter(|p| app.real_path(p).is_file()).collect();
+            let ignored_but_on_disk: FxHashSet<&str> = plan.missing.iter().map(String::as_str).filter(|p| app.real_path(p).is_file()).collect();
             let reachable = |file: &str| reach.iter().any(|r| walk::within(file, r));
-            builder.purge(|p| left_out.contains(&*p.file) || reachable(&p.file) && walk::really_gone(&app.real_path(&p.file)));
+            builder.purge(|p| ignored_but_on_disk.contains(&*p.file) || reachable(&p.file) && walk::really_gone(&app.real_path(&p.file)));
         }
         builder.finish()
     });
@@ -275,13 +288,4 @@ async fn look_up(app: &Shared, section_id: Id, force: bool, task: &Task, started
     if total > 0 {
         tracing::info!("looked up {total} items of section {section_id} after {:?}", started.elapsed());
     }
-}
-
-/// Removes everything a section holds in its trash, whatever `autoEmptyTrash` says.
-pub fn empty_trash(app: &Shared, section: Id) {
-    let Some(snapshot) = app.store.lib.read().section(section).cloned() else { return };
-    let mut builder = Builder::new(app, snapshot);
-    builder.purge(|_| true);
-    let outcome = builder.finish();
-    events::removed(app, section, &outcome.removed);
 }

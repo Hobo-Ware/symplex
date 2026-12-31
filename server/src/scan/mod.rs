@@ -26,7 +26,7 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-pub use runner::{empty_trash, request_scan};
+pub use runner::request_scan;
 
 #[derive(Default)]
 pub struct State {
