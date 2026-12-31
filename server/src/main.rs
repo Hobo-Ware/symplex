@@ -69,7 +69,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     scan::start(&app);
     link::start(&app, args.port);
     tv::start(&app);
-    dlna::start(&app, args.bind, args.dlna_port);
+    dlna::start(&app, args.bind, args.dlna_port, args.port);
     let service = api::service(app.clone()).into_make_service_with_connect_info::<listen::Peer>();
     let stopping = app.clone();
     let stop = async move {

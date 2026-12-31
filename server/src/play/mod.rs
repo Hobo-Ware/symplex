@@ -57,7 +57,8 @@ pub fn is_socket(path: &str) -> bool {
 
 pub use events::upgrade;
 pub use remote::shown;
-pub(crate) use command::live_video;
+pub(crate) use command::{Resize, live_video};
+pub(crate) use tonemap::cube as tonemap_cube;
 pub(crate) use files::{Range, content_type, parse_range};
 pub(crate) use hardware::{Accel, detect as detect_accel};
 pub(crate) use tools::{FFMPEG, FFPROBE};

@@ -16,8 +16,6 @@ use directory::{Criteria, Entry, Object, Shared as Library};
 use http::{HeaderMap, Method, StatusCode, header};
 use parking_lot::Mutex;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
 use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
 
@@ -27,6 +25,7 @@ const LONGEST_REQUEST: usize = 64 * 1024;
 const MOST_LISTED: usize = 5000;
 const SUBSCRIPTION: Duration = Duration::from_secs(1800);
 const MOST_SUBSCRIBERS: usize = 32;
+const MOST_PER_PEER: usize = 4;
 
 #[derive(Default)]
 pub struct State {
@@ -34,7 +33,7 @@ pub struct State {
     subscribers: Mutex<Vec<Subscriber>>,
     /// What the shared libraries looked like last, and the `SystemUpdateID` that goes with it.
     update: Mutex<(u64, u32)>,
-    conversions: Arc<AtomicUsize>,
+    conversions: media::Running,
 }
 
 struct Serving {
@@ -44,6 +43,7 @@ struct Serving {
 
 struct Subscriber {
     id: String,
+    peer: IpAddr,
     callback: String,
     directory: bool,
     expires: Instant,
@@ -51,7 +51,9 @@ struct Subscriber {
 }
 
 /// Follows the `DlnaEnabled` setting.
-pub fn start(app: &Shared, bind: IpAddr, port: u16) {
+pub fn start(app: &Shared, bind: IpAddr, port: u16, web: u16) {
+    // Starting from the clock keeps a restarted server from repeating ids a player has already cached lists under.
+    app.dlna.update.lock().1 = crate::util::now() as u32;
     let app = app.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(2));
@@ -61,7 +63,7 @@ pub fn start(app: &Shared, bind: IpAddr, port: u16) {
             let enabled = app.prefs.flag("DlnaEnabled");
             let running = app.dlna.serving.lock().is_some();
             if enabled && !running {
-                match serve(&app, bind, port).await {
+                match serve(&app, bind, port, web).await {
                     Ok(serving) => {
                         *app.dlna.serving.lock() = Some(serving);
                         complained = false;
@@ -86,9 +88,9 @@ pub fn start(app: &Shared, bind: IpAddr, port: u16) {
     });
 }
 
-async fn serve(app: &Shared, bind: IpAddr, port: u16) -> std::io::Result<Serving> {
+async fn serve(app: &Shared, bind: IpAddr, port: u16, web: u16) -> std::io::Result<Serving> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::new(bind, port)).await?;
-    let service = axum::Router::new().fallback(handle).with_state(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    let service = axum::Router::new().fallback(handle).with_state((app.clone(), web)).into_make_service_with_connect_info::<SocketAddr>();
     let http = tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, service).await {
             tracing::error!("the DLNA server stopped: {e}");
@@ -111,9 +113,13 @@ pub fn shutdown(app: &Shared) {
     app.dlna.subscribers.lock().clear();
 }
 
-/// The libraries named in the hidden `SymPlexDlnaLibraries` preference; all of them when it is empty.
-fn only(app: &Shared) -> Vec<Id> {
-    app.prefs.raw("SymPlexDlnaLibraries").map_or_else(Vec::new, |v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect())
+/// The libraries named, by id or title, in the hidden `SymPlexDlnaLibraries` preference; nothing means all of them.
+/// A preference that names none of them shares none.
+fn only(app: &Shared) -> Option<Vec<Id>> {
+    let wanted = app.prefs.raw("SymPlexDlnaLibraries").filter(|v| !v.trim().is_empty())?;
+    let lib = app.store.lib.read();
+    let named = |s: &&crate::model::Section| wanted.split(',').map(str::trim).any(|w| w.parse() == Ok(s.id) || w.eq_ignore_ascii_case(&s.name));
+    Some(lib.sections.iter().filter(named).map(|s| s.id).collect())
 }
 
 /// The current `SystemUpdateID`, raised whenever the shared libraries have changed.
@@ -121,7 +127,7 @@ fn update_id(app: &Shared) -> u32 {
     let only = only(app);
     let seen = {
         let lib = app.store.lib.read();
-        let shared = lib.sections.iter().filter(|s| only.is_empty() || only.contains(&s.id));
+        let shared = lib.sections.iter().filter(|s| only.as_ref().is_none_or(|only| only.contains(&s.id)));
         shared.fold(lib.items.len() as u64, |seen, s| {
             [u64::from(s.id), s.content_changed_at as u64, s.updated_at as u64].iter().fold(seen, |seen, n| seen.wrapping_mul(1_000_003).wrapping_add(*n))
         })
@@ -216,10 +222,10 @@ fn subscribe(app: &Shared, peer: IpAddr, directory: bool, headers: &HeaderMap) -
         let id = format!("uuid:{}", uuid::Uuid::new_v4());
         let mut subscribers = app.dlna.subscribers.lock();
         subscribers.retain(|s| s.expires > Instant::now());
-        if subscribers.len() >= MOST_SUBSCRIBERS {
+        if subscribers.len() >= MOST_SUBSCRIBERS || subscribers.iter().filter(|s| s.peer == peer).count() >= MOST_PER_PEER {
             return plain(StatusCode::SERVICE_UNAVAILABLE);
         }
-        subscribers.push(Subscriber { id: id.clone(), callback: callback.to_owned(), directory, expires: Instant::now() + SUBSCRIPTION, sent: 0 });
+        subscribers.push(Subscriber { id: id.clone(), peer, callback: callback.to_owned(), directory, expires: Instant::now() + SUBSCRIPTION, sent: 0 });
         drop(subscribers);
         let (app, first) = (app.clone(), id.clone());
         tokio::spawn(async move {
@@ -270,7 +276,7 @@ fn browse(app: &Shared, body: &str, base: &str, search: bool) -> Result<Vec<(&'s
     let only = only(app);
     let (entries, total) = {
         let lib = app.store.lib.read();
-        let library = Library { lib: &lib, only: &only };
+        let library = Library { lib: &lib, only: only.as_deref() };
         let flag = argument("BrowseFlag");
         if !search && flag == "BrowseMetadata" {
             (vec![library.entry(object).ok_or(701u16)?], 1)
@@ -335,11 +341,11 @@ fn stem(name: &str) -> Option<u32> {
     name.split('.').next()?.parse().ok()
 }
 
-async fn download(app: &Shared, path: &[&str], query: Option<&str>, method: &Method, headers: &HeaderMap) -> Response {
+async fn download(app: &Shared, peer: IpAddr, path: &[&str], query: Option<&str>, method: &Method, headers: &HeaderMap) -> Response {
     let only = only(app);
     let shared_item = |item: u32| {
         let lib = app.store.lib.read();
-        Library { lib: &lib, only: &only }.entry(Object::Item(item))
+        Library { lib: &lib, only: only.as_deref() }.entry(Object::Item(item))
     };
     match path {
         ["media" | "convert", item, name] => {
@@ -355,11 +361,15 @@ async fn download(app: &Shared, path: &[&str], query: Option<&str>, method: &Met
             let real = app.real_path(&file.path);
             match path[0] {
                 "media" => media::send(&real, file.sort, method, headers).await,
-                _ => media::convert(app, &app.dlna.conversions, &file, &real, method, headers).await,
+                _ => media::convert(app, &app.dlna.conversions, peer, &file, &real, method, headers).await,
             }
         }
-        ["art", name] => match stem(name).filter(|id| shared_item(*id).is_some()) {
-            Some(id) => media::picture(app, id, query == Some("large"), method).await,
+        ["art", name] => match stem(name).and_then(|id| Some((id, shared_item(id)?))) {
+            Some((id, entry)) => {
+                let photo = entry.file.filter(|f| query == Some("large") && f.sort == directory::Sort::Image);
+                let own = photo.map(|f| app.real_path(&f.path));
+                media::picture(app, id, own.as_deref(), method).await
+            }
             None => plain(StatusCode::NOT_FOUND),
         },
         ["icon", name] => {
@@ -375,7 +385,7 @@ async fn download(app: &Shared, path: &[&str], query: Option<&str>, method: &Met
     }
 }
 
-async fn handle(Held(app): Held<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, request: Request) -> Response {
+async fn handle(Held((app, web)): Held<(Shared, u16)>, ConnectInfo(peer): ConnectInfo<SocketAddr>, request: Request) -> Response {
     if !app.prefs.flag("DlnaEnabled") {
         return plain(StatusCode::NOT_FOUND);
     }
@@ -397,11 +407,10 @@ async fn handle(Held(app): Held<Shared>, ConnectInfo(peer): ConnectInfo<SocketAd
     };
     match path.as_slice() {
         ["DeviceDescription.xml"] if get => {
-            let web = app.prefs.raw("ManualPortMappingPort").filter(|p| p.parse::<u16>().is_ok());
-            let web = web.map(|p| format!("http://{}:{p}/web", host.rsplit_once(':').map_or(host, |h| h.0)));
+            let web = format!("http://{}:{web}/web", host.rsplit_once(':').map_or(host, |h| h.0));
             let udn = ssdp::udn(&app.machine_id);
             let icons = icons(&app.prefs.get("DlnaDescriptionIcons"));
-            xml(StatusCode::OK, soap::description(&app.friendly_name(), &udn, PRODUCT_VERSION, web.as_deref(), &icons))
+            xml(StatusCode::OK, soap::description(&app.friendly_name(), &udn, PRODUCT_VERSION, Some(&web), &icons))
         }
         [name] if get => match name.strip_suffix(".xml").and_then(service) {
             Some(directory) => xml(StatusCode::OK, soap::service(directory)),
@@ -410,7 +419,10 @@ async fn handle(Held(app): Held<Shared>, ConnectInfo(peer): ConnectInfo<SocketAd
         [name, "control"] if parts.method == Method::POST => {
             let Some(directory) = service(name) else { return plain(StatusCode::NOT_FOUND) };
             let Ok(body) = axum::body::to_bytes(body, LONGEST_REQUEST).await else { return plain(StatusCode::PAYLOAD_TOO_LARGE) };
-            control(&app, directory, &parts.headers, &String::from_utf8_lossy(&body), &base)
+            // Listing and searching a large library takes long enough to hold up other requests.
+            let headers = parts.headers;
+            let answered = tokio::task::spawn_blocking(move || control(&app, directory, &headers, &String::from_utf8_lossy(&body), &base));
+            answered.await.unwrap_or_else(|_| plain(StatusCode::INTERNAL_SERVER_ERROR))
         }
         [name, "event"] => match (service(name), parts.method.as_str()) {
             (Some(directory), "SUBSCRIBE") => subscribe(&app, peer.ip(), directory, &parts.headers),
@@ -423,7 +435,7 @@ async fn handle(Held(app): Held<Shared>, ConnectInfo(peer): ConnectInfo<SocketAd
             }
             _ => plain(StatusCode::NOT_FOUND),
         },
-        _ if get => download(&app, &path, parts.uri.query(), &parts.method, &parts.headers).await,
+        _ if get => download(&app, peer.ip(), &path, parts.uri.query(), &parts.method, &parts.headers).await,
         _ => plain(StatusCode::NOT_FOUND),
     }
 }

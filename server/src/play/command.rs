@@ -115,6 +115,15 @@ fn video_chain(v: &VideoPlan, accel: Accel, align: Align) -> Vec<String> {
     if v.deinterlace {
         chain.push("yadif".into());
     }
+    sized(v, &mut chain);
+    if accel == Accel::Vaapi {
+        chain.push("format=nv12,hwupload".into());
+    }
+    chain
+}
+
+/// Scales to the planned size in eight bits, mapping HDR tones down when asked. That needs `tonemap.cube` in the working folder.
+fn sized(v: &VideoPlan, chain: &mut Vec<String>) {
     if v.tone_map {
         chain.push(format!("scale={}:{}:in_color_matrix=bt2020nc:in_range=tv:out_range=pc", v.width, v.height));
         chain.push("format=gbrp10le,lut3d=file=tonemap.cube".into());
@@ -124,10 +133,6 @@ fn video_chain(v: &VideoPlan, accel: Accel, align: Align) -> Vec<String> {
         chain.push(format!("scale={}:{}", v.width, v.height));
         chain.push("format=yuv420p".into());
     }
-    if accel == Accel::Vaapi {
-        chain.push("format=nv12,hwupload".into());
-    }
-    chain
 }
 
 /// The `-filter_complex` graph producing `[v]`, with the subtitles drawn over the scaled picture.
@@ -180,16 +185,18 @@ fn video_codec(args: &mut Args, v: &VideoPlan, encoding: &Encoding) {
     }
 }
 
-/// The video half of a command that converts a live broadcast to H.264: input options, filters and encoder.
-pub(crate) fn live_video(accel: Accel, kbps: i64, deinterlace: bool) -> (Vec<OsString>, Vec<OsString>) {
+/// A new picture size for a simple conversion, and whether its HDR tones are mapped down.
+pub(crate) struct Resize {
+    pub width: i64,
+    pub height: i64,
+    pub tone_map: bool,
+}
+
+/// The video half of a command that converts to H.264 outside a playback session (live TV, DLNA): input options,
+/// filters and encoder.
+pub(crate) fn live_video(accel: Accel, kbps: i64, deinterlace: bool, resize: Option<Resize>) -> (Vec<OsString>, Vec<OsString>) {
     let (mut before, mut after) = (Args::default(), Args::default());
-    let mut chain = if deinterlace { vec!["yadif", "format=yuv420p"] } else { vec!["format=yuv420p"] };
-    if accel == Accel::Vaapi {
-        before.pair("-vaapi_device", "/dev/dri/renderD128");
-        chain.extend(["format=nv12", "hwupload"]);
-    }
-    after.pair("-vf", chain.join(","));
-    let plan = VideoPlan {
+    let mut plan = VideoPlan {
         stream: 0,
         index: 0,
         source_codec: String::new(),
@@ -204,6 +211,19 @@ pub(crate) fn live_video(accel: Accel, kbps: i64, deinterlace: bool) -> (Vec<OsS
         level: 42,
         profile: "high".into(),
     };
+    let mut chain: Vec<String> = if deinterlace { vec!["yadif".into()] } else { Vec::new() };
+    match resize {
+        Some(r) => {
+            (plan.width, plan.height, plan.tone_map) = (r.width, r.height, r.tone_map);
+            sized(&plan, &mut chain);
+        }
+        None => chain.push("format=yuv420p".into()),
+    }
+    if accel == Accel::Vaapi {
+        before.pair("-vaapi_device", "/dev/dri/renderD128");
+        chain.push("format=nv12,hwupload".into());
+    }
+    after.pair("-vf", chain.join(","));
     video_codec(&mut after, &plan, &Encoding { accel, preset: "veryfast".into(), crf: 21 });
     (before.0, after.0)
 }

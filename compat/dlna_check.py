@@ -61,6 +61,9 @@ def make_media(root):
 
     video(root / "Movies/Alpha <&> (2001)/Alpha <&> (2001).mp4", "h264", "aac")
     video(root / "Movies/Bravo (2002)/Bravo (2002).mkv", "hevc", "ac3")
+    wide = root / "Movies/Delta (2004).mkv"
+    run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=3840x2160:r=25:d=2", "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc", "-c:v",
+         "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error", wide])
     for episode in (1, 2):
         video(root / f"TV/Show/Season 01/Show - S01E0{episode}.mp4", "h264", "aac", 4)
     song(root / "Music/Check & Band/Check Album/01 - First.flac", 1, "First")
@@ -273,6 +276,14 @@ def check_files(server, seen, media, work):
     check("a time seek starts further in", status == 200 and 3 <= probe(out)[2] <= 4.6 and headers.get("timeseekrange.dlna.org", "").startswith("npt=8.000-"),
           (round(probe(out)[2], 1), headers.get("timeseekrange.dlna.org")))
     check("seeking past the end is refused", server.http(bravo[0].text, headers={"TimeSeekRange.dlna.org": "npt=99-"})[0] == 416)
+    status, headers, body = server.http(bravo[0].text, "HEAD")
+    check("HEAD on a converted stream claims no length", status == 200 and "content-length" not in headers and body == b"", headers.get("content-length"))
+    wide = items["Delta (2004)"].findall("l:res", NS)[0].text
+    status, _, body = server.http(wide)
+    out.write_bytes(body)
+    seen_as = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height,pix_fmt,color_transfer", "-of",
+                   "csv=p=0", out]).decode().strip()
+    check("4K HDR arrives as 1080p SDR H.264", status == 200 and "/convert/" in wide and seen_as.startswith("h264,1920,1080,yuv420p,bt709"), seen_as)
     first = items["01. First"].findall("l:res", NS)
     status, _, body = server.http(first[0].text)
     out = work / "converted.mp3"
@@ -408,7 +419,7 @@ def main():
         for kind, name in (("movie", "Movies"), ("show", "TV"), ("artist", "Music"), ("photo", "Photos")):
             server.api("/library/sections/all", "POST", {"name": name, "type": kind, "agent": "tv.plex.agents.none", "language": "en-US", "location": str(media / name)})
         sections = {d["title"]: d["key"] for d in server.api("/library/sections")["Directory"]}
-        counts = {"Movies": (1, 2), "TV": (4, 2), "Music": (10, 2), "Photos": (13, 2)}
+        counts = {"Movies": (1, 3), "TV": (4, 2), "Music": (10, 2), "Photos": (13, 2)}
         for name, (kind, expected) in counts.items():
             path = f"/library/sections/{sections[name]}/all"
             check(f"{name} scanned", wait_for(lambda: server.api(path, params={"type": kind}).get("size") == expected, 60))

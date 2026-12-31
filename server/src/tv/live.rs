@@ -325,7 +325,7 @@ async fn arguments(app: &Shared, info: &Info, dir: &Path) -> Vec<OsString> {
         Some(if wanted { crate::play::detect_accel(false).await } else { Accel::Software })
     };
     let buffer = app.prefs.raw("SymPlexLiveBufferSeconds").and_then(|v| v.parse::<i64>().ok()).unwrap_or(BUFFER_SECONDS).clamp(10, 6 * 3600);
-    let (before, video) = accel.map_or_else(Default::default, |a| crate::play::live_video(a, info.kbps(), info.interlaced));
+    let (before, video) = accel.map_or_else(Default::default, |a| crate::play::live_video(a, info.kbps(), info.interlaced, None));
     let mut args: Vec<OsString> = Vec::new();
     let mut add = |list: &[&str]| args.extend(list.iter().map(OsString::from));
     add(&["-hide_banner", "-loglevel", "error", "-fflags", "+genpts+discardcorrupt", "-analyzeduration", "2000000", "-probesize", "4000000"]);

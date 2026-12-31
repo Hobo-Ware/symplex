@@ -103,11 +103,17 @@ fn open() -> std::io::Result<UdpSocket> {
 
 /// Announces the server and answers searches until the task is stopped.
 pub async fn run(app: Shared, port: u16) {
-    let socket = match open() {
-        Ok(socket) => std::sync::Arc::new(socket),
-        Err(e) => {
-            tracing::warn!("players cannot find the DLNA server by themselves: port {} is not available ({e})", GROUP.port());
-            return;
+    let mut complained = false;
+    // The network may not be up yet when the server starts.
+    let socket = loop {
+        match open() {
+            Ok(socket) => break std::sync::Arc::new(socket),
+            Err(e) => {
+                if !std::mem::replace(&mut complained, true) {
+                    tracing::warn!("players cannot find the DLNA server by themselves yet: port {} is not available ({e})", GROUP.port());
+                }
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
         }
     };
     let udn = udn(&app.machine_id);

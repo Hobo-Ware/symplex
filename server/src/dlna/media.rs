@@ -9,11 +9,14 @@ use axum::response::Response;
 use futures_util::StreamExt;
 use http::{HeaderMap, Method, StatusCode, header};
 use image::{ImageFormat, Rgba, RgbaImage};
+use parking_lot::Mutex;
 use std::io::Cursor;
+use std::net::IpAddr;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+use tokio::sync::Semaphore;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 
@@ -26,6 +29,11 @@ pub const MP3: &str = "audio/mpeg";
 const CHUNK: usize = 256 * 1024;
 /// Anyone on the network can ask, so only this many conversions run at once.
 const MOST_CONVERSIONS: usize = 4;
+/// Room for a player to open its next stream before the last one has closed.
+const MOST_PER_PLAYER: usize = 2;
+/// A player that reads nothing for this long, paused or gone, loses its conversion; it can ask again from any time.
+const STALL: Duration = Duration::from_secs(300);
+static DECODING: Semaphore = Semaphore::const_new(4);
 
 pub fn mime(path: &str) -> &'static str {
     match crate::play::content_type(Path::new(path)) {
@@ -55,6 +63,23 @@ pub fn features(sort: Sort, mime: &str, converted: bool) -> String {
 pub fn clock(ms: i64) -> String {
     let ms = ms.max(0);
     format!("{}:{:02}:{:02}.{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+}
+
+/// Whether players of the DLNA era decode both the picture and the sound.
+fn decodes(file: &File) -> bool {
+    let picture = matches!(file.video_codec.as_str(), "h264" | "mpeg2video" | "mpeg4" | "") && file.bit_depth <= 8;
+    picture && matches!(file.audio_codec.as_str(), "aac" | "ac3" | "eac3" | "mp2" | "mp3" | "")
+}
+
+/// The even size that fits a larger picture into 1920x1080, or nothing when it already does.
+fn fitted(width: i32, height: i32) -> Option<(i64, i64)> {
+    let (w, h) = (f64::from(width), f64::from(height));
+    if w <= 1920.0 && h <= 1080.0 {
+        return None;
+    }
+    let scale = (1920.0 / w).min(1080.0 / h);
+    let even = |x: f64| (x * scale / 2.0).round() as i64 * 2;
+    Some((even(w), even(h)))
 }
 
 /// Every way a player can fetch a file, the one it most likely plays first.
@@ -95,10 +120,10 @@ pub fn resources(file: &File, base: &str, accepts: &str) -> Vec<Resource> {
             protocol: format!("http-get:*:image/jpeg:{}", features(Sort::Image, "image/jpeg", true)),
             attributes: Vec::new(),
         }],
-        Sort::Audio if plays => vec![direct],
+        Sort::Audio if plays && file.audio_codec != "alac" => vec![direct],
         Sort::Audio => vec![made(MP3, "mp3"), direct],
-        // A player that names a container may still lack the decoder for newer codecs, so a converted stream is listed too.
-        Sort::Video if plays && matches!(file.video_codec.as_str(), "h264" | "mpeg2video" | "mpeg4" | "") => vec![direct, made(TS, "ts")],
+        // A player that names a container may still lack a decoder for what is inside, so a converted stream is listed too.
+        Sort::Video if plays && decodes(file) => vec![direct, made(TS, "ts")],
         Sort::Video => vec![made(TS, "ts"), direct],
     }
 }
@@ -160,31 +185,49 @@ pub fn seconds(header: &str) -> Option<f64> {
     (from.split(':').count() <= 3).then_some(total)
 }
 
+/// The addresses of the players being converted for.
+pub type Running = Arc<Mutex<Vec<IpAddr>>>;
+
 /// One place among the running conversions, given back when the stream ends.
-struct Slot(Arc<AtomicUsize>);
+struct Slot(Running, IpAddr);
 
 impl Slot {
-    fn take(running: &Arc<AtomicUsize>) -> Option<Slot> {
-        let slot = Slot(running.clone());
-        (running.fetch_add(1, Ordering::SeqCst) < MOST_CONVERSIONS).then_some(slot)
+    fn take(running: &Running, player: IpAddr) -> Option<Slot> {
+        let mut taken = running.lock();
+        if taken.len() >= MOST_CONVERSIONS || taken.iter().filter(|p| **p == player).count() >= MOST_PER_PLAYER {
+            return None;
+        }
+        taken.push(player);
+        Some(Slot(running.clone(), player))
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        let mut taken = self.0.lock();
+        if let Some(at) = taken.iter().position(|p| *p == self.1) {
+            taken.swap_remove(at);
+        }
     }
 }
 
-async fn arguments(app: &Shared, file: &File, path: &Path, from: f64) -> Vec<std::ffi::OsString> {
+async fn arguments(app: &Shared, file: &File, path: &Path, from: f64, work: &Path) -> std::io::Result<Vec<std::ffi::OsString>> {
     let mut args: Vec<std::ffi::OsString> = ["-nostdin", "-hide_banner", "-loglevel", "error"].map(Into::into).into();
-    let copied = file.sort == Sort::Video && file.video_codec == "h264";
+    let size = fitted(file.width, file.height);
+    let copied = file.sort == Sort::Video && file.video_codec == "h264" && file.bit_depth <= 8 && size.is_none() && file.hdr.is_empty();
     let (before, video) = if file.sort != Sort::Video || copied {
         Default::default()
     } else {
         let wanted = app.prefs.raw("HardwareAcceleratedCodecs").is_none_or(|v| matches!(v.as_str(), "1" | "true"));
         let accel = if wanted { crate::play::detect_accel(false).await } else { Accel::Software };
-        crate::play::live_video(accel, file.bitrate.clamp(4000, 12_000), false)
+        if !file.hdr.is_empty() {
+            tokio::fs::create_dir_all(work).await?;
+            tokio::fs::write(work.join("tonemap.cube"), crate::play::tonemap_cube(file.hdr == "arib-std-b67")).await?;
+        }
+        let tone_map = !file.hdr.is_empty();
+        let resize = size.or_else(|| tone_map.then(|| (i64::from(file.width), i64::from(file.height))));
+        let resize = resize.map(|(width, height)| crate::play::Resize { width, height, tone_map });
+        crate::play::live_video(accel, file.bitrate.clamp(4000, 12_000), false, resize)
     };
     args.extend(before);
     let add = |args: &mut Vec<std::ffi::OsString>, list: &[&str]| args.extend(list.iter().map(Into::into));
@@ -197,7 +240,7 @@ async fn arguments(app: &Shared, file: &File, path: &Path, from: f64) -> Vec<std
     args.push(input);
     if file.sort == Sort::Audio {
         add(&mut args, &["-map", "0:a:0", "-c:a", "libmp3lame", "-b:a", "256k", "-ac", "2", "-f", "mp3", "pipe:1"]);
-        return args;
+        return Ok(args);
     }
     add(&mut args, &["-map", "0:v:0", "-map", "0:a:0?"]);
     if copied {
@@ -212,11 +255,11 @@ async fn arguments(app: &Shared, file: &File, path: &Path, from: f64) -> Vec<std
         add(&mut args, &["-c:a", "ac3", "-b:a", "192k", "-ac", "2"]);
     }
     add(&mut args, &["-sn", "-f", "mpegts", "pipe:1"]);
-    args
+    Ok(args)
 }
 
 /// A file made playable as it is sent: MPEG-TS with H.264 for video, MP3 for music.
-pub async fn convert(app: &Shared, running: &Arc<AtomicUsize>, file: &File, path: &Path, method: &Method, headers: &HeaderMap) -> Response {
+pub async fn convert(app: &Shared, running: &Running, player: IpAddr, file: &File, path: &Path, method: &Method, headers: &HeaderMap) -> Response {
     let sort = file.sort;
     let mime = if sort == Sort::Audio { MP3 } else { TS };
     if sort == Sort::Image || !tokio::fs::metadata(path).await.is_ok_and(|m| m.is_file()) {
@@ -233,41 +276,68 @@ pub async fn convert(app: &Shared, running: &Arc<AtomicUsize>, file: &File, path
     };
     let mut r = reply(StatusCode::OK, mime, &features(sort, mime, true), sort);
     if asked.is_some() && duration > 0.0 {
-        let range = format!("npt={from:.3}-{duration:.3}/{duration:.3}");
-        r = r.header("TimeSeekRange.dlna.org", range);
+        r = r.header("TimeSeekRange.dlna.org", format!("npt={from:.3}-{duration:.3}/{duration:.3}"));
     }
     let broken = || empty(StatusCode::INTERNAL_SERVER_ERROR);
     if method == Method::HEAD {
-        return r.body(Body::empty()).unwrap_or_else(|_| broken());
+        // A body of unknown length, so that no `Content-Length: 0` tells the player there is nothing to play.
+        let unknown = futures_util::stream::empty::<std::io::Result<Vec<u8>>>();
+        return r.body(Body::from_stream(unknown)).unwrap_or_else(|_| broken());
     }
-    let Some(slot) = Slot::take(running) else { return empty(StatusCode::SERVICE_UNAVAILABLE) };
-    let child = tokio::process::Command::new(&*crate::play::FFMPEG)
-        .args(arguments(app, file, path, from).await)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn();
+    let Some(slot) = Slot::take(running, player) else { return empty(StatusCode::SERVICE_UNAVAILABLE) };
+    let work = app.dirs.cache.join(if file.hdr == "arib-std-b67" { "dlna-hlg" } else { "dlna-pq" });
+    let Ok(args) = arguments(app, file, path, from, &work).await else { return broken() };
+    let mut command = tokio::process::Command::new(&*crate::play::FFMPEG);
+    if !file.hdr.is_empty() {
+        command.current_dir(&work);
+    }
+    let child = command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn();
     let Ok(mut child) = child else { return broken() };
     let Some(out) = child.stdout.take() else { return broken() };
-    // The process and its place live exactly as long as the response body.
-    let held = (child, slot);
-    let stream = ReaderStream::with_capacity(out, CHUNK).map(move |chunk| {
-        let _held = &held;
-        chunk
+    let (sender, receiver) = tokio::sync::mpsc::channel(4);
+    let app = app.clone();
+    tokio::spawn(async move {
+        let _slot = slot;
+        let mut chunks = ReaderStream::with_capacity(out, CHUNK);
+        loop {
+            let chunk = tokio::select! {
+                chunk = chunks.next() => chunk,
+                () = sender.closed() => None,
+            };
+            let Some(chunk) = chunk else { break };
+            if !app.prefs.flag("DlnaEnabled") || sender.send_timeout(chunk, STALL).await.is_err() {
+                break;
+            }
+        }
+        let _ = child.kill().await;
     });
-    r.body(Body::from_stream(stream)).unwrap_or_else(|_| broken())
+    let body = futures_util::stream::unfold(receiver, |mut receiver| async move { receiver.recv().await.map(|chunk| (chunk, receiver)) });
+    r.body(Body::from_stream(body)).unwrap_or_else(|_| broken())
 }
 
 /// A poster or photo as a JPEG no larger than players expect.
-pub async fn picture(app: &Shared, item: u32, large: bool, method: &Method) -> Response {
+pub async fn picture(app: &Shared, item: u32, own: Option<&Path>, method: &Method) -> Response {
     let source = {
         let lib = app.store.lib.read();
         lib.items.get(&item).and_then(|i| crate::api::resolve(app, i, crate::api::stored_url(i, "thumb")))
     };
-    let Some(source) = source else { return empty(StatusCode::NOT_FOUND) };
-    let Ok(bytes) = crate::api::load(app, source).await else { return empty(StatusCode::NOT_FOUND) };
-    let side = if large { 1920 } else { 320 };
+    let Ok(_turn) = DECODING.acquire().await else { return empty(StatusCode::SERVICE_UNAVAILABLE) };
+    // A photo asked for at full size comes from its own file when that can be decoded here, else from its thumbnail.
+    let large = own.is_some();
+    let mut whole = None;
+    if let Some(path) = own {
+        whole = tokio::fs::read(path).await.ok().filter(|b| image::guess_format(b).is_ok());
+    }
+    let bytes = match (whole, source) {
+        (Some(bytes), _) => bytes,
+        (None, Some(source)) => match crate::api::load(app, source).await {
+            Ok(bytes) => bytes,
+            Err(_) => return empty(StatusCode::NOT_FOUND),
+        },
+        (None, None) => return empty(StatusCode::NOT_FOUND),
+    };
+    // `JPEG_TN` allows 160 pixels a side.
+    let side = if large { 1920 } else { 160 };
     let shrunk = tokio::task::spawn_blocking(move || {
         let picture = image::load_from_memory(&bytes).ok()?;
         let picture = if picture.width() > side || picture.height() > side { picture.thumbnail(side, side) } else { picture };
@@ -276,7 +346,9 @@ pub async fn picture(app: &Shared, item: u32, large: bool, method: &Method) -> R
         Some(out.into_inner())
     });
     let Ok(Some(jpeg)) = shrunk.await else { return empty(StatusCode::NOT_FOUND) };
-    let r = reply(StatusCode::OK, "image/jpeg", &features(Sort::Image, "image/jpeg", true), Sort::Image).header(header::CONTENT_LENGTH, jpeg.len());
+    let features = features(Sort::Image, "image/jpeg", true);
+    let features = if large { features } else { features.replace("JPEG_LRG", "JPEG_TN") };
+    let r = reply(StatusCode::OK, "image/jpeg", &features, Sort::Image).header(header::CONTENT_LENGTH, jpeg.len());
     let body = if method == Method::HEAD { Body::empty() } else { Body::from(jpeg) };
     r.body(body).unwrap_or_else(|_| empty(StatusCode::INTERNAL_SERVER_ERROR))
 }
@@ -343,12 +415,37 @@ mod tests {
             channels: 6,
             video_codec: "hevc".into(),
             audio_codec: "dca".into(),
+            bit_depth: 8,
+            hdr: String::new(),
         };
         let accepts = "http-get:*:video/x-matroska:*";
         let urls: Vec<String> = resources(&file, "http://s", accepts).into_iter().map(|r| r.url).collect();
         assert_eq!(urls, ["http://s/convert/5/9.ts", "http://s/media/5/9.mkv"]);
-        let plain = File { video_codec: "h264".into(), ..file };
+        let plain = File { video_codec: "h264".into(), audio_codec: "aac".into(), ..file };
         assert_eq!(resources(&plain, "http://s", accepts)[0].url, "http://s/media/5/9.mkv");
+        let deep = File { bit_depth: 10, ..plain.clone() };
+        assert_eq!(resources(&deep, "http://s", accepts)[0].url, "http://s/convert/5/9.ts");
+        let loud = File { audio_codec: "truehd".into(), ..plain };
+        assert_eq!(resources(&loud, "http://s", accepts)[0].url, "http://s/convert/5/9.ts");
+    }
+
+    #[test]
+    fn large_pictures_are_brought_down_to_full_hd() {
+        assert_eq!(fitted(3840, 2160), Some((1920, 1080)));
+        assert_eq!(fitted(4096, 1716), Some((1920, 804)));
+        assert_eq!(fitted(1920, 800), None);
+        assert_eq!(fitted(0, 0), None);
+    }
+
+    #[test]
+    fn one_address_cannot_take_every_conversion() {
+        let running: Running = Default::default();
+        let (a, b): (IpAddr, IpAddr) = ("10.0.0.1".parse().unwrap(), "10.0.0.2".parse().unwrap());
+        let first: Vec<_> = (0..3).filter_map(|_| Slot::take(&running, a)).collect();
+        assert_eq!(first.len(), 2);
+        assert!(Slot::take(&running, b).is_some());
+        drop(first);
+        assert!(Slot::take(&running, a).is_some());
     }
 
     #[test]

@@ -4,6 +4,7 @@ use crate::model::{Id, Item, Library, Media, Part, Section, kind};
 use crate::util;
 
 const NEWEST: usize = 50;
+const MOST_CLAUSES: usize = 8;
 
 /// An object id: `0`, `s2` (a library), `r2` (its newest additions) or `i57` (an item).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +62,9 @@ pub struct File {
     pub channels: i32,
     pub video_codec: String,
     pub audio_codec: String,
+    pub bit_depth: u8,
+    /// The HDR transfer curve, `smpte2084` or `arib-std-b67`; empty for ordinary video.
+    pub hdr: String,
 }
 
 #[derive(Clone, Debug)]
@@ -82,8 +86,8 @@ pub struct Entry {
 /// The libraries the owner shares over DLNA.
 pub struct Shared<'a> {
     pub lib: &'a Library,
-    /// Library ids, or all of them when empty.
-    pub only: &'a [Id],
+    /// Library ids, or all of them when nothing was chosen.
+    pub only: Option<&'a [Id]>,
 }
 
 fn playable(item: &Item) -> Option<(&Media, &Part)> {
@@ -97,7 +101,7 @@ fn is_container(k: u8) -> bool {
 
 impl<'a> Shared<'a> {
     fn section(&self, id: Id) -> Option<&'a Section> {
-        let shown = self.only.is_empty() || self.only.contains(&id);
+        let shown = self.only.is_none_or(|only| only.contains(&id));
         self.lib.section(id).filter(|s| shown && matches!(s.kind, kind::MOVIE | kind::SHOW | kind::ARTIST | kind::PHOTO))
     }
 
@@ -113,12 +117,16 @@ impl<'a> Shared<'a> {
         ids.iter().filter_map(|id| self.item(*id)).collect()
     }
 
-    fn top(&self, section: &Section) -> Vec<&'a Item> {
+    fn unsorted_top(&self, section: &Section) -> Vec<&'a Item> {
         let kinds = match section.kind {
             kind::PHOTO => vec![kind::PHOTO_ALBUM, kind::PHOTO, kind::CLIP],
             k => vec![k],
         };
-        let mut all: Vec<&Item> = kinds.iter().flat_map(|k| self.items(self.lib.of_kind(section.id, *k))).filter(|i| i.parent == 0).collect();
+        kinds.iter().flat_map(|k| self.items(self.lib.of_kind(section.id, *k))).filter(|i| i.parent == 0).collect()
+    }
+
+    fn top(&self, section: &Section) -> Vec<&'a Item> {
+        let mut all = self.unsorted_top(section);
         all.sort_by_cached_key(|i| (!is_container(i.kind), util::fold(if i.title_sort.is_empty() { &i.title } else { &i.title_sort })));
         all
     }
@@ -156,13 +164,23 @@ impl<'a> Shared<'a> {
         })
     }
 
+    /// How many children `object` has, without putting them in order.
+    fn count(&self, object: Object) -> usize {
+        match object {
+            Object::Root => self.lib.sections.iter().filter(|s| self.section(s.id).is_some()).count(),
+            Object::Library(id) => self.section(id).map_or(0, |s| 1 + self.unsorted_top(s).len()),
+            Object::Recent(id) => self.section(id).map_or(0, |s| self.leaves(s).len().min(NEWEST)),
+            Object::Item(id) => self.item(id).map_or(0, |i| self.items(&i.children).len()),
+        }
+    }
+
     pub fn entry(&self, object: Object) -> Option<Entry> {
         let container = |parent: Object, title: String, class: &'static str| Entry {
             object,
             parent: parent.id(),
             title,
             class,
-            children: self.children(object).map(|c| c.len()),
+            children: Some(self.count(object)),
             picture: None,
             date: None,
             artist: String::new(),
@@ -201,6 +219,9 @@ impl<'a> Shared<'a> {
             kind::PHOTO_ALBUM => "object.container.album.photoAlbum",
             _ => "object.container.storageFolder",
         };
+        fn video<'p>(p: &'p Part, name: &str) -> Option<&'p str> {
+            p.streams.iter().find(|s| s.kind == 1)?.extra.get(name)
+        }
         let file = playable(item).filter(|_| !is_container(item.kind)).map(|(m, p)| File {
             item: item.id,
             part: p.id,
@@ -218,6 +239,8 @@ impl<'a> Shared<'a> {
             channels: m.channels.unwrap_or(0),
             video_codec: m.video_codec.to_string(),
             audio_codec: m.audio_codec.to_string(),
+            bit_depth: video(p, "ma:bitDepth").and_then(|d| d.parse().ok()).unwrap_or(8),
+            hdr: video(p, "ma:colorTrc").filter(|t| matches!(*t, "smpte2084" | "arib-std-b67")).unwrap_or_default().to_owned(),
         });
         let track = item.kind == kind::TRACK;
         let pictured = [Some(item), parent, grandparent].into_iter().flatten().find(|i| !i.thumb.is_empty());
@@ -340,7 +363,9 @@ impl Criteria {
             understood = true;
             rest = &rest[close + 1..];
         }
-        (understood || text.contains("exists")).then_some(out)
+        let clauses = out.classes.len() + out.titles.len() + out.names.len();
+        // Every clause is tried against every item, so their number is what a search costs.
+        ((understood || text.contains("exists")) && clauses <= MOST_CLAUSES).then_some(out)
     }
 
     fn matches(&self, class: &str, title: &str, also: &str) -> bool {
