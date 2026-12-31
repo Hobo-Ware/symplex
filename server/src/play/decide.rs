@@ -422,7 +422,8 @@ fn video_plan(facts: &Facts, wish: &Wish, profile: &Profile, codecs: &Codecs, co
     let (out_width, out_height) = fit(width, height, max_width, max_height);
     let efficient = matches!(source_codec.as_str(), "hevc" | "av1" | "vp9");
     let source_kbps = if efficient && codec == "h264" { total * 2 } else { total * 3 / 2 };
-    let kbps = limit.map_or(source_kbps.max(2000), |l| l - audio_kbps);
+    let wanted = source_kbps.max(2000);
+    let kbps = limit.map_or(wanted, |l| l.saturating_sub(audio_kbps).min(wanted));
     let level = level_for(out_width, out_height, fps);
     Some(VideoPlan {
         codec: codec.into(),

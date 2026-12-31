@@ -3,6 +3,7 @@
 use super::engine::{self, Session};
 use super::{notify, reply};
 use crate::app::Shared;
+use crate::auth::is_private;
 use crate::el::{El, V};
 use crate::http::{Fail, R, Req, empty};
 use crate::model::*;
@@ -104,10 +105,7 @@ impl Player {
     }
 
     fn local(&self) -> bool {
-        match self.address {
-            IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
-            IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
-        }
+        is_private(self.address)
     }
 }
 

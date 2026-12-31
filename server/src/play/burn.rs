@@ -207,7 +207,7 @@ fn draw(track: &TextTrack, font: &FontVec, text: &str) -> RgbaImage {
 }
 
 fn save(image: &RgbaImage, path: &Path) -> std::io::Result<()> {
-    let partial = path.with_extension("part");
+    let partial = path.with_extension(crate::util::random_token(8));
     image.save_with_format(&partial, image::ImageFormat::Png).map_err(std::io::Error::other)?;
     std::fs::rename(partial, path)
 }

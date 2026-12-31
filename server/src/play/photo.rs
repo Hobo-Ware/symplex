@@ -12,8 +12,9 @@ use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Rgba, RgbaImag
 use parking_lot::Mutex;
 use std::collections::{HashMap, VecDeque};
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::Semaphore;
 
 /// Plex tells clients to keep a transcoded picture for three days.
@@ -22,16 +23,19 @@ const CACHE_CONTROL: &str = "max-age=259200";
 const DEFAULT_BOX: u32 = 256;
 const LARGEST_SIDE: u32 = 8192;
 const LARGEST_PIXELS: u64 = 40_000_000;
+/// Room for a 100 megapixel photograph; more is refused before it is unpacked.
+const LARGEST_SOURCE_PIXELS: u64 = 101_000_000;
 /// Side of a composite when the client names none; Plex draws them 512 square.
 const COMPOSITE_SIDE: u32 = 512;
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 const JPEG_QUALITY: u8 = 90;
+const DISK_LIMIT: u64 = 1024 * 1024 * 1024;
 
 static WORKERS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(std::thread::available_parallelism().map_or(4, |n| n.get())));
 
 /// Recently made pictures, oldest first out.
 #[derive(Default)]
-pub struct Memory(Mutex<(HashMap<String, Bytes>, VecDeque<String>, usize)>);
+pub struct Memory(Mutex<(HashMap<String, Bytes>, VecDeque<String>, usize)>, AtomicU64);
 
 impl Memory {
     fn get(&self, key: &str) -> Option<Bytes> {
@@ -157,6 +161,11 @@ fn decode(data: &[u8]) -> Option<DynamicImage> {
     limits.max_image_height = Some(30_000);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().ok()?;
+    // `from_decoder` allocates whatever the header claims; `limits` does not cover it.
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > LARGEST_SOURCE_PIXELS {
+        return None;
+    }
     let orientation = decoder.orientation().ok();
     let mut picture = DynamicImage::from_decoder(decoder).ok()?;
     if let Some(orientation) = orientation {
@@ -236,6 +245,41 @@ fn grid(pictures: &[Vec<u8>], width: u32, height: u32) -> Option<Vec<u8>> {
     encode(&DynamicImage::ImageRgba8(canvas), Format::Jpeg, JPEG_QUALITY)
 }
 
+/// Removes the oldest files under `folder` until what is left fits in `limit`.
+fn prune(folder: &Path, limit: u64) {
+    let mut pending = vec![folder.to_path_buf()];
+    let mut files = Vec::new();
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            match entry.metadata() {
+                Ok(m) if m.is_dir() => pending.push(entry.path()),
+                Ok(m) => files.push((m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len(), entry.path())),
+                Err(_) => {}
+            }
+        }
+    }
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort();
+    for (_, size, path) in files {
+        if total <= limit {
+            break;
+        }
+        if std::fs::remove_file(path).is_ok() {
+            total -= size;
+        }
+    }
+}
+
+/// Keeps the picture cache within its size: checked again after every tenth of it written.
+pub fn wrote(app: &Shared, bytes: usize) {
+    let written = &app.play.pictures.1;
+    if written.fetch_add(bytes as u64, Ordering::Relaxed) + bytes as u64 >= DISK_LIMIT / 10 {
+        written.store(0, Ordering::Relaxed);
+        let folder = app.dirs.cache.join("PhotoTranscoder");
+        tokio::task::spawn_blocking(move || prune(&folder, DISK_LIMIT));
+    }
+}
+
 fn cache_file(app: &Shared, key: &str, format: Format) -> PathBuf {
     app.dirs.cache.join("PhotoTranscoder").join(&key[..2]).join(format!("{key}.{}", format.extension()))
 }
@@ -274,6 +318,7 @@ async fn cached(app: &Shared, key: &str, format: Format, make: impl FnOnce() -> 
             let _ = tokio::fs::rename(&partial, &file).await;
         }
     }
+    wrote(app, made.len());
     app.play.pictures.put(key.to_owned(), made.clone());
     Ok(made)
 }
@@ -447,6 +492,33 @@ mod tests {
         let picture = decode(&out).unwrap().to_rgb8();
         assert!(picture.get_pixel(5, 5).0[0] > 200 && picture.get_pixel(35, 5).0[2] > 200 && picture.get_pixel(5, 35).0[0] > 200);
         assert!(grid(&[], 40, 40).is_none());
+    }
+
+    #[test]
+    fn a_picture_claiming_to_be_enormous_is_not_unpacked() {
+        let mut bomb = png(1, 1, [0; 4]);
+        bomb[16..24].copy_from_slice(&[0, 0, 0x75, 0x30, 0, 0, 0x75, 0x30]);
+        let crc = crc32(&bomb[12..29]);
+        bomb[29..33].copy_from_slice(&crc.to_be_bytes());
+        assert!(decode(&bomb).is_none());
+    }
+
+    fn crc32(data: &[u8]) -> u32 {
+        !data.iter().fold(!0u32, |crc, byte| (0..8).fold(crc ^ u32::from(*byte), |c, _| (c >> 1) ^ (0xedb8_8320 & (c & 1).wrapping_neg())))
+    }
+
+    #[test]
+    fn the_cache_drops_its_oldest_files() {
+        let dir = std::env::temp_dir().join(format!("symplex-prune-{}", crate::util::random_token(8)));
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        for (i, name) in ["a/old", "new"].iter().enumerate() {
+            let file = std::fs::File::create(dir.join(name)).unwrap();
+            file.set_len(100).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(i as u64 + 1)).unwrap();
+        }
+        prune(&dir, 150);
+        assert!(!dir.join("a/old").exists() && dir.join("new").exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

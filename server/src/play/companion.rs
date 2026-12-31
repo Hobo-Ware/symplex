@@ -1,6 +1,7 @@
 //! Remote control: finding players on the network and passing commands on to them.
 
 use crate::app::Shared;
+use crate::auth::is_private;
 use crate::el::El;
 use crate::http::{Fail, R, Req};
 use axum::body::Body;
@@ -86,7 +87,13 @@ async fn players(app: &Shared) -> Vec<Player> {
     found
 }
 
+/// Players sit on the home network, so only the owner or someone already on it may see and drive them.
+fn allowed(req: &Req) -> Result<(), Fail> {
+    if req.user.admin || is_private(req.peer) { Ok(()) } else { Err(Fail::DENIED) }
+}
+
 pub async fn clients(app: &Shared, req: &Req) -> R {
+    allowed(req)?;
     let list = players(app).await.into_iter().map(|p| {
         let address = p.address.ip().to_string();
         let mut el = El::new("Server").a("host", address.clone()).a("address", address).a("port", i64::from(p.address.port()));
@@ -107,10 +114,14 @@ fn passed_on(name: &HeaderName) -> bool {
 
 /// Passes a `/player/...` request to the player it is meant for and returns what the player says.
 pub async fn forward(app: &Shared, req: &Req) -> R {
+    allowed(req)?;
+    if req.segments.iter().any(|s| s == "." || s == "..") {
+        return Err(Fail::BAD);
+    }
     let target = req.plex("Target-Client-Identifier").filter(|t| !t.is_empty()).ok_or(Fail::BAD)?;
     let player = players(app).await.into_iter().find(|p| p.identifier == target).ok_or(Fail::MISSING)?;
     let mut url = reqwest::Url::parse(&format!("http://{}", player.address)).map_err(|_| Fail::MISSING)?;
-    url.set_path(&req.path);
+    url.path_segments_mut().map_err(|()| Fail::MISSING)?.clear().extend(&req.segments);
     url.query_pairs_mut().extend_pairs(req.query.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("X-Plex-Token")));
     let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(ANSWER_WITHIN).build().map_err(|_| Fail::BROKEN)?;
     let mut sent = client.request(req.method.clone(), url).body(req.body.clone());

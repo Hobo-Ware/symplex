@@ -218,10 +218,14 @@ fn continuous(app: &Shared, session: &Arc<Session>, offset: f64) -> R {
 
 async fn start(app: &Shared, req: &Req, extension: &str) -> R {
     let asked = ask::ask(app, req, protocol(req, extension), false)?;
+    // A HEAD must not start, or replace, a conversion.
+    if req.method == http::Method::HEAD && asked.decision.conversion.as_ref().is_some_and(|c| c.protocol == Protocol::Http) {
+        return empty();
+    }
     let spec = spec(app, req, &asked).await?;
     let session = engine::open(app, spec, req.user.admin)?;
     if session.spec.conversion.protocol == Protocol::Http {
-        return if req.method == http::Method::HEAD { empty() } else { continuous(app, &session, asked.offset) };
+        return continuous(app, &session, asked.offset);
     }
     session.prime(app, session.spec.layout.segment_at(asked.offset))?;
     manifest(req, &session)

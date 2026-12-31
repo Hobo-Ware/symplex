@@ -32,6 +32,8 @@ const WAIT_FOR_SEGMENT: Duration = Duration::from_secs(40);
 /// Finished segments further behind the player than this are deleted.
 const KEEP_BEHIND: usize = 100;
 const MOST_SESSIONS: usize = 32;
+/// A shared account past this many gives up its longest untouched conversion.
+const MOST_PER_SHARED_ACCOUNT: usize = 6;
 
 const PREFIX: &str = "session-";
 
@@ -203,6 +205,15 @@ impl State {
         all
     }
 
+    fn make_room(&self, app: &Shared, account: Id) {
+        let own: Vec<_> = self.all().into_iter().filter(|s| s.spec.account == account).collect();
+        if own.len() >= MOST_PER_SHARED_ACCOUNT {
+            if let Some(oldest) = own.iter().min_by_key(|s| s.live.lock().touched) {
+                stop(app, &oldest.spec.key);
+            }
+        }
+    }
+
     pub fn video_encodes(&self, besides: &str) -> usize {
         self.sessions.lock().values().filter(|s| s.spec.key != besides && s.spec.encodes_video()).count()
     }
@@ -221,8 +232,8 @@ pub fn open(app: &Shared, spec: Spec, admin: bool) -> Result<Arc<Session>, Fail>
         }
         stop(app, &spec.key);
     }
-    if state.sessions.lock().len() >= MOST_SESSIONS {
-        return Err(Fail(http::StatusCode::SERVICE_UNAVAILABLE));
+    if !admin {
+        state.make_room(app, spec.account);
     }
     state.reaper.call_once(|| reap(app.clone()));
     let dir = app.dirs.transcode.join(format!("{PREFIX}{}", crate::util::sha1_hex(format!("{}:{}", spec.key, crate::util::random_token(8)))));
@@ -242,7 +253,19 @@ pub fn open(app: &Shared, spec: Spec, admin: bool) -> Result<Arc<Session>, Fail>
         closed: false,
     };
     let session = Arc::new(Session { spec, dir, live: Mutex::new(live) });
-    state.sessions.lock().insert(session.spec.key.clone(), session.clone());
+    let replaced = {
+        let mut sessions = state.sessions.lock();
+        if sessions.len() >= MOST_SESSIONS && !sessions.contains_key(&session.spec.key) {
+            let _ = std::fs::remove_dir_all(&session.dir);
+            return Err(Fail(http::StatusCode::SERVICE_UNAVAILABLE));
+        }
+        sessions.insert(session.spec.key.clone(), session.clone())
+    };
+    // Two starts for one key can arrive together; the later one wins and the other is put away.
+    if let Some(old) = replaced {
+        old.close();
+        let _ = std::fs::remove_dir_all(&old.dir);
+    }
     super::notify::transcode(app, "transcodeSession.start", &session);
     Ok(session)
 }
@@ -535,6 +558,7 @@ async fn supervise(app: Shared, session: Arc<Session>, generation: u64) {
 pub struct Stream {
     app: Shared,
     session: Arc<Session>,
+    generation: u64,
     stdout: ChildStdout,
     _child: Child,
 }
@@ -542,7 +566,8 @@ pub struct Stream {
 impl Drop for Stream {
     fn drop(&mut self) {
         let same = self.app.play.engine.get(&self.session.spec.key).is_some_and(|s| Arc::ptr_eq(&s, &self.session));
-        if same {
+        // A player that asked again from another offset has its own run now.
+        if same && self.session.live.lock().generation == self.generation {
             stop(&self.app, &self.session.spec.key);
         }
     }
@@ -584,5 +609,5 @@ pub fn progressive(app: &Shared, session: &Arc<Session>, offset: f64) -> Result<
             tracing::warn!("ffmpeg: {}", log.trim());
         }
     });
-    Ok(Stream { app: app.clone(), session: session.clone(), stdout, _child: child })
+    Ok(Stream { app: app.clone(), session: session.clone(), generation, stdout, _child: child })
 }

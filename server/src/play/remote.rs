@@ -1,6 +1,7 @@
 //! Fetching pictures named by address, without letting that reach anything on the local network.
 
-use crate::app::App;
+use super::photo;
+use crate::app::{App, Shared};
 use crate::http::Fail;
 use bytes::Bytes;
 use futures_util::StreamExt;
@@ -85,7 +86,7 @@ async fn request(url: &Url) -> Result<reqwest::Response, Fail> {
     client.get(url.clone()).send().await.map_err(|_| Fail(StatusCode::BAD_GATEWAY))
 }
 
-pub async fn fetch(app: &App, url: Url) -> Result<Bytes, Fail> {
+pub async fn fetch(app: &Shared, url: Url) -> Result<Bytes, Fail> {
     let cached = app.dirs.cache.join("PhotoTranscoder/remote").join(crate::util::sha1_hex(url.as_str()));
     if let Ok(found) = tokio::fs::read(&cached).await {
         return Ok(found.into());
@@ -116,6 +117,7 @@ pub async fn fetch(app: &App, url: Url) -> Result<Bytes, Fail> {
     if let Some(dir) = cached.parent() {
         if tokio::fs::create_dir_all(dir).await.is_ok() {
             let _ = tokio::fs::write(&cached, &data).await;
+            photo::wrote(app, data.len());
         }
     }
     Ok(data.into())

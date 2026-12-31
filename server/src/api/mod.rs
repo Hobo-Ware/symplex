@@ -116,7 +116,8 @@ async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
     if crate::play::is_socket(&path) {
         return crate::play::upgrade(&app, &mut parts, &user, &query).await;
     }
-    let method = if parts.method == Method::HEAD { Method::GET } else { parts.method };
+    let converts = path.contains("/:/transcode/universal/");
+    let method = if parts.method == Method::HEAD && !converts { Method::GET } else { parts.method };
     let limit = if user.id == 0 { STRANGER_BODY_LIMIT } else { BODY_LIMIT };
     let body = axum::body::to_bytes(body, limit).await.map_err(|_| Fail(StatusCode::PAYLOAD_TOO_LARGE))?;
     let segments = path.split('/').filter(|s| !s.is_empty()).map(util::path_decode).collect();

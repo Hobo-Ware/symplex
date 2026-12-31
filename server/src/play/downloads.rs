@@ -1,7 +1,7 @@
 //! `/downloadQueue`: files converted ahead of time for players that keep a copy.
 
 use super::engine::{self, BurnSource};
-use super::{ask, burn, command, decide::Protocol, files, reply, universal};
+use super::{ask, burn, command, decide::Protocol, files, reply, tonemap, universal};
 use crate::app::Shared;
 use crate::el::El;
 use crate::http::{Fail, R, Req, User};
@@ -17,7 +17,8 @@ use tokio::sync::Semaphore;
 
 /// Marks a request as being for a kept file.
 pub const PATH: &str = "/downloadQueue";
-const MOST_QUEUES: usize = 100;
+/// Per account: queues, and files waiting or kept across them.
+const MOST_QUEUES: usize = 8;
 const MOST_ITEMS: usize = 500;
 /// What a client is told to wait before asking again for a file that is not ready.
 const RETRY_SECONDS: &str = "10";
@@ -142,8 +143,13 @@ pub fn create(app: &Shared, req: &Req) -> R {
     let found = queues.iter().position(|q| q.account == req.user.id && q.client == client);
     let index = match found {
         Some(index) => index,
-        None if queues.len() >= MOST_QUEUES => return Err(Fail::BAD),
         None => {
+            let own = queues.iter().filter(|q| q.account == req.user.id).count();
+            if let Some(oldest) = queues.iter().position(|q| q.account == req.user.id).filter(|_| own >= MOST_QUEUES) {
+                for path in queues.remove(oldest).entries.into_iter().filter_map(|e| e.file) {
+                    discard(app, &path);
+                }
+            }
             *last_queue += 1;
             queues.push(Queue { id: *last_queue, account: req.user.id, client, entries: Vec::new() });
             queues.len() - 1
@@ -233,13 +239,21 @@ async fn convert(app: &Shared, req: &Req, asked: &ask::Asked, queue: u32, id: u3
         burn: burn.as_ref(),
         encoding: &spec.encoding,
     };
+    if spec.conversion.video.as_ref().is_some_and(|v| v.tone_map) {
+        tokio::fs::write(work.join("tonemap.cube"), tonemap::cube(spec.hlg)).await?;
+    }
     let mut child = engine::spawn(&command::download(&job, &out), &work)?;
     let mut errors = child.stderr.take();
     let mut closing = app.play.closing.subscribe();
     let mut log = Vec::new();
     let finished = async {
         if let Some(errors) = &mut errors {
-            let _ = errors.take(64 * 1024).read_to_end(&mut log).await;
+            let mut chunk = [0; 4096];
+            while let Ok(n @ 1..) = errors.read(&mut chunk).await {
+                log.extend_from_slice(&chunk[..n]);
+                let extra = log.len().saturating_sub(4096);
+                log.drain(..extra);
+            }
         }
         child.wait().await
     };
@@ -287,8 +301,9 @@ pub fn add(app: &Shared, req: &Req, queue: u32) -> R {
     {
         let mut inner = app.play.downloads.0.lock();
         let mut next = inner.last_item;
+        let held: usize = inner.queues.iter().filter(|q| q.account == req.user.id).map(|q| q.entries.len()).sum();
         let found = inner.queue(req, queue)?;
-        if found.entries.len() + keys.len() > MOST_ITEMS {
+        if held + keys.len() > MOST_ITEMS {
             return Err(Fail::BAD);
         }
         for key in keys {
