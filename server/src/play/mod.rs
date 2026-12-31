@@ -1,8 +1,10 @@
 mod ask;
 mod burn;
 mod command;
+mod companion;
 mod decide;
 mod engine;
+mod events;
 mod files;
 mod fmp4;
 mod hardware;
@@ -29,6 +31,8 @@ pub struct State {
     engine: engine::State,
     pictures: photo::Memory,
     sessions: sessions::Sessions,
+    players: companion::Players,
+    closing: tokio::sync::watch::Sender<bool>,
 }
 
 /// Clears up after a run of the server that did not end cleanly.
@@ -38,8 +42,15 @@ pub fn start(app: &Shared) {
 
 /// Stops every conversion before the server exits.
 pub fn shutdown(app: &Shared) {
+    app.play.closing.send_replace(true);
     engine::shutdown(app);
 }
+
+pub fn is_socket(path: &str) -> bool {
+    path == "/:/websockets/notifications"
+}
+
+pub use events::upgrade;
 
 pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
     let method = req.method.as_str();
@@ -63,6 +74,9 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ("GET" | "POST", ["status", "sessions", "terminate"]) => sessions::terminate(app, req),
         ("GET", ["transcode", "sessions"]) => sessions::conversions(app, req, None),
         ("GET", ["transcode", "sessions", key]) => sessions::conversions(app, req, Some(key)),
+        ("GET", [":", "eventsource", "notifications"]) => events::stream(app, req),
+        ("GET", ["clients"]) => companion::clients(app, req).await,
+        ("GET" | "POST", ["player", _, ..]) => companion::forward(app, req).await,
         ("DELETE", ["transcode", "sessions", key]) => universal::stop(app, req, Some(key)),
         _ => return None,
     })

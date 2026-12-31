@@ -96,7 +96,7 @@ fn is_open(path: &str) -> bool {
 }
 
 async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
-    let (parts, body) = request.into_parts();
+    let (mut parts, body) = request.into_parts();
     let path = parts.uri.path().to_owned();
     let query = parse_query(parts.uri.query().unwrap_or(""));
     let token = header_or_query(&parts.headers, &query, "X-Plex-Token");
@@ -113,6 +113,9 @@ async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
         Err(_) if is_open(&path) || (path == "/" && !wants_json) => crate::http::User { id: 0, admin: false, sections: Some(Vec::new()) },
         Err(f) => return Err(f),
     };
+    if crate::play::is_socket(&path) {
+        return crate::play::upgrade(&app, &mut parts, &user, &query).await;
+    }
     let method = if parts.method == Method::HEAD { Method::GET } else { parts.method };
     let limit = if user.id == 0 { STRANGER_BODY_LIMIT } else { BODY_LIMIT };
     let body = axum::body::to_bytes(body, limit).await.map_err(|_| Fail(StatusCode::PAYLOAD_TOO_LARGE))?;

@@ -8,6 +8,7 @@ use crate::http::{Fail, R, Req, empty};
 use crate::model::*;
 use crate::render::View;
 use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -119,6 +120,8 @@ struct Playing {
     state: &'static str,
     time: i64,
     queue_item: Option<i64>,
+    /// The `key` the player named, echoed in notifications.
+    key: String,
     player: Player,
     seen: Seen,
     ended: Option<String>,
@@ -126,12 +129,20 @@ struct Playing {
 }
 
 #[derive(Default)]
-pub struct Sessions(Mutex<(Vec<Playing>, u32)>);
+struct Inner {
+    playing: Vec<Playing>,
+    last: u32,
+    /// Whose each recent session number was, so a notification about an ended one still finds its owner.
+    owners: VecDeque<(u32, Id)>,
+}
+
+#[derive(Default)]
+pub struct Sessions(Mutex<Inner>);
 
 impl Sessions {
     /// Files a report under its playback and returns how that now stands.
     fn report(&self, id: &str, account: Id, item: Id, change: impl FnOnce(&mut Playing), player: Player) -> Playing {
-        let (list, last) = &mut *self.0.lock();
+        let Inner { playing: list, last, owners } = &mut *self.0.lock();
         list.retain(|p| p.heard.elapsed() < FORGOTTEN);
         let found = list.iter().position(|p| p.id == id && p.account == account && p.item == item);
         let index = found.unwrap_or_else(|| {
@@ -140,8 +151,12 @@ impl Sessions {
                 list.remove(0);
             }
             *last += 1;
+            owners.push_back((*last, account));
+            if owners.len() > MOST_PLAYERS {
+                owners.pop_front();
+            }
             let seen = Seen::default();
-            list.push(Playing { id: id.to_owned(), number: *last, account, item, state: "stopped", time: 0, queue_item: None, player: player.clone(), seen, ended: None, heard: Instant::now() });
+            list.push(Playing { id: id.to_owned(), number: *last, account, item, state: "stopped", time: 0, queue_item: None, key: String::new(), player: player.clone(), seen, ended: None, heard: Instant::now() });
             list.len() - 1
         });
         let playing = &mut list[index];
@@ -155,14 +170,18 @@ impl Sessions {
         now
     }
 
+    pub fn owner(&self, number: u32) -> Option<Id> {
+        self.0.lock().owners.iter().find(|(n, _)| *n == number).map(|(_, account)| *account)
+    }
+
     fn current(&self) -> Vec<Playing> {
-        let (list, _) = &mut *self.0.lock();
+        let list = &mut self.0.lock().playing;
         list.retain(|p| p.heard.elapsed() < FORGOTTEN);
         list.iter().filter(|p| p.ended.is_none()).cloned().collect()
     }
 
     fn end(&self, id: &str, reason: &str) -> Option<Playing> {
-        let (list, _) = &mut *self.0.lock();
+        let list = &mut self.0.lock().playing;
         let playing = list.iter_mut().find(|p| p.id == id && p.ended.is_none())?;
         playing.ended = Some(reason.to_owned());
         Some(playing.clone())
@@ -184,7 +203,7 @@ fn announce(app: &Shared, playing: &Playing, state: &str, conversion: Option<&Ar
         "guid": "",
         "ratingKey": playing.item.to_string(),
         "url": "",
-        "key": format!("/library/metadata/{}", playing.item),
+        "key": playing.key,
         "viewOffset": playing.time,
         "state": state,
     });
@@ -262,6 +281,7 @@ pub fn timeline(app: &Shared, req: &Req) -> R {
         item,
         |p| {
             p.state = state;
+            p.key = req.get("key").unwrap_or("").to_owned();
             p.queue_item = req.num("playQueueItemID").or(p.queue_item);
             if let Some(time) = time {
                 p.time = time;
