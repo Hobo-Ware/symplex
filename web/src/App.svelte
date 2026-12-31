@@ -3,8 +3,10 @@
   import { session, start } from './lib/session.svelte';
   import Glow from './parts/Glow.svelte';
   import Notice from './parts/Notice.svelte';
+  import Panels from './parts/Panels.svelte';
   import Side from './parts/Side.svelte';
   import Toasts from './parts/Toasts.svelte';
+  import Activity from './pages/Activity.svelte';
   import Detail from './pages/Detail.svelte';
   import Home from './pages/Home.svelte';
   import Libraries from './pages/Libraries.svelte';
@@ -14,6 +16,8 @@
   import Person from './pages/Person.svelte';
   import Photo from './pages/Photo.svelte';
   import Search from './pages/Search.svelte';
+  import Settings from './pages/Settings.svelte';
+  import SignIn from './pages/SignIn.svelte';
   import MusicBar from './player/MusicBar.svelte';
   import Watch from './player/Watch.svelte';
 
@@ -25,6 +29,8 @@
 <Glow />
 {#if session.stage === 'offline'}
   <main class="alone"><Notice icon="wifi-off" title="SymPlex is not answering" text="Check that the server is running, then try again." action="Try again" run={start} /></main>
+{:else if session.stage === 'sign-in'}
+  <SignIn />
 {:else if session.stage === 'ready'}
   <Side />
   <main>
@@ -32,6 +38,8 @@
       {#if !parts.length}<Home />
       {:else if parts[0] === 'library' && parts[1]}<Library id={parts[1]} />
       {:else if parts[0] === 'item' && parts[1]}<Detail id={parts[1]} />
+      {:else if parts[0] === 'settings'}<Settings group={parts[1]} />
+      {:else if parts[0] === 'activity'}<Activity />
       {:else if parts[0] === 'search'}<Search />
       {:else if parts[0] === 'libraries'}<Libraries />
       {:else if parts[0] === 'playlists'}<Lists />
@@ -43,6 +51,7 @@
     {/key}
   </main>
   <MusicBar />
+  <Panels />
 {/if}
 <Toasts />
 

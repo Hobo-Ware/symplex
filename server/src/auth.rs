@@ -95,7 +95,7 @@ impl App {
         self.tokens.read().is_claimed() || self.prefs.raw("PlexOnlineToken").is_some_and(|t| !t.is_empty())
     }
 
-    pub fn identify(&self, token: Option<&str>, peer: IpAddr) -> Result<User, Fail> {
+    pub fn identify(&self, token: Option<&str>, trusted_peer: Option<IpAddr>) -> Result<User, Fail> {
         if let Some(token) = token.filter(|t| !t.is_empty()) {
             if self.prefs.raw("PlexOnlineToken").is_some_and(|t| !t.is_empty() && same(&t, token)) {
                 return Ok(owner());
@@ -105,6 +105,9 @@ impl App {
                 return Ok(User { id: u.id, admin: u.admin, sections: u.sections.clone() });
             }
         }
+        let Some(peer) = trusted_peer else {
+            return Err(Fail::DENIED);
+        };
         let trusted = self.prefs.get("allowedNetworks");
         if trusted.split(',').any(|n| !n.trim().is_empty() && in_network(peer, n.trim())) {
             return Ok(owner());

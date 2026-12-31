@@ -2,8 +2,10 @@ mod details;
 mod hubs;
 mod images;
 mod library;
+mod origin;
 mod search;
 mod server;
+mod web;
 
 use crate::app::Shared;
 use crate::http::{Fail, R, Req, Response, parse_query};
@@ -81,9 +83,11 @@ async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
         None => parts.headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("json")),
     };
     let peer = peer.ip().to_canonical();
-    let user = match app.identify(token.as_deref(), peer) {
+    let peer = origin::behind_proxy(&parts.headers, peer, crate::auth::is_private(peer));
+    let trusted = origin::may_skip_sign_in(&parts.headers, &app.prefs.get("customConnections"));
+    let user = match app.identify(token.as_deref(), trusted.then_some(peer)) {
         Ok(u) => u,
-        Err(_) if is_open(&path) => crate::http::User { id: 0, admin: false, sections: Some(Vec::new()) },
+        Err(_) if is_open(&path) || (path == "/" && !wants_json) => crate::http::User { id: 0, admin: false, sections: Some(Vec::new()) },
         Err(f) => return Err(f),
     };
     let method = if parts.method == Method::HEAD { Method::GET } else { parts.method };
@@ -95,6 +99,12 @@ async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
 
 async fn route(app: &Shared, req: &Req) -> R {
     let segments: Vec<&str> = req.segments.iter().map(String::as_str).collect();
+    if segments.first() == Some(&"web") {
+        return web::file(req);
+    }
+    if web::is_page_request(req) {
+        return web::to_app();
+    }
     if let Some(r) = crate::play::route(app, req, &segments).await {
         return r;
     }

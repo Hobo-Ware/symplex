@@ -7,7 +7,8 @@
 "group": "general",
 "category": "identity",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "The name other devices show for this server. Leave it empty to use the computer name."
 },
 {
 "id": "sendCrashReports",
@@ -17,7 +18,8 @@
 "group": "general",
 "category": "diagnostics",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "SymPlex never sends crash reports. The setting is kept so your configuration stays compatible."
 },
 {
 "id": "FSEventLibraryUpdatesEnabled",
@@ -27,7 +29,8 @@
 "group": "library",
 "category": "scanning",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Notice new, changed and removed files as they happen."
 },
 {
 "id": "FSEventLibraryPartialScanEnabled",
@@ -37,7 +40,8 @@
 "group": "library",
 "category": "scanning",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Only read the folder that changed, not the whole library."
 },
 {
 "id": "watchMusicSections",
@@ -47,7 +51,8 @@
 "group": "library",
 "category": "scanning",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Also watch music folders. Large collections can use many system file watches."
 },
 {
 "id": "ScheduledLibraryUpdatesEnabled",
@@ -57,7 +62,8 @@
 "group": "library",
 "category": "",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Check every library at a fixed interval. Useful for network drives that do not report changes."
 },
 {
 "id": "ScheduledLibraryUpdateInterval",
@@ -68,7 +74,8 @@
 "category": "scanning",
 "hidden": false,
 "advanced": false,
-"enum": "900:every 15 minutes|1800:every 30 minutes|3600:hourly|7200:every 2 hours|21600:every 6 hours|43200:every 12 hours|86400:daily"
+"enum": "900:every 15 minutes|1800:every 30 minutes|3600:hourly|7200:every 2 hours|21600:every 6 hours|43200:every 12 hours|86400:daily",
+"summary": "How often to check."
 },
 {
 "id": "autoEmptyTrash",
@@ -78,7 +85,8 @@
 "group": "library",
 "category": "cleanup",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Remove titles from the library when their files are gone after a scan. Switch it off if your drives disconnect at times."
 },
 {
 "id": "allowMediaDeletion",
@@ -88,7 +96,8 @@
 "group": "library",
 "category": "security",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Let the server owner delete files from disk in the app."
 },
 {
 "id": "allowMediaDeletionLanOnly",
@@ -108,7 +117,8 @@
 "group": "library",
 "category": "hubs",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Titles you have not touched for this many weeks leave Continue Watching."
 },
 {
 "id": "OnDeckLimit",
@@ -118,7 +128,8 @@
 "group": "library",
 "category": "hubs",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "The most titles shown in Continue Watching."
 },
 {
 "id": "OnDeckIncludePremieres",
@@ -128,7 +139,8 @@
 "group": "library",
 "category": "hubs",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Offer the first episode of a new season after you finish the one before."
 },
 {
 "id": "LibraryVideoPlayedThreshold",
@@ -139,7 +151,8 @@
 "category": "watchState",
 "hidden": false,
 "advanced": true,
-"enum": "70:70%|75:75%|80:80%|85:85%|90:90%|95:95%"
+"enum": "70:70%|75:75%|80:80%|85:85%|90:90%|95:95%",
+"summary": "How far into a video you have to be for it to count as watched."
 },
 {
 "id": "SmartShuffleMusic",
@@ -149,7 +162,8 @@
 "group": "library",
 "category": "music",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Favour songs you rate highly or have not heard for a while when shuffling."
 },
 {
 "id": "LibraryDefaultVisibility",
@@ -170,7 +184,8 @@
 "category": "trailers",
 "hidden": false,
 "advanced": false,
-"enum": "0:All movies|1:Only unwatched movies"
+"enum": "0:All movies|1:Only unwatched movies",
+"summary": "Which trailers can play before a film."
 },
 {
 "id": "CinemaTrailersFromLibrary",
@@ -180,7 +195,8 @@
 "group": "extras",
 "category": "trailers",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Use trailers of films you own and have not watched."
 },
 {
 "id": "CinemaTrailersFromTheater",
@@ -190,7 +206,8 @@
 "group": "extras",
 "category": "trailers",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Needs a trailer service that SymPlex does not have."
 },
 {
 "id": "CinemaTrailersFromBluRay",
@@ -200,7 +217,8 @@
 "group": "extras",
 "category": "trailers",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Needs a trailer service that SymPlex does not have."
 },
 {
 "id": "CinemaTrailersIncludeEnglish",
@@ -210,7 +228,8 @@
 "group": "extras",
 "category": "trailers",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Also use English trailers when your language has none."
 },
 {
 "id": "CinemaTrailersPrerollID",
@@ -220,7 +239,8 @@
 "group": "extras",
 "category": "preroll",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "A video to play before each film. Separate several with commas to play all, or semicolons to pick one at random."
 },
 {
 "id": "GlobalMusicVideoPath",
@@ -230,7 +250,8 @@
 "group": "extras",
 "category": "paths",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "One folder with music videos for all artists."
 },
 {
 "id": "iTunesSharingEnabled",
@@ -240,7 +261,8 @@
 "group": "library",
 "category": "itunes",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Kept for older setups. SymPlex does not read iTunes libraries."
 },
 {
 "id": "iTunesLibraryXmlPath",
@@ -250,7 +272,8 @@
 "group": "library",
 "category": "itunes",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Kept for older setups. SymPlex does not read iTunes libraries."
 },
 {
 "id": "AllowLegacyAgents",
@@ -260,7 +283,8 @@
 "group": "library",
 "category": "metadata",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Offer older metadata sources when you add a library."
 },
 {
 "id": "MachineIdentifier",
@@ -361,7 +385,8 @@
 "category": "connectivity",
 "hidden": false,
 "advanced": true,
-"enum": "v4only:IPv4 Only|v6only:IPv6 Only|dualstack:IPv4 and IPv6"
+"enum": "v4only:IPv4 Only|v6only:IPv6 Only|dualstack:IPv4 and IPv6",
+"summary": "Which internet address versions the server listens on."
 },
 {
 "id": "customCertificatePath",
@@ -371,7 +396,8 @@
 "group": "network",
 "category": "certificates",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Your own certificate, as a PKCS #12 file."
 },
 {
 "id": "customCertificateKey",
@@ -381,7 +407,8 @@
 "group": "network",
 "category": "certificates",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "The password of that certificate file."
 },
 {
 "id": "customCertificateDomain",
@@ -391,7 +418,8 @@
 "group": "network",
 "category": "certificates",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "The domain name the certificate is for."
 },
 {
 "id": "PreferredNetworkInterface",
@@ -402,7 +430,8 @@
 "category": "connectivity",
 "hidden": false,
 "advanced": true,
-"enum": ":Any"
+"enum": ":Any",
+"summary": "The network to announce when the computer has several."
 },
 {
 "id": "DisableTLSv1_0",
@@ -412,7 +441,8 @@
 "group": "network",
 "category": "security",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Refuse old, unsafe encryption. Very old TVs may fail to connect."
 },
 {
 "id": "allowedHttpOrigins",
@@ -442,7 +472,8 @@
 "group": "network",
 "category": "discovery",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Let apps on your network find this server by themselves."
 },
 {
 "id": "PublishServerOnPlexOnlineKey",
@@ -543,7 +574,8 @@
 "category": "encoding",
 "hidden": false,
 "advanced": false,
-"enum": "0:Automatic|1:Prefer higher speed encoding|2:Prefer higher quality encoding|3:Make my CPU hurt"
+"enum": "0:Automatic|1:Prefer higher speed encoding|2:Prefer higher quality encoding|3:Make my CPU hurt",
+"summary": "Speed or picture quality when a video has to be converted."
 },
 {
 "id": "SegmentedTranscoderTimeout",
@@ -563,7 +595,8 @@
 "group": "transcoder",
 "category": "paths",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Where converted parts are kept while you watch. A fast disk helps."
 },
 {
 "id": "DownloadsTempDirectory",
@@ -573,7 +606,8 @@
 "group": "transcoder",
 "category": "paths",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Where files for downloads are prepared."
 },
 {
 "id": "TranscoderDefaultDuration",
@@ -593,7 +627,8 @@
 "group": "transcoder",
 "category": "performance",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "How many seconds to prepare ahead before conversion rests."
 },
 {
 "id": "TranscoderPruneBuffer",
@@ -634,7 +669,8 @@
 "category": "encoding",
 "hidden": false,
 "advanced": true,
-"enum": "ultrafast:Ultra fast|superfast:Super fast|veryfast:Very fast|faster:Faster|fast:Fast|medium:Medium|slow:Slow|slower:Slower|veryslow:Very slow"
+"enum": "ultrafast:Ultra fast|superfast:Super fast|veryfast:Very fast|faster:Faster|fast:Fast|medium:Medium|slow:Slow|slower:Slower|veryslow:Very slow",
+"summary": "Slower choices make smaller files for background conversions."
 },
 {
 "id": "TranscoderH264Options",
@@ -714,7 +750,8 @@
 "group": "transcoder",
 "category": "encoding",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Never convert the picture. Videos that a device cannot play will fail."
 },
 {
 "id": "TranscoderHEVCEncoding",
@@ -794,7 +831,8 @@
 "group": "dlna",
 "category": "discovery",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Let older TVs and players on your network browse your media. Anyone on the network can see it."
 },
 {
 "id": "DlnaPlatinumLoggingLevel",
@@ -815,7 +853,8 @@
 "group": "dlna",
 "category": "clients",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Special handling for certain devices."
 },
 {
 "id": "DlnaReportTimeline",
@@ -825,7 +864,8 @@
 "group": "dlna",
 "category": "clients",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Remember where you stopped on DLNA devices."
 },
 {
 "id": "DlnaDefaultProtocolInfo",
@@ -835,7 +875,8 @@
 "group": "dlna",
 "category": "clients",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Formats offered to devices that do not say what they play."
 },
 {
 "id": "DlnaDeviceDiscoveryInterval",
@@ -845,7 +886,8 @@
 "group": "dlna",
 "category": "discovery",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Seconds between searches for players."
 },
 {
 "id": "DlnaAnnouncementLeaseTime",
@@ -855,7 +897,8 @@
 "group": "dlna",
 "category": "discovery",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Seconds an announcement stays valid."
 },
 {
 "id": "DlnaDescriptionIcons",
@@ -865,7 +908,8 @@
 "group": "dlna",
 "category": "clients",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Icon formats offered to players."
 },
 {
 "id": "SyncMyPlexLoginGCDeferral",
@@ -905,7 +949,8 @@
 "group": "library",
 "category": "scanning",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Scan more gently so playback and other programs stay fast."
 },
 {
 "id": "forceAutoAdjustQuality",
@@ -955,7 +1000,8 @@
 "group": "network",
 "category": "connectivity",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Needs a Plex account service that SymPlex does not use."
 },
 {
 "id": "TranscodeCountLimit",
@@ -976,7 +1022,8 @@
 "category": "",
 "hidden": false,
 "advanced": false,
-"enum": "0:Unlimited|1:1|2:2|3:3|4:4|5:5|6:6|7:7|8:8|9:9|10:10|11:11|12:12|13:13|14:14|15:15|16:16|17:17|18:18|19:19|20:20"
+"enum": "0:Unlimited|1:1|2:2|3:3|4:4|5:5|6:6|7:7|8:8|9:9|10:10|11:11|12:12|13:13|14:14|15:15|16:16|17:17|18:18|19:19|20:20",
+"summary": "The most conversions at the same time without a graphics chip."
 },
 {
 "id": "OptimizerTranscodeCountLimit",
@@ -987,7 +1034,8 @@
 "category": "performance",
 "hidden": false,
 "advanced": false,
-"enum": "0:Unlimited|1:1|2:2|3:3|4:4|5:5|6:6|7:7|8:8|9:9|10:10|11:11|12:12|13:13|14:14|15:15|16:16|17:17|18:18|19:19|20:20"
+"enum": "0:Unlimited|1:1|2:2|3:3|4:4|5:5|6:6|7:7|8:8|9:9|10:10|11:11|12:12|13:13|14:14|15:15|16:16|17:17|18:18|19:19|20:20",
+"summary": "The most background conversions at the same time."
 },
 {
 "id": "logDebug",
@@ -997,7 +1045,8 @@
 "group": "general",
 "category": "",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Write extra detail to the log. Helpful when you look into a problem."
 },
 {
 "id": "LogVerbose",
@@ -1007,7 +1056,8 @@
 "group": "general",
 "category": "",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Write everything to the log. Files grow quickly, so switch it off when you are done."
 },
 {
 "id": "LogTokensForDebug",
@@ -1057,7 +1107,8 @@
 "group": "network",
 "category": "connectivity",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Other addresses where this server can be reached, separated by commas."
 },
 {
 "id": "allowedNetworks",
@@ -1067,7 +1118,8 @@
 "group": "network",
 "category": "security",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Devices at these addresses get full access without signing in. Example: 192.168.1.0/24."
 },
 {
 "id": "WebHooksEnabled",
@@ -1077,7 +1129,8 @@
 "group": "network",
 "category": "notifications",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Tell other services when something plays, pauses, stops or is rated."
 },
 {
 "id": "ButlerStartHour",
@@ -1088,7 +1141,8 @@
 "category": "",
 "hidden": false,
 "advanced": false,
-"enum": "0:0꞉00|1:1꞉00|2:2꞉00|3:3꞉00|4:4꞉00|5:5꞉00|6:6꞉00|7:7꞉00|8:8꞉00|9:9꞉00|10:10꞉00|11:11꞉00|12:12꞉00|13:13꞉00|14:14꞉00|15:15꞉00|16:16꞉00|17:17꞉00|18:18꞉00|19:19꞉00|20:20꞉00|21:21꞉00|22:22꞉00|23:23꞉00"
+"enum": "0:0꞉00|1:1꞉00|2:2꞉00|3:3꞉00|4:4꞉00|5:5꞉00|6:6꞉00|7:7꞉00|8:8꞉00|9:9꞉00|10:10꞉00|11:11꞉00|12:12꞉00|13:13꞉00|14:14꞉00|15:15꞉00|16:16꞉00|17:17꞉00|18:18꞉00|19:19꞉00|20:20꞉00|21:21꞉00|22:22꞉00|23:23꞉00",
+"summary": "Upkeep begins at this hour, when few people watch."
 },
 {
 "id": "ButlerEndHour",
@@ -1099,7 +1153,8 @@
 "category": "",
 "hidden": false,
 "advanced": false,
-"enum": "0:0꞉00|1:1꞉00|2:2꞉00|3:3꞉00|4:4꞉00|5:5꞉00|6:6꞉00|7:7꞉00|8:8꞉00|9:9꞉00|10:10꞉00|11:11꞉00|12:12꞉00|13:13꞉00|14:14꞉00|15:15꞉00|16:16꞉00|17:17꞉00|18:18꞉00|19:19꞉00|20:20꞉00|21:21꞉00|22:22꞉00|23:23꞉00"
+"enum": "0:0꞉00|1:1꞉00|2:2꞉00|3:3꞉00|4:4꞉00|5:5꞉00|6:6꞉00|7:7꞉00|8:8꞉00|9:9꞉00|10:10꞉00|11:11꞉00|12:12꞉00|13:13꞉00|14:14꞉00|15:15꞉00|16:16꞉00|17:17꞉00|18:18꞉00|19:19꞉00|20:20꞉00|21:21꞉00|22:22꞉00|23:23꞉00",
+"summary": "Upkeep stops at this hour, even when it is not finished."
 },
 {
 "id": "ButlerTaskBackupDatabase",
@@ -1109,7 +1164,8 @@
 "group": "butler",
 "category": "database",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Keep a copy of your watch history, ratings and edits."
 },
 {
 "id": "ButlerDatabaseBackupPath",
@@ -1119,7 +1175,8 @@
 "group": "butler",
 "category": "paths",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Where backups go. Another disk is safest."
 },
 {
 "id": "ButlerTaskOptimizeDatabase",
@@ -1129,7 +1186,8 @@
 "group": "butler",
 "category": "database",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Tidy the database file so it stays small."
 },
 {
 "id": "ButlerTaskCleanOldBundles",
@@ -1139,7 +1197,8 @@
 "group": "butler",
 "category": "cleanup",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Delete pictures of titles you no longer have."
 },
 {
 "id": "ButlerTaskCleanOldCacheFiles",
@@ -1149,7 +1208,8 @@
 "group": "butler",
 "category": "cleanup",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Delete resized pictures nobody has opened for a while."
 },
 {
 "id": "ButlerTaskRefreshLocalMedia",
@@ -1159,7 +1219,8 @@
 "group": "butler",
 "category": "metadata",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Read local pictures, subtitles and info files again."
 },
 {
 "id": "ButlerTaskRefreshLibraries",
@@ -1169,7 +1230,8 @@
 "group": "butler",
 "category": "scanning",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Scan every library during upkeep."
 },
 {
 "id": "ButlerTaskUpgradeMediaAnalysis",
@@ -1179,7 +1241,8 @@
 "group": "butler",
 "category": "mediaAnalysis",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Read files again when SymPlex learns to see more in them."
 },
 {
 "id": "ButlerTaskRefreshPeriodicMetadata",
@@ -1189,7 +1252,8 @@
 "group": "butler",
 "category": "metadata",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Get fresh descriptions, ratings and pictures now and then."
 },
 {
 "id": "ButlerTaskDeepMediaAnalysis",
@@ -1199,7 +1263,8 @@
 "group": "butler",
 "category": "mediaAnalysis",
 "hidden": false,
-"advanced": false
+"advanced": false,
+"summary": "Read whole files to plan streaming over slow connections better."
 },
 {
 "id": "ButlerTaskGarbageCollectBlobs",
@@ -1230,7 +1295,8 @@
 "category": "updates",
 "hidden": false,
 "advanced": false,
-"enum": "0:Public"
+"enum": "0:Public",
+"summary": "Which releases to be told about."
 },
 {
 "id": "GenerateIndexFilesDuringAnalysis",
@@ -1271,7 +1337,8 @@
 "category": "thumbnails",
 "hidden": false,
 "advanced": false,
-"enum": "never:never|scheduled:as a scheduled task|asap:as a scheduled task and when media is added"
+"enum": "never:never|scheduled:as a scheduled task|asap:as a scheduled task and when media is added",
+"summary": "Small pictures shown while you move along the timeline. Making them takes time and disk space."
 },
 {
 "id": "GenerateBIFFrameInterval",
@@ -1292,7 +1359,8 @@
 "category": "thumbnails",
 "hidden": false,
 "advanced": false,
-"enum": "never:never|scheduled:as a scheduled task|asap:as a scheduled task and when media is added"
+"enum": "never:never|scheduled:as a scheduled task|asap:as a scheduled task and when media is added",
+"summary": "A picture for each chapter."
 },
 {
 "id": "LoudnessAnalysisBehavior",
@@ -1303,7 +1371,8 @@
 "category": "mediaAnalysis",
 "hidden": false,
 "advanced": false,
-"enum": "never:never|scheduled:as a scheduled task|asap:as a scheduled task and when media is added"
+"enum": "never:never|scheduled:as a scheduled task|asap:as a scheduled task and when media is added",
+"summary": "Measure loudness so songs play at an even volume."
 },
 {
 "id": "LongRunningJobThreads",
@@ -1384,7 +1453,8 @@
 "category": "security",
 "hidden": false,
 "advanced": false,
-"enum": "1:admin only|2:everyone"
+"enum": "1:admin only|2:everyone",
+"summary": "Who can see where files are stored."
 },
 {
 "id": "DatabaseCacheSize",
@@ -1394,7 +1464,8 @@
 "group": "library",
 "category": "database",
 "hidden": false,
-"advanced": true
+"advanced": true,
+"summary": "Memory for the database file. SymPlex keeps the library in memory already, so this rarely matters."
 },
 {
 "id": "CertificateVersion",

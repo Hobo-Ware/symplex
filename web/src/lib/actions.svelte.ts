@@ -10,7 +10,7 @@ import type { Entry } from '../parts/Menu.svelte';
 export type Change = { ids: Set<string>; patch: Partial<Item>; gone?: boolean };
 export const changes = $state<{ last: Change | null; count: number }>({ last: null, count: 0 });
 
-function announce(change: Change) {
+export function announce(change: Change) {
   changes.last = change;
   changes.count++;
 }
@@ -105,6 +105,10 @@ async function ask(item: Item, what: 'refresh' | 'analyze') {
 export type Panel = { kind: 'edit' | 'files' | 'delete' | 'add' | 'match'; item: Item };
 export const panel = $state<{ open: Panel | null }>({ open: null });
 
+function openPanel(kind: Panel['kind'], item: Item) {
+  panel.open = { kind, item };
+}
+
 export function menuFor(item: Item, context: { continueWatching?: boolean } = {}): Entry[] {
   const playable = item.type !== 'photo' && item.type !== 'collection';
   const watchable = ['movie', 'show', 'season', 'episode'].includes(item.type);
@@ -113,16 +117,16 @@ export function menuFor(item: Item, context: { continueWatching?: boolean } = {}
   if (item.viewOffset) entries.push({ label: 'Play from the start', icon: 'rotate-ccw', run: () => play(item, { fromStart: true }) });
   if (watchable) entries.push({ label: isWatched(item) ? 'Mark as unwatched' : 'Mark as watched', icon: isWatched(item) ? 'eye-off' : 'eye', run: () => toggleWatched(item) });
   if (context.continueWatching) entries.push({ label: 'Remove from this row', icon: 'x', run: () => removeFromContinueWatching(item) });
-  if (item.type !== 'playlist') entries.push({ label: 'Add to a list', icon: 'list-video', run: () => (panel.open = { kind: 'add', item }) });
+  if (item.type !== 'playlist') entries.push({ label: 'Add to a list', icon: 'list-video', run: () => openPanel('add', item) });
   if (item.type === 'episode' && item.grandparentRatingKey) entries.push('line', { label: `Go to ${item.grandparentTitle}`, icon: 'tv', href: href(`/item/${item.grandparentRatingKey}`), note: episodeCode(item) });
   if (session.me?.admin) {
-    entries.push('line', { label: 'Edit', icon: 'pencil', run: () => (panel.open = { kind: 'edit', item }) });
-    if (!isContainer(item)) entries.push({ label: 'File details', icon: 'info', run: () => (panel.open = { kind: 'files', item }) });
+    entries.push('line', { label: 'Edit', icon: 'pencil', run: () => openPanel('edit', item) });
+    if (!isContainer(item)) entries.push({ label: 'File details', icon: 'info', run: () => openPanel('files', item) });
     if (item.type !== 'playlist' && item.type !== 'collection') {
       entries.push({ label: 'Refresh details', icon: 'refresh-cw', run: () => ask(item, 'refresh') });
-      if (['movie', 'show', 'artist', 'album'].includes(item.type)) entries.push({ label: 'Fix the match', icon: 'search', run: () => (panel.open = { kind: 'match', item }) });
+      if (['movie', 'show', 'artist', 'album'].includes(item.type)) entries.push({ label: 'Fix the match', icon: 'search', run: () => openPanel('match', item) });
     }
-    entries.push({ label: 'Delete', icon: 'trash-2', danger: true, run: () => (panel.open = { kind: 'delete', item }) });
+    entries.push({ label: 'Delete', icon: 'trash-2', danger: true, run: () => openPanel('delete', item) });
   }
   return entries;
 }
