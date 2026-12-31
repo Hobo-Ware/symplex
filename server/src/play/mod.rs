@@ -56,6 +56,7 @@ pub fn is_socket(path: &str) -> bool {
 }
 
 pub use events::upgrade;
+pub use layout::{duration_despite_clock, probe_duration};
 pub use remote::shown;
 pub(crate) use command::{Resize, live_video};
 pub(crate) use tonemap::cube as tonemap_cube;

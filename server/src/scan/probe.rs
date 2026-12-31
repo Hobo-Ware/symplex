@@ -311,7 +311,20 @@ pub async fn file(path: &Path, stored: &str) -> Option<Probe> {
     let mut args: Vec<OsString> = ["-print_format", "json", "-v", "error", "-show_format", "-show_streams", "-show_chapters", "-show_data"].map(Into::into).into();
     args.push(tools::input(path));
     let answer = tools::ffprobe(&args).await?;
-    let data: Value = serde_json::from_slice(&answer).ok()?;
+    let mut data: Value = serde_json::from_slice(&answer).ok()?;
+    let timed = data["streams"].as_array().is_some_and(|s| s.iter().any(|s| matches!(text(s, "codec_type"), "video" | "audio")));
+    if timed {
+        let measured = match text(&data["format"], "duration").parse::<f64>() {
+            Err(_) => crate::play::probe_duration(path).await,
+            Ok(claimed) if text(&data["format"], "format_name") == "mpegts" => crate::play::duration_despite_clock(path, claimed).await,
+            Ok(_) => None,
+        };
+        if let Some(measured) = measured {
+            data["format"]["duration"] = measured.to_string().into();
+            let bytes = number(&data["format"], "size").unwrap_or(0);
+            data["format"]["bit_rate"] = ((bytes as f64 * 8.0 / measured) as i64).into();
+        }
+    }
     let (path, stored) = (path.to_owned(), stored.to_owned());
     let read = tokio::task::spawn_blocking(move || {
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();

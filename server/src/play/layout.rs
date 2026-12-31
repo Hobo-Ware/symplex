@@ -139,8 +139,26 @@ async fn ffprobe(path: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// No real picture or sound is this thin, so a longer claimed duration comes from a clock that jumped. Bits per second.
+const LEAST_BITRATE: f64 = 16_000.0;
+
+/// How much a transport stream plays, packet by packet, when its clock says something impossible.
+pub async fn duration_despite_clock(path: &Path, claimed: f64) -> Option<f64> {
+    let size = tokio::fs::metadata(path).await.ok()?.len();
+    if claimed * LEAST_BITRATE <= size as f64 * 8.0 {
+        return None;
+    }
+    let text = ffprobe(path, &["-select_streams", "v:0", "-show_entries", "packet=duration_time", "-of", "csv=p=0"]).await?;
+    Some(text.lines().filter_map(|l| l.split(',').next()?.parse::<f64>().ok()).sum()).filter(|d| *d > 0.0)
+}
+
+/// How long a file plays, read through to its last packet when nothing in it says so, as with a recording that was never closed.
 pub async fn probe_duration(path: &Path) -> Option<f64> {
-    ffprobe(path, &["-show_entries", "format=duration", "-of", "csv=p=0"]).await?.trim().parse().ok().filter(|d: &f64| *d > 0.0)
+    let said = ffprobe(path, &["-show_entries", "format=duration", "-of", "csv=p=0"]).await?.trim().parse().ok().filter(|d: &f64| *d > 0.0);
+    match said {
+        Some(duration) => Some(duration),
+        None => last_packet(&ffprobe(path, &["-show_entries", "packet=pts_time:format=start_time", "-of", "compact"]).await?).filter(|d| *d > 0.0),
+    }
 }
 
 /// When the last video frame of a file comes, counted from the start of the file. Sound often runs on for a few seconds after it.
