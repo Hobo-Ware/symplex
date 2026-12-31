@@ -39,7 +39,7 @@
 <div class="facts numbers">
   <p>
     {#each plain as fact}<span>{fact}</span>{/each}
-    {#each badges as badge}<span class="badge" title={media ? [media.videoCodec?.toUpperCase(), bitrate(media.bitrate), bytes(media.Part.reduce((sum, p) => sum + (p.size ?? 0), 0))].filter(Boolean).join(' · ') : undefined}>{badge}</span>{/each}
+    {#if badges.length}<span class="badges">{#each badges as badge}<span class="badge" title={media ? [media.videoCodec?.toUpperCase(), bitrate(media.bitrate), bytes(media.Part.reduce((sum, p) => sum + (p.size ?? 0), 0))].filter(Boolean).join(' · ') : undefined}>{badge}</span>{/each}</span>{/if}
     {#if item.duration && item.type !== 'show'}<span class="end"><Icon name="clock" size={14} />Ends {endsAt(item.duration - (item.viewOffset ?? 0))}</span>{/if}
   </p>
   {#if scores.length}
@@ -67,8 +67,10 @@
     background: var(--wash-strong);
   }
 
-  .badge + .badge {
-    margin-left: -0.625rem;
+  .badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
   }
 
   .end {

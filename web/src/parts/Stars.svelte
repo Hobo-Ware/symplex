@@ -29,11 +29,13 @@
 
 <style>
   .stars {
+    min-width: 0;
     display: flex;
   }
 
   button {
-    width: 1.875rem;
+    flex: 0 1 1.875rem;
+    min-width: 0;
     height: var(--control);
     display: grid;
     place-items: center;

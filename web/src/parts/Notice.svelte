@@ -15,6 +15,8 @@
 <style>
   .notice {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
     justify-items: center;
     align-content: center;
     gap: 0.75rem;

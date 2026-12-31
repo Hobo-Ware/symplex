@@ -1,6 +1,6 @@
 <script lang="ts">
   import { isContainer, isWatched, menuFor, pageOf, play, progressOf } from '../lib/actions.svelte';
-  import { count, episodeCode, timeLeft } from '../lib/format';
+  import { count, episodeCode, shortDate, timeLeft } from '../lib/format';
   import { hoverGlow, posterOf, stillOf } from '../lib/look.svelte';
   import { href } from '../lib/router.svelte';
   import type { Item } from '../lib/types';
@@ -37,7 +37,7 @@
       case 'playlist':
         return count(item.leafCount, 'item');
       case 'photo':
-        return item.originallyAvailableAt ?? '';
+        return shortDate(item.originallyAvailableAt);
       default:
         return [item.year, item.editionTitle].filter(Boolean).join(' · ');
     }

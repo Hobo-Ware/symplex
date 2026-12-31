@@ -50,6 +50,7 @@
 
   .words {
     min-width: 0;
+    overflow-wrap: anywhere;
     max-width: 34rem;
   }
 

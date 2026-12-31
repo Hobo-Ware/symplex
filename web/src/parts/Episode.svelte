@@ -99,6 +99,7 @@
   }
 
   .title {
+    min-width: 0;
     display: flex;
     gap: 0.75rem;
     font-size: var(--text-l);
@@ -154,7 +155,7 @@
 
   @media (max-width: 640px) {
     li {
-      grid-template-columns: 8.25rem minmax(0, 1fr) auto;
+      grid-template-columns: min(8.25rem, 38%) minmax(0, 1fr) auto;
       gap: 0.875rem;
       padding: 0.5rem 0;
       margin: 0;

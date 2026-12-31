@@ -30,6 +30,7 @@
   ul {
     padding: 0 var(--gutter);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.25rem;
   }
 
@@ -51,6 +52,10 @@
 
   span {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   a :global(svg) {

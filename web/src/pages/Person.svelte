@@ -59,6 +59,7 @@
 <style>
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 1.75rem;
     padding: 3rem var(--gutter) 2rem;
@@ -74,6 +75,7 @@
   }
 
   h1 {
+    overflow-wrap: anywhere;
     font-size: var(--text-2xl);
   }
 

@@ -418,7 +418,7 @@
     align-items: center;
     gap: 0.5rem;
     height: 2.25rem;
-    max-width: 20rem;
+    max-width: min(20rem, 100%);
     font-weight: 520;
     color: var(--soft);
   }
@@ -519,7 +519,7 @@
 
   .reviews > div {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
     gap: 1.5rem 2.5rem;
   }
 
@@ -531,7 +531,7 @@
 
   dl {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
     gap: 1.25rem 2rem;
   }
 

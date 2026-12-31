@@ -89,6 +89,8 @@
 
 <style>
   .anchor {
+    max-width: 100%;
+    min-width: 0;
     display: inline-flex;
   }
 
