@@ -9,6 +9,10 @@ use std::sync::{Arc, OnceLock};
 /// Text height as a share of the picture height at the normal size.
 const HEIGHT_SHARE: f32 = 0.055;
 const MOST_LINES: usize = 4;
+/// Far more than a real track stacks at once, far less than a broken one can.
+const MOST_SHOWING: usize = 64;
+/// Characters of one stretch of text; four full lines are well under this.
+const MOST_DRAWN: usize = 1000;
 /// Strips drawn before ffmpeg starts; the rest are drawn while it works.
 const HEAD_START: usize = 12;
 
@@ -64,13 +68,16 @@ fn spans(cues: &[Cue]) -> Vec<Span> {
     let mut out = Vec::new();
     for pair in edges.windows(2) {
         let (start, end) = (pair[0], pair[1]);
+        showing.retain(|c| c.end > start);
         while order.get(next).is_some_and(|c| c.start <= start) {
-            showing.push(order[next]);
+            if order[next].end > start && showing.len() < MOST_SHOWING {
+                showing.push(order[next]);
+            }
             next += 1;
         }
-        showing.retain(|c| c.end > start);
         if !showing.is_empty() {
-            let text = showing.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join("\n");
+            let lines = showing.iter().take(MOST_LINES).map(|c| c.text.as_str()).collect::<Vec<_>>().join("\n");
+            let text = lines.chars().take(MOST_DRAWN).collect();
             out.push(Span { start, end, text });
         }
     }
@@ -284,6 +291,13 @@ mod tests {
         let got = spans(&[cue(1000, 3000, "a"), cue(2000, 4000, "b"), cue(5000, 5000, "empty")]);
         let brief: Vec<_> = got.iter().map(|s| (s.start, s.end, s.text.as_str())).collect();
         assert_eq!(brief, [(1000, 2000, "a"), (2000, 3000, "a\nb"), (3000, 4000, "b")]);
+    }
+
+    #[test]
+    fn a_track_that_never_clears_stays_small() {
+        let cues: Vec<Cue> = (0..20_000).map(|n| cue(n, 1_000_000 + n, "again and again")).collect();
+        let got = spans(&cues);
+        assert!(got.len() < 40_001 && got.iter().all(|s| s.text.lines().count() <= MOST_LINES));
     }
 
     #[test]
