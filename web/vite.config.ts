@@ -13,6 +13,6 @@ export default defineConfig({
   server: {
     port: 5273,
     strictPort: true,
-    proxy: process.env.SYMPLEX_PLAIN_PHOTOS ? { ...proxied, '/photo': { target: server, rewrite: (path: string) => new URL(path, server).searchParams.get('url') ?? path } } : proxied,
+    proxy: proxied,
   },
 });
