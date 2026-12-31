@@ -55,7 +55,8 @@ pub fn may_stream(url: &str) -> bool {
 
 pub async fn identify(uri: &str) -> Result<Found, String> {
     let uri = normalise(uri);
-    if fetch::is_web(&uri) {
+    // An HDHomeRun is an address with no query; a query may hold a playlist's password and must stay as it is.
+    if fetch::is_web(&uri) && !uri.contains('?') {
         if let Ok(body) = fetch::bytes(&format!("{uri}/discover.json"), ANSWER_LIMIT, ASK).await {
             if let Ok(about) = serde_json::from_slice::<Discover>(&body) {
                 return hdhomerun(uri, about).await;
@@ -107,6 +108,7 @@ struct Lineup {
 #[serde(default, rename_all = "PascalCase")]
 struct LineupStatus {
     source_list: Vec<String>,
+    scan_in_progress: u8,
 }
 
 async fn hdhomerun(uri: String, about: Discover) -> Result<Found, String> {
@@ -135,6 +137,11 @@ async fn hdhomerun(uri: String, about: Discover) -> Result<Found, String> {
         channels,
         uri,
     })
+}
+
+pub async fn scanning(uri: &str) -> bool {
+    let status = fetch::bytes(&format!("{uri}/lineup_status.json"), ANSWER_LIMIT, ASK).await.ok();
+    status.and_then(|b| serde_json::from_slice::<LineupStatus>(&b).ok()).is_some_and(|s| s.scan_in_progress != 0)
 }
 
 /// Asks an HDHomeRun to look for channels, or to stop looking.

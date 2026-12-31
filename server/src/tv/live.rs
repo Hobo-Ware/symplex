@@ -112,6 +112,16 @@ impl Live {
         true
     }
 
+    /// Adds a viewer and gives the name it goes by here. Names come from clients, so two accounts may send the same.
+    fn join(&self, name: &str, account: Id) -> String {
+        if self.watch(name, account) {
+            return name.to_owned();
+        }
+        let own = format!("{name}-{account}");
+        self.watch(&own, account);
+        own
+    }
+
     /// Notes that a viewer is still there. False when this account has no such viewer.
     pub fn touch(&self, name: &str, account: Id, admin: bool) -> bool {
         let mut viewers = self.viewers.lock();
@@ -150,16 +160,13 @@ pub fn by_session(app: &Shared, session: &str) -> Option<Arc<Live>> {
 }
 
 /// Ties a client's conversion session name to its view of a channel.
-pub fn adopt(live: &Live, viewer: &str, account: Id, session: &str) -> bool {
-    if !live.watch(viewer, account) {
-        return false;
-    }
+pub fn adopt(live: &Live, viewer: &str, account: Id, session: &str) {
+    let viewer = live.join(viewer, account);
     if let Some(v) = live.viewers.lock().iter_mut().find(|v| v.name == viewer) {
         if !v.sessions.iter().any(|s| s == session) {
             v.sessions.push(session.to_owned());
         }
     }
-    true
 }
 
 fn close(app: &Shared, live: &Arc<Live>) {
@@ -195,7 +202,7 @@ pub fn leave(app: &Shared, name: &str, account: Id, except: Option<&str>) {
 }
 
 /// Puts a viewer on a channel: an existing session of it, or a new one on a free tuner.
-pub async fn tune(app: &Shared, sources: &[Source], about: About, viewer: &str, account: Id) -> Result<Arc<Live>, Refusal> {
+pub async fn tune(app: &Shared, sources: &[Source], about: About, viewer: &str, account: Id) -> Result<(Arc<Live>, String), Refusal> {
     let running = |l: &Arc<Live>| l.about.dvr == about.dvr && l.about.key == about.key && !matches!(l.stage(), Stage::Over(_));
     let keep = all(app).into_iter().find(running).map(|l| l.id.clone());
     leave(app, viewer, account, keep.as_deref());
@@ -214,14 +221,11 @@ pub async fn tune(app: &Shared, sources: &[Source], about: About, viewer: &str, 
     app.tv.lives.reaper.call_once(|| {
         tokio::spawn(reap(app.clone()));
     });
-    if !live.watch(viewer, account) {
-        // Another account already uses this viewer name; names come from clients, so give this one its own.
-        live.watch(&format!("{viewer}-{account}"), account);
-    }
+    let viewer = live.join(viewer, account);
     let mut stage = live.stage.subscribe();
     let settled = tokio::time::timeout(START_LIMIT, stage.wait_for(|s| *s != Stage::Starting)).await.map(|r| r.map(|s| s.clone()));
     match settled {
-        Ok(Ok(Stage::Ready(_))) => Ok(live),
+        Ok(Ok(Stage::Ready(_))) => Ok((live, viewer)),
         Ok(Ok(Stage::Over(why))) => {
             close(app, &live);
             Err(Refusal::NoSignal(why))

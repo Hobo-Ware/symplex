@@ -153,6 +153,7 @@ fn load_guide(app: &Shared, lineup: &str) -> Option<tokio::task::JoinHandle<()>>
             Ok((channels, programmes)) => {
                 tracing::info!("guide read: {channels} channels, {programmes} programmes in {:?}", started.elapsed());
                 map_channels(&app);
+                record::follow(&app);
                 record::changed(&app);
             }
             Err(why) => tracing::warn!("the guide from {} could not be read: {why}", fetch::redacted(&source)),
@@ -211,10 +212,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
             api_guide::provider(app, req, provider, rest)
         }
         ["video" | "music", ":", "transcode", "universal", rest @ ..] => return api_watch::universal(app, req, rest).await,
-        [":", "timeline"] => {
-            api_watch::timeline(app, req);
-            return None;
-        }
+        [":", "timeline"] => return api_watch::timeline(app, req),
         _ => return None,
     })
 }

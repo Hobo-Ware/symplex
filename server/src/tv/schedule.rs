@@ -11,6 +11,7 @@ pub struct Want {
     /// Identifies the programme across showings.
     pub guid: String,
     pub start: i64,
+    pub stop: i64,
     /// The recording window, padding included.
     pub begin: i64,
     pub end: i64,
@@ -29,18 +30,51 @@ pub struct Planned {
     pub tuner: Option<(u32, String)>,
 }
 
-fn fits(accepted: &[Planned], tuners: &HashMap<u32, u32>, want: &Want, device: u32, channel: &str) -> bool {
-    let overlapping: Vec<(&Want, &str)> = accepted
+fn fits(accepted: &[Planned], tuners: &HashMap<u32, u32>, want: &Want, device: u32, channel: &str, window: fn(&Want) -> (i64, i64)) -> bool {
+    let (begin, end) = window(want);
+    let overlapping: Vec<((i64, i64), &str)> = accepted
         .iter()
-        .filter_map(|p| p.tuner.as_ref().map(|t| (p, t)))
-        .filter(|(p, t)| t.0 == device && t.1 != channel && p.want.begin < want.end && want.begin < p.want.end)
-        .map(|(p, t)| (&p.want, t.1.as_str()))
+        .filter_map(|p| p.tuner.as_ref().map(|t| (window(&p.want), t)))
+        .filter(|(w, t)| t.0 == device && t.1 != channel && w.0 < end && begin < w.1)
+        .map(|(w, t)| (w, t.1.as_str()))
         .collect();
     let limit = tuners.get(&device).copied().unwrap_or(0) as usize;
-    std::iter::once(want.begin).chain(overlapping.iter().map(|o| o.0.begin).filter(|t| *t > want.begin)).all(|at| {
-        let busy: HashSet<&str> = overlapping.iter().filter(|o| o.0.begin <= at && at < o.0.end).map(|o| o.1).collect();
+    std::iter::once(begin).chain(overlapping.iter().map(|o| o.0.0).filter(|t| *t > begin)).all(|at| {
+        let busy: HashSet<&str> = overlapping.iter().filter(|o| o.0.0 <= at && at < o.0.1).map(|o| o.1).collect();
         busy.len() < limit
     })
+}
+
+fn padded(w: &Want) -> (i64, i64) {
+    (w.begin, w.end)
+}
+
+fn programme(w: &Want) -> (i64, i64) {
+    (w.start, w.stop)
+}
+
+/// Two programmes that only collide in their padding are both recorded, with that padding cut back.
+fn trim(accepted: &mut [Planned], tuners: &HashMap<u32, u32>, want: &mut Want, device: u32, channel: &str) {
+    for i in 0..accepted.len() {
+        if fits(accepted, tuners, want, device, channel, padded) {
+            return;
+        }
+        let other = &mut accepted[i];
+        if !other.tuner.as_ref().is_some_and(|t| t.0 == device && t.1 != channel) {
+            continue;
+        }
+        let other = &mut other.want;
+        if other.begin >= want.end || want.begin >= other.end {
+            continue;
+        }
+        if other.stop <= want.start {
+            let at = want.begin.clamp(other.stop, want.start);
+            (other.end, want.begin) = (other.end.min(at), want.begin.max(at));
+        } else if want.stop <= other.start {
+            let at = other.begin.clamp(want.stop, other.start);
+            (want.end, other.begin) = (want.end.min(at), other.begin.max(at));
+        }
+    }
 }
 
 /// Ordered by start; each programme appears once.
@@ -53,7 +87,14 @@ pub fn plan(mut wants: Vec<Want>, tuners: &HashMap<u32, u32>) -> Vec<Planned> {
         if placed.contains(&want.guid) {
             continue;
         }
-        let tuner = want.options.iter().find(|(d, c)| want.active || fits(&accepted, tuners, &want, *d, c)).cloned();
+        let mut want = want;
+        let mut tuner = want.options.iter().find(|(d, c)| want.active || fits(&accepted, tuners, &want, *d, c, padded)).cloned();
+        if tuner.is_none() {
+            tuner = want.options.iter().find(|(d, c)| fits(&accepted, tuners, &want, *d, c, programme)).cloned();
+            if let Some((device, channel)) = &tuner {
+                trim(&mut accepted, tuners, &mut want, *device, channel);
+            }
+        }
         match tuner {
             Some(tuner) => {
                 placed.insert(want.guid.clone());
@@ -76,11 +117,22 @@ mod tests {
     use super::*;
 
     fn want(rank: usize, guid: &str, begin: i64, end: i64, channel: &str) -> Want {
-        Want { subscription: rank as u32 + 1, rank, guid: guid.into(), start: begin, begin, end, options: vec![(1, channel.into())], active: false, showing: 0 }
+        Want { subscription: rank as u32 + 1, rank, guid: guid.into(), start: begin, stop: end, begin, end, options: vec![(1, channel.into())], active: false, showing: 0 }
     }
 
     fn outcome(wants: Vec<Want>, tuners: u32) -> Vec<(String, bool)> {
         plan(wants, &HashMap::from([(1, tuners)])).into_iter().map(|p| (p.want.guid, p.tuner.is_some())).collect()
+    }
+
+    #[test]
+    fn padding_gives_way_between_back_to_back_programmes() {
+        let padded = |rank, guid: &str, start: i64, channel: &str| Want { begin: start - 10, end: start + 110, stop: start + 100, ..want(rank, guid, start, start, channel) };
+        let both = plan(vec![padded(0, "first", 100, "a"), padded(1, "second", 200, "b")], &HashMap::from([(1, 1)]));
+        assert!(both.iter().all(|p| p.tuner.is_some()));
+        assert_eq!((both[0].want.end, both[1].want.begin), (200, 200));
+        let other_way = plan(vec![padded(0, "second", 200, "b"), padded(1, "first", 100, "a")], &HashMap::from([(1, 1)]));
+        assert!(other_way.iter().all(|p| p.tuner.is_some()));
+        assert_eq!((other_way[0].want.end, other_way[1].want.begin), (200, 200));
     }
 
     #[test]

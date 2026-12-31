@@ -3,6 +3,8 @@
 use super::guide::Airing;
 
 const LONGEST: usize = 120;
+/// File names end at 255 bytes; this leaves room for the episode number, `[partial]`, a counter and the extension.
+const LONGEST_STEM: usize = 220;
 
 /// A title as one safe file or folder name.
 pub fn clean(text: &str) -> String {
@@ -32,7 +34,15 @@ pub fn place(a: &Airing) -> (String, String) {
     let show = clean(&a.show);
     let named = |number: String| {
         let title = clean(&a.title);
-        if a.title.is_empty() || a.title == a.aired || a.title.starts_with("Episode ") { format!("{show} - {number}") } else { format!("{show} - {number} - {title}") }
+        let mut stem = if a.title.is_empty() || a.title == a.aired || a.title.starts_with("Episode ") {
+            format!("{show} - {number}")
+        } else {
+            format!("{show} - {number} - {title}")
+        };
+        while stem.len() > LONGEST_STEM {
+            stem.pop();
+        }
+        stem.trim_end().to_owned()
     };
     match (a.season, a.episode) {
         (season, Some(e)) => {

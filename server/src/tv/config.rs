@@ -113,6 +113,8 @@ pub struct Grab {
     pub size: u64,
     pub partial: bool,
     pub created_at: i64,
+    /// Set once nothing more will be written; true when the owner cancelled it.
+    pub ended: Option<bool>,
 }
 
 #[derive(Default)]

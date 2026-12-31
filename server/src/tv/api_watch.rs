@@ -116,7 +116,7 @@ pub async fn tune(app: &Shared, req: &Req, dvr: &str, channel: &str) -> R {
     };
     let viewer = viewer_name(req);
     match live::tune(app, &sources, about, &viewer, req.user.id).await {
-        Ok(live) => {
+        Ok((live, viewer)) => {
             let el = El::container().a("status", 0).a("message", "");
             req.list(el, "Metadata", vec![session_el(&live, Some(&viewer))])
         }
@@ -261,9 +261,7 @@ pub async fn universal(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         match path {
             ["decision"] => decision(req, &live),
             ["start.m3u8"] => {
-                if !live::adopt(&live, &viewer_name(req), req.user.id, &session) {
-                    return Err(Fail::FORBIDDEN);
-                }
+                live::adopt(&live, &viewer_name(req), req.user.id, &session);
                 master(req, &live, &session)
             }
             _ => Err(Fail::BAD),
@@ -271,18 +269,17 @@ pub async fn universal(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
     })())
 }
 
-/// Playback reports keep a viewer's channel open, and `stopped` gives the tuner back.
-pub fn timeline(app: &Shared, req: &Req) {
-    let Some(id) = ["key", "ratingKey"].iter().filter_map(|k| req.get(k)).find_map(|v| {
+/// Playback reports keep a viewer's channel open, and `stopped` gives the tuner back. Reports about anything else are left alone.
+pub fn timeline(app: &Shared, req: &Req) -> Option<R> {
+    let id = ["key", "ratingKey"].iter().filter_map(|k| req.get(k)).find_map(|v| {
         let id = v.strip_prefix(SESSION_PATH).unwrap_or(v).split('/').next()?;
         live::get(app, id).map(|l| l.id.clone())
-    }) else {
-        return;
-    };
+    })?;
     let name = viewer_name(req);
     if req.get("state") == Some("stopped") {
         live::leave(app, &name, req.user.id, None);
     } else if let Some(live) = live::get(app, &id) {
         live.touch(&name, req.user.id, false);
     }
+    Some(req.reply(El::container().a("size", 0)))
 }

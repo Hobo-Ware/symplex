@@ -232,13 +232,18 @@ impl Guide {
         Ok((channels, programmes))
     }
 
+    /// Waits for a guide being written; call off the async threads.
     pub fn forget(&self, lineup: &str) {
-        self.read(|c| {
-            c.execute("DELETE FROM channels WHERE lineup=?1", [lineup])?;
-            c.execute("DELETE FROM programmes WHERE lineup=?1", [lineup])?;
-            c.execute("DELETE FROM sources WHERE lineup=?1", [lineup])?;
-            Ok(())
+        let forgotten = self.connect().and_then(|mut c| {
+            let t = c.transaction()?;
+            t.execute("DELETE FROM channels WHERE lineup=?1", [lineup])?;
+            t.execute("DELETE FROM programmes WHERE lineup=?1", [lineup])?;
+            t.execute("DELETE FROM sources WHERE lineup=?1", [lineup])?;
+            t.commit()
         });
+        if let Err(e) = forgotten {
+            tracing::error!("cannot drop an unused guide: {e}");
+        }
     }
 
     pub fn loaded_at(&self, lineup: &str) -> Option<i64> {

@@ -343,6 +343,9 @@ def check_watching(server, tuner, dvr, work):
     status = server.call("/video/:/transcode/universal/" + lines[0])[0] if lines else 0
     check("universal start plays the same buffer", status == 200, lines[:1])
 
+    reports = [server.call("/:/timeline", params={"key": f"/livetv/sessions/{session}", "ratingKey": session, "state": state, "time": 1000},
+                           headers={"X-Plex-Client-Identifier": "tv-three"})[0] for state in ("playing", "paused")]
+    check("playback reports about a live session are accepted", reports == [200, 200], reports)
     server.call("/:/timeline", params={"key": f"/livetv/sessions/{session}", "state": "stopped"}, headers={"X-Plex-Client-Identifier": "tv-three"})
     for client in ("tv-one", "tv-two"):
         server.call("/:/timeline", params={"key": f"/livetv/sessions/{session}", "state": "stopped"}, headers={"X-Plex-Client-Identifier": client})

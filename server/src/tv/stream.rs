@@ -251,8 +251,10 @@ async fn through_ffmpeg(feed: &Feed, url: &str) -> Result<(), Problem> {
     }
     // The list keeps a playlist from naming files or other local inputs.
     let protocols = "http,https,tcp,tls,crypto,udp,rtp,rtsp,hls,httpproxy";
+    // RTSP is not a plain protocol to ffmpeg and takes its own name for the same limit.
+    let timeout = if url.starts_with("rtsp:") { "-timeout" } else { "-rw_timeout" };
     let mut child = tokio::process::Command::new(&*crate::play::FFMPEG)
-        .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", protocols, "-rw_timeout", "10000000", "-i"])
+        .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", protocols, timeout, "10000000", "-i"])
         .arg(url)
         .args(["-map", "0:v?", "-map", "0:a?", "-c", "copy", "-f", "mpegts", "pipe:1"])
         .stdin(Stdio::null())

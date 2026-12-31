@@ -10,6 +10,7 @@ use crate::model::{Id, Library, kind};
 use crate::util;
 use parking_lot::Mutex;
 use serde_json::json;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,6 +28,9 @@ const GAP: Duration = Duration::from_secs(8);
 const SMALLEST: u64 = 188 * 500;
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 const GRAB_FOLDER: &str = ".grab";
+const OPEN_AGAIN: Duration = Duration::from_secs(5);
+/// A schedule change rarely moves a programme further than this, so within it the showing is still the same one.
+const SHIFT: i64 = 3600;
 
 /// One showing a rule will record, or cannot.
 #[derive(Debug, Clone)]
@@ -115,7 +119,7 @@ fn showings(app: &Shared, rule: &Subscription, now: i64) -> Vec<Airing> {
 fn wants(app: &Shared, config: &Config, now: i64) -> (Vec<Want>, Vec<Airing>) {
     let listed = config.listed(app.tv.guide(app), None);
     let (mut wants, mut airings) = (Vec::new(), Vec::new());
-    let mut tried = HashSet::new();
+    let mut tried = Vec::new();
     let (mut recorded, mut in_part) = (HashSet::new(), HashSet::new());
     for g in &config.grabs {
         if g.status == Status::InProgress {
@@ -123,7 +127,8 @@ fn wants(app: &Shared, config: &Config, now: i64) -> (Vec<Want>, Vec<Airing>) {
                 subscription: g.subscription,
                 rank: 0,
                 guid: g.airing.guid.clone(),
-                start: g.airing.start,
+                start: g.begin,
+                stop: g.end,
                 begin: g.begin,
                 end: g.end,
                 options: vec![(g.device, g.channel.clone())],
@@ -133,13 +138,14 @@ fn wants(app: &Shared, config: &Config, now: i64) -> (Vec<Want>, Vec<Airing>) {
             airings.push(g.airing.clone());
             continue;
         }
-        tried.insert((g.airing.guid.as_str(), g.airing.start));
+        tried.push(&g.airing);
         if g.partial || g.status != Status::Complete { in_part.insert(g.airing.guid.as_str()) } else { recorded.insert(g.airing.guid.as_str()) };
     }
     for (rank, rule) in config.ranked().into_iter().enumerate() {
         let (before, after) = (padding(&rule.prefs, "start"), padding(&rule.prefs, "end"));
         for a in showings(app, rule, now) {
-            let done = recorded.contains(a.guid.as_str()) || tried.contains(&(a.guid.as_str(), a.start));
+            let same = |t: &&Airing| t.guid == a.guid && t.channel == a.channel && (t.start - a.start).abs() <= SHIFT;
+            let done = recorded.contains(a.guid.as_str()) || tried.iter().any(same);
             let too_late = !switch(&rule.prefs, "recordPartials", true) && now > a.start + TOLERATED;
             let repeat = switch(&rule.prefs, "onlyNewAirings", false) && a.repeat;
             if done || too_late || repeat || a.stop + after <= now {
@@ -154,6 +160,7 @@ fn wants(app: &Shared, config: &Config, now: i64) -> (Vec<Want>, Vec<Airing>) {
                 rank: rank + 1,
                 guid: a.guid.clone(),
                 start: a.start,
+                stop: a.stop,
                 begin: a.start - before,
                 end: a.stop + after,
                 options,
@@ -224,14 +231,17 @@ fn start(app: &Shared, id: u32) {
     let control = Arc::new(Control::default());
     let Some(end) = app.tv.config.read().grabs.iter().find(|g| g.id == id).map(|g| g.end) else { return };
     control.end.store(end, Ordering::Relaxed);
-    if app.tv.recorder.running.lock().insert(id, control.clone()).is_some() {
-        return;
-    }
+    match app.tv.recorder.running.lock().entry(id) {
+        Entry::Occupied(_) => return,
+        Entry::Vacant(free) => free.insert(control.clone()),
+    };
     let app = app.clone();
+    // The entry stays until the file is in the library, so a recording is never handled twice at once.
     tokio::spawn(async move {
         record(&app, id, &control).await;
+        let finishing = app.clone();
+        let _ = tokio::task::spawn_blocking(move || finish(&finishing, id)).await;
         app.tv.recorder.running.lock().remove(&id);
-        changed(&app);
     });
 }
 
@@ -239,6 +249,24 @@ fn start(app: &Shared, id: u32) {
 pub fn cancel(app: &Shared, id: u32) {
     if let Some(control) = app.tv.recorder.running.lock().get(&id) {
         control.stop.store(true, Ordering::Relaxed);
+    }
+    update(app, id, |g| g.ended = Some(true));
+}
+
+/// Moves the end of running recordings when a newer guide says the programme now ends at another time.
+pub fn follow(app: &Shared) {
+    let running: Vec<Grab> = app.tv.config.read().grabs.iter().filter(|g| g.status == Status::InProgress && g.ended.is_none()).cloned().collect();
+    for grab in running {
+        let old = &grab.airing;
+        let showings = app.tv.guide(app).upcoming(&old.guid, false, util::now());
+        let near = showings.into_iter().filter(|a| a.lineup == old.lineup && a.channel == old.channel && (a.start - old.start).abs() <= SHIFT);
+        let Some(new) = near.min_by_key(|a| (a.start - old.start).abs()).filter(|a| a.stop != old.stop) else { continue };
+        let after = app.tv.config.read().subscriptions.iter().find(|r| r.id == grab.subscription).map_or(0, |r| padding(&r.prefs, "end"));
+        let end = new.stop + after;
+        if let Some(control) = app.tv.recorder.running.lock().get(&grab.id) {
+            control.end.store(end, Ordering::Relaxed);
+        }
+        update(app, grab.id, |g| (g.airing, g.end) = (new, end));
     }
 }
 
@@ -256,19 +284,15 @@ pub fn repad(app: &Shared, rule: &Subscription) {
     }
 }
 
-/// Starts what is due and picks up what a stopped server left unfinished.
+/// Starts what is due and picks up what a stopped server or an unreachable library left unfinished.
 pub fn tick(app: &Shared) {
     let now = util::now();
-    let waiting: Vec<(u32, i64)> = {
+    let waiting: Vec<u32> = {
         let running = app.tv.recorder.running.lock();
-        app.tv.config.read().grabs.iter().filter(|g| g.status == Status::InProgress && !running.contains_key(&g.id)).map(|g| (g.id, g.end)).collect()
+        app.tv.config.read().grabs.iter().filter(|g| g.status == Status::InProgress && !running.contains_key(&g.id)).map(|g| g.id).collect()
     };
-    for (id, end) in waiting {
-        if now < end {
-            start(app, id);
-        } else {
-            finish(app, id, true, false);
-        }
+    for id in waiting {
+        start(app, id);
     }
     for s in scheduled(app).iter().filter(|s| !s.active && s.begin <= now && now < s.end) {
         if let Some(id) = create(app, s) {
@@ -287,19 +311,26 @@ fn library_root(app: &Shared, grab: &Grab) -> Option<String> {
 
 /// The file a recording grows in, inside a folder the scanner does not look into.
 fn working_file(app: &Shared, grab: &Grab) -> Result<PathBuf, String> {
-    let stored = if grab.file.is_empty() {
-        let root = library_root(app, grab).ok_or("the library it records into is gone")?;
-        if !app.real_path(&root).is_dir() {
-            return Err("the library folder cannot be reached".into());
-        }
-        format!("{root}/{GRAB_FOLDER}/{}/{}.ts", grab.uuid, naming::place(&grab.airing).1)
-    } else {
-        grab.file.clone()
-    };
+    let root = library_root(app, grab).ok_or("the library it records into is gone")?;
+    // Creating folders under a missing mount would fill the disk that holds the mount point.
+    if !app.real_path(&root).is_dir() {
+        return Err("the library folder cannot be reached".into());
+    }
+    let stored = if grab.file.is_empty() { format!("{root}/{GRAB_FOLDER}/{}/{}.ts", grab.uuid, naming::place(&grab.airing).1) } else { grab.file.clone() };
     let real = app.real_path(&stored);
     std::fs::create_dir_all(real.parent().ok_or("the recording has no folder")?).map_err(|e| e.to_string())?;
     update(app, grab.id, |g| g.file = stored);
     Ok(real)
+}
+
+async fn open(app: &Shared, id: u32) -> Result<(tokio::fs::File, u64), String> {
+    let grab = app.tv.config.read().grabs.iter().find(|g| g.id == id).cloned().ok_or("the recording is gone")?;
+    let path = working_file(app, &grab)?;
+    let file = tokio::fs::OpenOptions::new().create(true).append(true).open(&path).await.map_err(|e| e.to_string())?;
+    // A crash can leave half a packet at the end.
+    let size = file.metadata().await.map_err(|e| e.to_string())?.len() / 188 * 188;
+    file.set_len(size).await.map_err(|e| e.to_string())?;
+    Ok((file, size))
 }
 
 fn update(app: &Shared, id: u32, change: impl FnOnce(&mut Grab)) {
@@ -364,26 +395,36 @@ fn notify(app: &Shared, grab: &Grab, state: &str) {
     app.emit("media.grab", json!({ "NotificationContainer": { "type": "media.grab", "size": 1, "MediaGrabOperation": [entry] } }));
 }
 
+/// Writes the broadcast to disk until the recording's end, then notes how it went.
 async fn record(app: &Shared, id: u32, control: &Control) {
     let Some(grab) = app.tv.config.read().grabs.iter().find(|g| g.id == id).cloned() else { return };
-    let opened = async {
-        let path = working_file(app, &grab)?;
-        let mut file = tokio::fs::OpenOptions::new().create(true).append(true).open(&path).await.map_err(|e| e.to_string())?;
-        // A crash can leave half a packet at the end.
-        let size = file.metadata().await.map_err(|e| e.to_string())?.len() / 188 * 188;
-        file.set_len(size).await.map_err(|e| e.to_string())?;
-        file.flush().await.map_err(|e| e.to_string())?;
-        Ok::<_, String>((file, size))
-    };
-    let (mut file, mut size) = match opened.await {
-        Ok(opened) => opened,
-        Err(why) => {
-            tracing::error!("cannot record {}: {why}", grab.airing.title);
-            update(app, id, |g| (g.status, g.error) = (Status::Error, why));
-            return;
+    if grab.ended.is_some() {
+        return;
+    }
+    if util::now() >= grab.end {
+        update(app, id, |g| (g.partial, g.ended) = (true, Some(false)));
+        return;
+    }
+    let shown = Shown::new(app, &grab);
+    let stopped = || control.stop.load(Ordering::Relaxed) || shown.cancelled.load(Ordering::Relaxed);
+    let mut failed = false;
+    let (mut file, mut size) = loop {
+        match open(app, id).await {
+            Ok(opened) => break opened,
+            Err(why) => {
+                if !std::mem::replace(&mut failed, true) {
+                    tracing::error!("cannot record {}: {why}", grab.airing.title);
+                    update(app, id, |g| g.error = why);
+                }
+                if stopped() || util::now() >= control.end.load(Ordering::Relaxed) {
+                    update(app, id, |g| (g.partial, g.ended) = (true, Some(stopped())));
+                    return;
+                }
+                tokio::time::sleep(OPEN_AGAIN).await;
+            }
         }
     };
-    let shown = Shown::new(app, &grab);
+    update(app, id, |g| g.error.clear());
     let airing = grab.airing.clone();
     // Taking up a file again means something is missing from the middle.
     let mut partial = grab.partial || size > 0;
@@ -394,7 +435,7 @@ async fn record(app: &Shared, id: u32, control: &Control) {
     loop {
         let now = util::now();
         let end = control.end.load(Ordering::Relaxed);
-        if now >= end || control.stop.load(Ordering::Relaxed) || shown.cancelled.load(Ordering::Relaxed) {
+        if now >= end || stopped() {
             break;
         }
         if lease.as_ref().is_none_or(|l| l.0.lost()) {
@@ -410,7 +451,8 @@ async fn record(app: &Shared, id: u32, control: &Control) {
         match tokio::time::timeout(Duration::from_millis(500), feed.recv()).await {
             Ok(Ok(chunk)) => {
                 let first = heard_at == 0;
-                partial |= if first { now > airing.start + TOLERATED } else { heard.elapsed() > GAP && now < airing.stop };
+                let stop = control.end.load(Ordering::Relaxed).min(airing.stop);
+                partial |= if first { now > airing.start + TOLERATED } else { heard.elapsed() > GAP && now < stop };
                 if let Err(e) = file.write_all(&chunk).await {
                     tracing::error!("cannot write the recording of {}: {e}", airing.title);
                     update(app, id, |g| g.error = e.to_string());
@@ -419,7 +461,7 @@ async fn record(app: &Shared, id: u32, control: &Control) {
                 size += chunk.len() as u64;
                 (heard_at, heard) = (now, Instant::now());
             }
-            Ok(Err(RecvError::Lagged(_))) => partial = true,
+            Ok(Err(RecvError::Lagged(_))) => partial |= now > airing.start && now < airing.stop,
             Ok(Err(RecvError::Closed)) => lease = None,
             Err(_) => {}
         }
@@ -433,24 +475,30 @@ async fn record(app: &Shared, id: u32, control: &Control) {
     drop(lease);
     let _ = file.flush().await;
     drop(file);
-    partial |= heard_at < airing.stop - TOLERATED;
-    let cancelled = control.stop.load(Ordering::Relaxed) || shown.cancelled.load(Ordering::Relaxed);
-    finish(app, id, partial, cancelled);
+    // A newer guide may have moved the programme's end while it was being recorded.
+    let stop = app.tv.config.read().grabs.iter().find(|g| g.id == id).map_or(airing.stop, |g| g.airing.stop);
+    partial |= heard_at < stop - TOLERATED;
+    let cancelled = stopped();
+    update(app, id, |g| (g.partial, g.size, g.ended) = (partial, size, Some(cancelled)));
 }
 
-fn free_name(folder: &Path, stem: &str, partial: bool) -> String {
+/// Claims a name no other file has, by creating it.
+fn free_name(folder: &Path, stem: &str, partial: bool) -> std::io::Result<String> {
     let mark = if partial { " [partial]" } else { "" };
     let mut name = format!("{stem}{mark}.ts");
     let mut n = 2;
-    while folder.join(&name).exists() {
-        name = format!("{stem}{mark} [{n}].ts");
+    loop {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(folder.join(&name)) {
+            Ok(_) => return Ok(name),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => name = format!("{stem}{mark} [{n}].ts"),
+            Err(e) => return Err(e),
+        }
         n += 1;
     }
-    name
 }
 
 /// Moves the finished file into the library and records the outcome.
-fn finish(app: &Shared, id: u32, partial: bool, cancelled: bool) {
+fn finish(app: &Shared, id: u32) {
     let found = {
         let config = app.tv.config.read();
         config.grabs.iter().find(|g| g.id == id).map(|g| {
@@ -459,6 +507,14 @@ fn finish(app: &Shared, id: u32, partial: bool, cancelled: bool) {
         })
     };
     let Some((grab, rule)) = found else { return };
+    let (partial, cancelled) = (grab.partial, grab.ended == Some(true));
+    if grab.status != Status::InProgress {
+        return;
+    }
+    // With the library out of reach the file cannot be judged or moved, so this is tried again.
+    if !grab.file.is_empty() && library_root(app, &grab).is_some_and(|root| !app.real_path(&root).is_dir()) {
+        return;
+    }
     let working = (!grab.file.is_empty()).then(|| app.real_path(&grab.file));
     let size = working.as_ref().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
     let kept = size >= SMALLEST && (!partial || rule.is_none_or(|r| r.1));
@@ -514,10 +570,13 @@ fn publish(app: &Shared, grab: &Grab, from: &Path, partial: bool) -> Result<Stri
     let (folder, stem) = naming::place(&grab.airing);
     let real_folder = app.real_path(&format!("{root}/{folder}"));
     std::fs::create_dir_all(&real_folder).map_err(|e| e.to_string())?;
-    let name = free_name(&real_folder, &stem, partial);
+    let name = free_name(&real_folder, &stem, partial).map_err(|e| e.to_string())?;
     let to = real_folder.join(&name);
     if std::fs::rename(from, &to).is_err() {
-        std::fs::copy(from, &to).map_err(|e| format!("the recording could not be moved into the library: {e}"))?;
+        std::fs::copy(from, &to).map_err(|e| {
+            let _ = std::fs::remove_file(&to);
+            format!("the recording could not be moved into the library: {e}")
+        })?;
     }
     Ok(format!("{root}/{folder}/{name}"))
 }

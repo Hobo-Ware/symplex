@@ -8,6 +8,8 @@ use crate::http::{Fail, R, Req, empty};
 use crate::util;
 use http::Method;
 
+const LONGEST_SCAN: std::time::Duration = std::time::Duration::from_secs(600);
+
 const BUILT_IN: [(&str, &str, &str); 4] =
     [("HDHomerun", "hdhomerun", "livetv"), ("Stream", "stream", "stream"), ("Download", "download", "download"), ("Remote", "tunerservice", "livetv")];
 
@@ -78,7 +80,10 @@ fn keep(device: &mut Device, found: tuner::Found) {
     device.model_number = found.model_number;
     device.tuners = found.tuners;
     device.sources = found.sources;
-    device.channels = found.channels;
+    // A tuner in the middle of a scan or a playlist served half way answers with nothing.
+    if !found.channels.is_empty() {
+        device.channels = found.channels;
+    }
     device.last_seen = util::now();
 }
 
@@ -132,7 +137,19 @@ async fn scan(app: &Shared, req: &Req, id: u32) -> R {
         }
     }
     if start {
-        refresh(app, id).await?;
+        if hdhomerun && tuner::scanning(&uri).await {
+            let app = app.clone();
+            // The channel list is only complete once the tuner has finished looking.
+            tokio::spawn(async move {
+                let began = std::time::Instant::now();
+                while tuner::scanning(&uri).await && began.elapsed() < LONGEST_SCAN {
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
+                let _ = refresh(&app, id).await;
+            });
+        } else {
+            refresh(app, id).await?;
+        }
     }
     req.reply(El::container().a("message", "").a("size", 0).a("status", 0))
 }
@@ -211,6 +228,10 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             .filter(|g| protocol.is_none_or(|p| p == g.2))
             .map(|(t, id, p)| El::new("MediaGrabber").a("title", *t).a("identifier", format!("tv.plex.grabbers.{id}")).a("protocol", *p));
         return req.list(El::container(), "MediaGrabber", list.collect());
+    }
+    // Apps ask for the tuners at start-up whoever is signed in, and one without rights gets an empty list.
+    if path == ["devices"] && get && !req.user.admin {
+        return req.reply(El::container().a("size", 0));
     }
     req.admin()?;
     match path {

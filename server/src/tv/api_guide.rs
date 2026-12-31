@@ -27,6 +27,11 @@ async fn known(app: &Shared, lineup: &str) -> Result<(), Fail> {
         if let Some(loading) = load_guide(app, lineup) {
             let _ = tokio::time::timeout(WAIT_FOR_GUIDE, loading).await;
         }
+        // Another request may already be reading it.
+        let waited = std::time::Instant::now();
+        while app.tv.loads.lock().contains_key(lineup) && waited.elapsed() < WAIT_FOR_GUIDE {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
     }
     app.tv.guide(app).loaded_at(lineup).map(|_| ()).ok_or(Fail::MISSING)
 }

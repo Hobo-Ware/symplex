@@ -1,7 +1,7 @@
 //! `/media/subscriptions/...`: the recording rules and what they are about to record.
 
 use super::api_guide::{programme, provider_name};
-use super::config::{self, Grab, Map, Status, Subscription};
+use super::config::{self, Listed, Grab, Map, Status, Subscription};
 use super::guide::{self, Airing};
 use super::record::{self, Scheduled};
 use super::{api_dvrs, bracketed, number, tuner};
@@ -11,6 +11,7 @@ use crate::http::{Fail, R, Req, empty};
 use crate::model::{Id, kind};
 use crate::util;
 use http::{Method, StatusCode};
+use std::collections::HashMap;
 
 const OUR_GUID: &str = "tv.plex.xmltv://";
 
@@ -23,12 +24,18 @@ pub fn showing_id(s: &Scheduled) -> String {
     util::sha1_hex(format!("{}|{}|{}", s.subscription, s.airing.guid, s.airing.start))
 }
 
-fn metadata(app: &Shared, airing: &Airing, device: u32, channel: &str, now: i64) -> El {
-    let config = app.tv.config.read();
-    let listed = config.listed(app.tv.guide(app), None);
-    let found = listed.iter().enumerate().find(|(_, l)| l.device == device && l.channel.identifier == channel);
-    let dvr = config.device(device).map_or(0, |d| d.dvr);
-    programme(&provider_name(dvr), airing, found, now)
+/// The channels and tuners as they are now, read once per answer however many recordings it lists.
+struct Known {
+    listed: Vec<Listed>,
+    /// DVR and grabber of each device.
+    devices: HashMap<u32, (u32, String)>,
+}
+
+impl Known {
+    fn of(app: &Shared) -> Known {
+        let config = app.tv.config.read();
+        Known { listed: config.listed(app.tv.guide(app), None), devices: config.devices.iter().map(|d| (d.id, (d.dvr, d.grabber.clone()))).collect() }
+    }
 }
 
 struct Operation<'a> {
@@ -42,23 +49,24 @@ struct Operation<'a> {
     message: &'a str,
 }
 
-fn operation(app: &Shared, o: Operation, now: i64) -> El {
+fn operation(known: &Known, o: Operation, now: i64) -> El {
     let (device, channel) = o.tuner.unwrap_or((0, ""));
-    let grabber = app.tv.config.read().device(device).map_or_else(|| tuner::HDHOMERUN.to_owned(), |d| d.grabber.clone());
+    let (dvr, grabber) = known.devices.get(&device).map_or((0, tuner::HDHOMERUN), |d| (d.0, d.1.as_str()));
+    let found = known.listed.iter().enumerate().find(|(_, l)| l.device == device && l.channel.identifier == channel);
     El::new("MediaGrabOperation")
         .a("mediaSubscriptionID", o.subscription)
         .a("id", o.id.clone())
         .a("key", format!("/media/grabbers/operations/{}", o.id))
-        .a("grabberIdentifier", grabber)
+        .a("grabberIdentifier", grabber.to_owned())
         .a("grabberProtocol", "livetv")
         .a("status", o.status)
         .a("percent", o.percent)
         .a("currentSize", o.size)
         .non_empty("message", o.message)
-        .json_object("Metadata", metadata(app, o.airing, device, channel, now))
+        .json_object("Metadata", programme(&provider_name(dvr), o.airing, found, now))
 }
 
-fn of_grab(app: &Shared, g: &Grab, now: i64) -> El {
+fn of_grab(known: &Known, g: &Grab, now: i64) -> El {
     let status = match g.status {
         Status::InProgress => "inprogress",
         Status::Complete => "complete",
@@ -80,10 +88,10 @@ fn of_grab(app: &Shared, g: &Grab, now: i64) -> El {
         size: g.size,
         message: if g.partial && g.status != Status::InProgress && g.error.is_empty() { "Part of the programme is missing." } else { &g.error },
     };
-    operation(app, o, now)
+    operation(known, o, now)
 }
 
-fn of_showing(app: &Shared, s: &Scheduled, now: i64) -> El {
+fn of_showing(known: &Known, s: &Scheduled, now: i64) -> El {
     let o = Operation {
         subscription: s.subscription,
         id: showing_id(s),
@@ -94,11 +102,11 @@ fn of_showing(app: &Shared, s: &Scheduled, now: i64) -> El {
         size: 0,
         message: if s.tuner.is_some() { "" } else { "Every tuner is taken by a recording with a higher priority." },
     };
-    operation(app, o, now)
+    operation(known, o, now)
 }
 
 /// Recordings under way and to come, of one rule or of all, with past ones when `history` is asked for.
-fn operations(app: &Shared, rule: Option<u32>, history: bool) -> Vec<El> {
+fn operations(app: &Shared, known: &Known, rule: Option<u32>, history: bool) -> Vec<El> {
     let now = util::now();
     let plan = record::scheduled(app);
     let grabs: Vec<Grab> = app
@@ -110,8 +118,8 @@ fn operations(app: &Shared, rule: Option<u32>, history: bool) -> Vec<El> {
         .filter(|g| rule.is_none_or(|r| g.subscription == r) && (history || g.status == Status::InProgress))
         .cloned()
         .collect();
-    let mut out: Vec<El> = grabs.iter().map(|g| of_grab(app, g, now)).collect();
-    out.extend(plan.iter().filter(|s| !s.active && rule.is_none_or(|r| s.subscription == r)).map(|s| of_showing(app, s, now)));
+    let mut out: Vec<El> = grabs.iter().map(|g| of_grab(known, g, now)).collect();
+    out.extend(plan.iter().filter(|s| !s.active && rule.is_none_or(|r| s.subscription == r)).map(|s| of_showing(known, s, now)));
     out
 }
 
@@ -150,7 +158,7 @@ fn settings(rule: &Subscription) -> Vec<El> {
         .collect()
 }
 
-fn rule_el(app: &Shared, rule: &Subscription, grabs: bool, history: bool) -> El {
+fn rule_el(app: &Shared, rule: &Subscription, known: Option<&Known>) -> El {
     let (section, path) = {
         let lib = app.store.lib.read();
         let section = lib.section(rule.section);
@@ -178,8 +186,8 @@ fn rule_el(app: &Shared, rule: &Subscription, grabs: bool, history: bool) -> El 
     let hints = hints_el(rule);
     el.add_list(if hints.tag == "Video" { "Video" } else { "Directory" }, vec![hints]);
     el.add_list("Setting", settings(rule));
-    if grabs {
-        el.add_list("MediaGrabOperation", operations(app, Some(rule.id), history));
+    if let Some(known) = known {
+        el.add_list("MediaGrabOperation", operations(app, known, Some(rule.id), true));
     }
     el
 }
@@ -190,7 +198,7 @@ fn found(app: &Shared, id: u32) -> Result<Subscription, Fail> {
 
 fn answer(app: &Shared, req: &Req, id: u32, grabs: bool) -> R {
     let rule = found(app, id)?;
-    req.list(El::container(), "MediaSubscription", vec![rule_el(app, &rule, grabs, grabs)])
+    req.list(El::container(), "MediaSubscription", vec![rule_el(app, &rule, grabs.then(|| Known::of(app)).as_ref())])
 }
 
 /// The library and folder recordings of this kind go to.
@@ -392,12 +400,12 @@ pub fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             if rules.is_empty() {
                 return req.reply(El::container().a("size", 0));
             }
-            let grabs = req.flag("includeGrabs");
-            req.list(El::container(), "MediaSubscription", rules.iter().map(|r| rule_el(app, r, grabs, grabs)).collect())
+            let known = req.flag("includeGrabs").then(|| Known::of(app));
+            req.list(El::container(), "MediaSubscription", rules.iter().map(|r| rule_el(app, r, known.as_ref())).collect())
         }
         ["scheduled"] if get => {
             allowed()?;
-            let list = operations(app, None, false);
+            let list = operations(app, &Known::of(app), None, false);
             if list.is_empty() {
                 return req.reply(El::container().a("size", 0));
             }
