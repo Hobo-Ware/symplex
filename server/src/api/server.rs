@@ -62,7 +62,7 @@ pub fn capabilities(app: &App) -> El {
     El::container()
         .a("allowCameraUpload", false)
         .a("allowChannelAccess", true)
-        .a("allowMediaDeletion", app.prefs.flag("allowMediaDeletion"))
+        .opt("allowMediaDeletion", app.prefs.flag("allowMediaDeletion").then_some(true))
         .a("allowSharing", true)
         .a("allowSync", false)
         .a("allowTuners", true)
@@ -380,7 +380,7 @@ fn typed(el: El, key: &'static str, kind: &str, value: &str) -> El {
     }
 }
 
-fn preferences(app: &Shared, req: &Req, rest: &[&str]) -> R {
+pub fn preferences(app: &Shared, req: &Req, rest: &[&str]) -> R {
     req.admin()?;
     match (&req.method, rest) {
         (&Method::GET, []) => req.list(El::container(), "Setting", prefs::DEFINITIONS.iter().map(|d| setting_el(app, d)).collect()),

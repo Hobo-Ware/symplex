@@ -3,6 +3,7 @@ mod collections;
 mod fields;
 mod items;
 mod managed;
+mod misc;
 mod playlists;
 mod queues;
 mod sections;
@@ -11,6 +12,7 @@ mod users;
 mod watch;
 
 pub use collections::{is_smart, members};
+pub use misc::bookmarks;
 pub use playlists::{element as playlist_element, may_see, owner as playlist_owner};
 pub use uri::resolve_uri;
 
@@ -128,8 +130,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ["library", "collections", id] if delete => number(id).and_then(|id| items::delete_collection(app, req, id)),
         ["library", "collections" | "metadata", id, "items"] if put => number(id).and_then(|id| collections::add_items(app, req, id)),
         ["library", "collections" | "metadata", id, "items", member] if delete || put => match (number(id), number(member)) {
-            (Ok(id), Ok(member)) if delete => collections::remove_item(app, req, id, member),
-            (Ok(id), Ok(member)) => collections::move_item(app, req, id, member),
+            (Ok(id), Ok(member)) => collections::remove_item(app, req, id, member),
             _ => Err(Fail::MISSING),
         },
         ["library", "collections" | "metadata", id, "items", member, "move"] if put => match (number(id), number(member)) {
@@ -178,9 +179,8 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
             _ => Err(Fail::MISSING),
         },
         ["playlists", id, "items", entry] if get => number(id).and_then(|id| playlists::rows(app, req, id, Some(entry))),
-        ["playlists", id, "items", entry] if delete || put => match (number(id), number(entry)) {
-            (Ok(id), Ok(entry)) if delete => playlists::remove(app, req, id, entry),
-            (Ok(id), Ok(entry)) => playlists::shift(app, req, id, entry),
+        ["playlists", id, "items", entry] if delete => match (number(id), number(entry)) {
+            (Ok(id), Ok(entry)) => playlists::remove(app, req, id, entry),
             _ => Err(Fail::MISSING),
         },
         ["playlists", id, "items", entry, "move"] if put => match (number(id), number(entry)) {
@@ -192,6 +192,12 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
             Ok(id) => playlists::composite(app, req, id).await,
             Err(f) => Err(f),
         },
+        ["library", "metadata", id, "marker"] if post => number(id).and_then(|id| misc::add_marker(app, req, id)),
+        ["library", "metadata", id, "marker", marker] if put => number(id).and_then(|id| misc::change_marker(app, req, id, marker)),
+        ["library", "metadata", id, "marker", marker] if delete => number(id).and_then(|id| misc::remove_marker(app, req, id, marker)),
+        ["library", "caches"] if delete => misc::clear_caches(app, req).await,
+        ["log"] if put || post => misc::log(req),
+        [":", "settings"] if req.method == Method::PATCH => misc::patch_settings(app, req),
         ["playQueues"] if req.method == Method::POST => queues::create(app, req),
         ["playQueues", id] => match number(id) {
             Ok(id) if get => queues::show(app, req, id),

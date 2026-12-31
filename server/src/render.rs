@@ -421,6 +421,14 @@ impl<'a> View<'a> {
                 m.json_object("Attributes", El::new("Attributes").a("id", g.id))
             })
             .collect();
+        let mut markers: Vec<El> = markers;
+        markers.extend(crate::edit::bookmarks(self.lib, self.account, i).into_iter().map(|b| {
+            El::new("Marker")
+                .a("type", "bookmark")
+                .a("startTimeOffset", b.start)
+                .a("endTimeOffset", b.end)
+                .json_object("Attributes", El::new("Attributes").a("id", b.id))
+        }));
         el.add_list("Marker", markers);
     }
 

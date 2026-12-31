@@ -10,6 +10,7 @@ mod web;
 pub(crate) use details::{item_definitions, section_definitions};
 pub(crate) use images::{image_reply, item_image, load, resolve, sniff, stored_url};
 pub(crate) use library::{section_el, select};
+pub(crate) use server::preferences;
 
 use crate::app::Shared;
 use crate::http::{Fail, R, Req, Response, parse_query};
