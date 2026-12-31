@@ -229,10 +229,13 @@ fn video_window(job: &Job, v: &VideoPlan, seek: f64) -> (f64, Align) {
         let keep_from = job.keyframes.map(|_| 0.0);
         return (0.0, Align { lag: 0.0, keep_from });
     }
-    let half = 0.5 / exact_rate(v.fps);
+    let rate = exact_rate(v.fps);
+    let half = 0.5 / rate;
     let cut = (first_frame(job.video_start, v.fps, seek) - half).max(0.0);
     let open_at = job.keyframes.map_or(cut, |k| k.iter().copied().take_while(|t| *t <= cut).last().unwrap_or(0.0));
-    (open_at, Align { lag: seek - open_at, keep_from: job.keyframes.map(|_| cut - open_at) })
+    // The full frame grid starts at the keyframe, so its times follow from where that frame belongs, not where the file rounded it to.
+    let anchor = job.keyframes.map_or(open_at, |_| job.video_start + ((open_at - job.video_start) * rate).round() / rate);
+    (open_at, Align { lag: seek - anchor, keep_from: job.keyframes.map(|_| cut - anchor) })
 }
 
 fn inputs(args: &mut Args, job: &Job, seek: f64, audio_seek: Option<f64>, copy_times: bool) -> Inputs {
@@ -507,6 +510,9 @@ mod tests {
         let cmd = segmented(&job, &Layout::even(60.0), 5, Path::new("/t")).iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ");
         assert!(cmd.contains("-ss 12.000000 -i /m.mkv -ss 14.016000 -i /m.mkv"), "{cmd}");
         assert!(cmd.contains("fps=24.000000,settb=1/90000,trim=start=2.020833,setpts=PTS-(2.016000)/TB") && cmd.contains("-map 1:1"), "{cmd}");
+        let rounded = Job { keyframes: Some(&[0.0, 12.001, 30.0]), ..job };
+        let cmd = segmented(&rounded, &Layout::even(60.0), 5, Path::new("/t")).iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ");
+        assert!(cmd.contains("-ss 12.001000 -i /m.mkv") && cmd.contains("trim=start=2.020833,setpts=PTS-(2.016000)/TB"), "{cmd}");
     }
 
     #[test]
