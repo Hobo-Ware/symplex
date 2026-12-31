@@ -3,6 +3,7 @@ mod burn;
 mod command;
 mod companion;
 mod decide;
+mod downloads;
 mod engine;
 mod events;
 mod files;
@@ -24,7 +25,7 @@ mod tools;
 mod universal;
 
 use crate::app::Shared;
-use crate::http::{R, Req};
+use crate::http::{Fail, R, Req};
 
 #[derive(Default)]
 pub struct State {
@@ -32,12 +33,14 @@ pub struct State {
     pictures: photo::Memory,
     sessions: sessions::Sessions,
     players: companion::Players,
+    downloads: downloads::Downloads,
     closing: tokio::sync::watch::Sender<bool>,
 }
 
 /// Clears up after a run of the server that did not end cleanly.
 pub fn start(app: &Shared) {
     engine::clear_leftovers(&app.dirs.transcode);
+    downloads::clear(app);
 }
 
 /// Stops every conversion before the server exits.
@@ -77,7 +80,27 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ("GET", [":", "eventsource", "notifications"]) => events::stream(app, req),
         ("GET", ["clients"]) => companion::clients(app, req).await,
         ("GET" | "POST", ["player", _, ..]) => companion::forward(app, req).await,
+        (_, ["downloadQueue", rest @ ..]) => download_queue(app, req, rest).await,
         ("DELETE", ["transcode", "sessions", key]) => universal::stop(app, req, Some(key)),
         _ => return None,
     })
+}
+
+async fn download_queue(app: &Shared, req: &Req, path: &[&str]) -> R {
+    let method = req.method.as_str();
+    let Some((queue, rest)) = path.split_first() else {
+        return if method == "POST" { downloads::create(app, req) } else { Err(Fail::MISSING) };
+    };
+    let queue: u32 = queue.parse().map_err(|_| Fail::MISSING)?;
+    match (method, rest) {
+        ("GET", []) => downloads::show(app, req, queue),
+        ("POST", ["add"]) => downloads::add(app, req, queue),
+        ("GET", ["items"]) => downloads::items(app, req, queue, None),
+        ("GET", ["items", ids]) => downloads::items(app, req, queue, Some(ids)),
+        ("DELETE", ["items", ids]) => downloads::remove(app, req, queue, ids),
+        ("POST", ["items", ids, "restart"]) => downloads::restart(app, req, queue, ids),
+        ("GET", ["item", id, "decision"]) => downloads::decision(app, req, queue, id),
+        ("GET", ["item", id, "media"]) => downloads::media(app, req, queue, id).await,
+        _ => Err(Fail::MISSING),
+    }
 }

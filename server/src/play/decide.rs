@@ -53,6 +53,8 @@ pub struct Wish {
     pub hevc_allowed: bool,
     pub tone_mapping: bool,
     pub remux_only: bool,
+    /// For a file the client keeps, which it describes with its `static` targets.
+    pub offline: bool,
 }
 
 impl Default for Wish {
@@ -75,6 +77,7 @@ impl Default for Wish {
             hevc_allowed: false,
             tone_mapping: true,
             remux_only: false,
+            offline: false,
         }
     }
 }
@@ -507,7 +510,7 @@ fn subtitle_plan(facts: &Facts, wish: &Wish, container: &str, codecs: &Codecs) -
 
 fn conversion(facts: &Facts, wish: &Wish, profile: &Profile) -> Result<Conversion, String> {
     let media = facts.media_kind();
-    let target = profile.target(media, wish.protocol.name()).ok_or_else(|| format!("the client listed no target for the {} protocol", wish.protocol.name()))?;
+    let target = profile.target(media, wish.protocol.name(), if wish.offline { "static" } else { "streaming" }).ok_or_else(|| format!("the client listed no target for the {} protocol", wish.protocol.name()))?;
     let container = match target.container.as_str() {
         "" if wish.protocol == Protocol::Dash => "mp4",
         "" => "mpegts",

@@ -378,6 +378,18 @@ pub fn segmented(job: &Job, layout: &Layout, first: usize, dir: &Path) -> Vec<Os
 }
 
 /// The command writing one continuous stream to standard output.
+/// The same conversion written to a finished file, with its index at the front so it can be played anywhere.
+pub fn download(job: &Job, out: &Path) -> Vec<OsString> {
+    let mut args = progressive(job, 0.0);
+    args.pop();
+    let fragmented = args.iter().position(|a| a == "-movflags");
+    if let Some(at) = fragmented {
+        args[at + 1] = "+faststart".into();
+    }
+    args.push(out.into());
+    args
+}
+
 pub fn progressive(job: &Job, offset: f64) -> Vec<OsString> {
     let c = job.conversion;
     let mut args = Args::default();

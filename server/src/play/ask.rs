@@ -68,6 +68,7 @@ pub fn wish(app: &App, req: &Req, protocol: Protocol, direct_play_unset: bool) -
         hevc_allowed: setting(app, "TranscoderHEVCEncoding", false),
         tone_mapping: setting(app, "TranscoderToneMapping", true),
         remux_only: setting(app, "TranscoderCanOnlyRemuxVideo", false),
+        offline: req.path == super::downloads::PATH,
     }
 }
 

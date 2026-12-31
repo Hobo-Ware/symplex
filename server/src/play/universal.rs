@@ -54,7 +54,7 @@ fn subtitle_name(stream: &Stream) -> (String, String) {
     (language, name)
 }
 
-async fn spec(app: &Shared, req: &Req, asked: &Asked) -> Result<Spec, Fail> {
+pub async fn spec(app: &Shared, req: &Req, asked: &Asked) -> Result<Spec, Fail> {
     let source = &asked.source;
     let mut conversion = asked.decision.conversion.clone().ok_or(Fail::BAD)?;
     let input = app.real_path(&source.part.file);

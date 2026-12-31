@@ -193,9 +193,9 @@ impl Profile {
         }
     }
 
-    pub fn target(&self, media: Media, protocol: &str) -> Option<&Target> {
+    pub fn target(&self, media: Media, protocol: &str, context: &str) -> Option<&Target> {
         let usable = |t: &&Target| t.media == media && (t.protocol == protocol || (t.protocol.is_empty() && protocol == "http"));
-        self.targets.iter().filter(usable).find(|t| t.context == "streaming").or_else(|| self.targets.iter().find(usable))
+        self.targets.iter().filter(usable).find(|t| t.context == context).or_else(|| self.targets.iter().find(usable))
     }
 
     pub fn smallest(&self, scope: Scope, codec: &str, name: &str) -> Option<i64> {
@@ -264,9 +264,9 @@ mod tests {
             "+add-direct-play-profile(type=videoProfile&container=mp4,mkv&videoCodec=h264&audioCodec=aac&subtitleCodec=srt)",
             "+add-settings(DirectPlayStreamSelection=true)",
         ));
-        let t = p.target(Media::Video, "hls").unwrap();
+        let t = p.target(Media::Video, "hls", "streaming").unwrap();
         assert_eq!((t.container.as_str(), &t.codecs.video, &t.codecs.audio), ("mpegts", &vec!["h264".into(), "hevc".into()], &vec!["aac".into(), "mp3".into(), "ac3".into()]));
-        assert!(p.target(Media::Video, "dash").is_none());
+        assert!(p.target(Media::Video, "dash", "streaming").is_none());
         assert_eq!(p.smallest(Scope::VideoCodec, "h264", "video.width"), Some(1280));
         assert_eq!(p.smallest(Scope::VideoCodec, "hevc", "video.width"), None);
         assert_eq!(p.direct[0].containers, ["mp4", "mkv"]);
@@ -289,8 +289,8 @@ mod tests {
     #[test]
     fn generic_gets_no_targets_and_client_targets_win() {
         assert!(of("Generic", "").targets.is_empty());
-        assert!(of("Chrome", "").target(Media::Video, "hls").is_some());
+        assert!(of("Chrome", "").target(Media::Video, "hls", "streaming").is_some());
         let p = of("Chrome", "add-transcode-target(type=videoProfile&protocol=hls&container=mp4&videoCodec=hevc&audioCodec=aac)");
-        assert_eq!(p.target(Media::Video, "hls").unwrap().container, "mp4");
+        assert_eq!(p.target(Media::Video, "hls", "streaming").unwrap().container, "mp4");
     }
 }
