@@ -196,7 +196,7 @@ async fn choose(app: &App, t: &Target, local_poster: Option<String>, local_art: 
         }
         match pictures::keep(app, item.kind, &item.guid, "posters", source).await {
             Some(kept) if kept.landscape() && item.kind == kind::MOVIE => {
-                if out.art.is_none() {
+                if out.art.is_none() && kept.fits_backdrop() {
                     out.art = pictures::store(app, item.kind, &item.guid, "art", kept.url.rsplit('/').next().unwrap_or("art"), kept.bytes);
                 }
             }

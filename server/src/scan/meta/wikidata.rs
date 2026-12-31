@@ -72,15 +72,31 @@ pub async fn entities(app: &App, wanted: &[String], props: &str, language: &str,
     Ok(out)
 }
 
-/// The introduction of a Wikipedia article.
-pub async fn introduction(app: &App, language: &str, title: &str, fresh: bool) -> Result<String, Offline> {
+#[derive(Default)]
+pub struct Article {
+    pub introduction: String,
+    /// The picture beside the introduction, which is the poster for most films.
+    pub picture: Option<String>,
+}
+
+pub async fn article(app: &App, language: &str, title: &str, fresh: bool) -> Result<Article, Offline> {
     let url = net::url(
         &format!("https://{language}.wikipedia.org/w/api.php"),
-        &[("action", "query"), ("format", "json"), ("prop", "extracts"), ("exintro", "1"), ("explaintext", "1"), ("redirects", "1"), ("titles", title)],
+        &[("action", "query"), ("format", "json"), ("prop", "extracts|pageimages"), ("exintro", "1"), ("explaintext", "1"), ("piprop", "thumbnail"), ("pithumbsize", "1000"), ("pilicense", "any"), ("redirects", "1"), ("titles", title)],
     );
     let found = net::json(app, Get { fresh, ..Get::url(&url) }).await?.unwrap_or_default();
     let page = found["query"]["pages"].as_object().and_then(|p| p.values().next());
-    Ok(page.and_then(|p| p["extract"].as_str()).unwrap_or("").trim().to_owned())
+    Ok(page.map_or_else(Article::default, |p| Article {
+        introduction: p["extract"].as_str().unwrap_or("").trim().to_owned(),
+        picture: p["thumbnail"]["source"].as_str().and_then(|u| u.split('?').next()).map(str::to_owned),
+    }))
+}
+
+/// Actors with the character each one plays. Animated films list theirs as voices.
+fn cast(film: &Value) -> (Vec<String>, Vec<String>) {
+    let id = |v: &Value| v["id"].as_str().unwrap_or("").to_owned();
+    let everyone = claims(film, "P161").chain(claims(film, "P725"));
+    everyone.map(|c| (id(&c["mainsnak"]["datavalue"]["value"]), id(&c["qualifiers"]["P453"][0]["datavalue"]["value"]))).filter(|(actor, _)| !actor.is_empty()).take(20).unzip()
 }
 
 async fn find(app: &App, text: &str, fresh: bool) -> Result<Vec<String>, Offline> {
@@ -163,8 +179,7 @@ impl Provider for Wikidata {
             let directors = ids(&film, "P57", 4);
             let writers = ids(&film, "P58", 6);
             let producers = ids(&film, "P162", 6);
-            let actors = ids(&film, "P161", 20);
-            let roles: Vec<String> = claims(&film, "P161").take(20).map(|c| c["qualifiers"]["P453"][0]["datavalue"]["value"]["id"].as_str().unwrap_or("").to_owned()).collect();
+            let (actors, roles) = cast(&film);
             let genres = ids(&film, "P136", 5);
             let countries = ids(&film, "P495", 3);
             let studios = ids(&film, "P272", 1);
@@ -181,16 +196,16 @@ impl Provider for Wikidata {
                 Some(a) => (q.language.as_str(), Some(a)),
                 None => ("en", film["sitelinks"]["enwiki"]["title"].as_str()),
             };
-            let summary = match article {
-                Some(a) => introduction(app, language, a, q.fresh).await?,
-                None => String::new(),
+            let about = match article {
+                Some(a) => self::article(app, language, a, q.fresh).await?,
+                None => Article::default(),
             };
             let mut guids = vec![format!("wikidata://{id}")];
             guids.extend(strings(&film, "P345").into_iter().take(1).map(|i| format!("imdb://{i}")));
             guids.extend(strings(&film, "P4947").into_iter().take(1).map(|i| format!("tmdb://{i}")));
             Ok(Some(Details {
                 title: localized(&film["labels"], &q.language).to_owned(),
-                summary,
+                summary: about.introduction,
                 year,
                 released,
                 content_rating: names(&ratings).into_iter().next().unwrap_or_default(),
@@ -202,7 +217,7 @@ impl Provider for Wikidata {
                 producers: names(&producers),
                 cast: actors.iter().zip(&roles).map(|(a, r)| Person { name: name(a), role: name(r), thumb: String::new() }).filter(|p| !p.name.is_empty()).collect(),
                 guids,
-                posters: strings(&film, "P3383").into_iter().chain(strings(&film, "P18")).map(|f| picture(&f)).collect(),
+                posters: strings(&film, "P3383").iter().map(|f| picture(f)).chain(about.picture).chain(strings(&film, "P18").iter().map(|f| picture(f))).collect(),
                 logos: strings(&film, "P154").iter().take(1).map(|f| picture(f)).collect(),
                 ..Default::default()
             }))
@@ -226,6 +241,8 @@ mod tests {
         let at = |time: &str, precision| json!({ "rank": "normal", "mainsnak": { "datavalue": { "value": { "time": time, "precision": precision } } } });
         let film = json!({ "claims": { "P577": [at("+1968-05-15T00:00:00Z", 11), at("+1968-00-00T00:00:00Z", 9), at("+1968-04-02T00:00:00Z", 11)] } });
         assert_eq!(release(&film), (Some(1968), util::parse_date("1968-04-02")));
+        let voice = json!({ "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q1" } } }, "qualifiers": { "P453": [{ "datavalue": { "value": { "id": "Q2" } } }] } });
+        assert_eq!(cast(&json!({ "claims": { "P725": [voice] } })), (vec!["Q1".to_owned()], vec!["Q2".to_owned()]));
         assert_eq!(genre("science fiction film"), "Science Fiction");
     }
 }

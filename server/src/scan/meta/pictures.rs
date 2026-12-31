@@ -14,9 +14,20 @@ pub struct Kept {
 }
 
 impl Kept {
+    fn size(&self) -> (u32, u32) {
+        let read = image::ImageReader::new(std::io::Cursor::new(&self.bytes)).with_guessed_format().ok();
+        read.and_then(|r| r.into_dimensions().ok()).unwrap_or_default()
+    }
+
     pub fn landscape(&self) -> bool {
-        let size = image::ImageReader::new(std::io::Cursor::new(&self.bytes)).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok());
-        size.is_some_and(|(w, h)| w * 5 > h * 6)
+        let (width, height) = self.size();
+        width * 5 > height * 6
+    }
+
+    /// Big enough for the whole screen, and not a strip with only the title on it.
+    pub fn fits_backdrop(&self) -> bool {
+        let (width, height) = self.size();
+        self.landscape() && width >= 960 && width * 2 <= height * 5
     }
 }
 
@@ -91,6 +102,17 @@ pub fn ultrablur_of(extra: &mut Extra, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_strips_are_no_backdrop() {
+        let kept = |width, height| {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::GrayImage::new(width, height).write_to(&mut png, image::ImageFormat::Png).unwrap();
+            Kept { url: String::new(), bytes: png.into_inner() }
+        };
+        assert!(kept(1920, 1080).fits_backdrop() && kept(1280, 947).fits_backdrop());
+        assert!(!kept(1268, 156).fits_backdrop() && !kept(400, 225).fits_backdrop() && !kept(1000, 1500).fits_backdrop());
+    }
 
     #[test]
     fn corners_keep_their_colour() {

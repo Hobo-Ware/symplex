@@ -48,7 +48,9 @@ async fn artist(app: &App, id: &str, q: &Query) -> Result<Option<Details>, Offli
     if let Some(e) = all.remove(&entity) {
         out.posters = e["claims"]["P18"][0]["mainsnak"]["datavalue"]["value"].as_str().map(wikidata::picture).into_iter().collect();
         if let Some(article) = e["sitelinks"]["enwiki"]["title"].as_str() {
-            out.summary = wikidata::introduction(app, "en", article, q.fresh).await?;
+            let about = wikidata::article(app, "en", article, q.fresh).await?;
+            out.summary = about.introduction;
+            out.posters.extend(about.picture);
         }
     }
     Ok(Some(out))
