@@ -2,7 +2,7 @@
   import type Hls from 'hls.js';
   import { onMount } from 'svelte';
   import { fade, fly } from 'svelte/transition';
-  import { address, get, identity, item as loadItem, send, withToken } from '../lib/api';
+  import { address, get, headers, identity, item as loadItem, send, withToken } from '../lib/api';
   import { bitrate, channels, clock, endsAt, episodeCode, resolution } from '../lib/format';
   import { picture, stillOf } from '../lib/look.svelte';
   import { back, go, route } from '../lib/router.svelte';
@@ -78,13 +78,13 @@
     if (!item) return;
     lastReport = Date.now();
     const url = withToken('/:/timeline', { ratingKey: item.ratingKey, key: item.key, state, time: Math.round(time * 1000), duration: Math.round((duration || (item.duration ?? 0) / 1000) * 1000), 'X-Plex-Session-Identifier': session, 'X-Plex-Product': 'SymPlex Web', 'X-Plex-Platform': identity.browser, 'X-Plex-Device-Name': `SymPlex Web (${identity.browser})` });
-    void fetch(url, { method: 'POST', keepalive: final }).catch(() => {});
+    void fetch(url, { method: 'POST', headers: headers(), keepalive: final }).catch(() => {});
   }
 
   function close() {
     hls?.destroy();
     hls = null;
-    if (mode === 'stream') void fetch(withToken('/video/:/transcode/universal/stop', { session }), { keepalive: true }).catch(() => {});
+    if (mode === 'stream') void fetch(withToken('/video/:/transcode/universal/stop', { session }), { headers: headers(), keepalive: true }).catch(() => {});
   }
 
   async function open(from: number, stream = false) {

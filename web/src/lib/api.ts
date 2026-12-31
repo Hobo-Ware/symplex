@@ -56,7 +56,7 @@ export function withToken(path: string, params: Params = {}) {
   return address(path, { ...params, 'X-Plex-Token': identity.token, 'X-Plex-Client-Identifier': identity.client });
 }
 
-function headers(): Record<string, string> {
+export function headers(): Record<string, string> {
   const base: Record<string, string> = {
     Accept: 'application/json',
     'X-Plex-Client-Identifier': identity.client,

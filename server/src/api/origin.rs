@@ -53,12 +53,12 @@ pub fn behind_proxy(headers: &HeaderMap, peer: IpAddr, peer_is_private: bool) ->
 
 /// Whether a request that changes something could come from a picture or link on another website.
 /// Browsers leave out `Origin` and `Sec-Fetch` there on plain http, but cannot be made to add
-/// an `X-Plex` header without asking this server first.
+/// an `X-Plex` header without asking this server first. `may_skip_sign_in` judges any `Origin`.
 pub fn may_be_planted(headers: &HeaderMap, path: &str) -> bool {
     let reads = ["/:/resources/", "/:/websockets/", "/:/eventsource/"].iter().any(|p| path.starts_with(p));
     let changes = (path.starts_with("/:/") && !reads) || ["/refresh", "/analyze", "/emptyTrash", "/stop"].iter().any(|end| path.ends_with(end));
     let browser = text(headers, "user-agent").is_some_and(|v| v.starts_with("Mozilla/"));
-    changes && browser && !headers.keys().any(|k| k.as_str().starts_with("x-plex-"))
+    changes && browser && !headers.contains_key(header::ORIGIN) && !headers.keys().any(|k| k.as_str().starts_with("x-plex-"))
 }
 
 #[cfg(test)]
@@ -110,6 +110,7 @@ mod tests {
         assert!(may_be_planted(&headers(&[browser]), "/:/unscrobble"));
         assert!(may_be_planted(&headers(&[browser]), "/library/sections/1/refresh"));
         assert!(!may_be_planted(&headers(&[browser, ("x-plex-client-identifier", "a")]), "/:/unscrobble"));
+        assert!(!may_be_planted(&headers(&[browser, ("origin", "http://nas.local:32400")]), "/:/timeline"));
         assert!(!may_be_planted(&headers(&[("user-agent", "curl/8")]), "/:/unscrobble"));
         assert!(!may_be_planted(&headers(&[browser]), "/library/sections"));
         assert!(!may_be_planted(&headers(&[browser]), "/:/websockets/notifications"));
