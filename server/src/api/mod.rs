@@ -128,7 +128,7 @@ async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
     app.answers.keep(version, key, route(&app, &req).await?).await
 }
 
-async fn route(app: &Shared, req: &Req) -> R {
+pub(crate) async fn route(app: &Shared, req: &Req) -> R {
     let segments: Vec<&str> = req.segments.iter().map(String::as_str).collect();
     if segments.first() == Some(&"web") {
         return web::file(req);

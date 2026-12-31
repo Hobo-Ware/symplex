@@ -76,13 +76,28 @@ pub async fn load(app: &App, source: Source) -> Result<Vec<u8>, Fail> {
     }
 }
 
+/// Answers 304 when the client already holds this picture.
+fn revalidated(req: &Req, bytes: Vec<u8>) -> R {
+    let tag = format!("\"{}\"", crate::util::sha1_hex(&bytes));
+    let held = req.headers.get(header::IF_NONE_MATCH).is_some_and(|v| v.to_str().is_ok_and(|v| v.contains(&tag)));
+    let mut r = image_reply(bytes)?;
+    if held {
+        *r.status_mut() = StatusCode::NOT_MODIFIED;
+        *r.body_mut() = axum::body::Body::empty();
+    }
+    if let Ok(tag) = HeaderValue::from_str(&tag) {
+        r.headers_mut().insert(header::ETAG, tag);
+    }
+    Ok(r)
+}
+
 pub fn image_reply(bytes: Vec<u8>) -> R {
     let mut r = bytes_reply(StatusCode::OK, sniff(&bytes), bytes);
     r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=2678400"));
     Ok(r)
 }
 
-pub async fn item_image(app: &Shared, _req: &Req, id: Id, what: &str, _stamp: Option<&str>) -> R {
+pub async fn item_image(app: &Shared, req: &Req, id: Id, what: &str, _stamp: Option<&str>) -> R {
     let source = {
         let lib = app.store.lib.read();
         let i = lib.items.get(&id).ok_or(Fail::MISSING)?;
@@ -97,10 +112,10 @@ pub async fn item_image(app: &Shared, _req: &Req, id: Id, what: &str, _stamp: Op
         }
         resolve(app, owner, url).ok_or(Fail::MISSING)?
     };
-    image_reply(load(app, source).await?)
+    revalidated(req, load(app, source).await?)
 }
 
-pub async fn section_image(app: &Shared, _req: &Req, id: Id, _what: &str) -> R {
+pub async fn section_image(app: &Shared, req: &Req, id: Id, _what: &str) -> R {
     let source = {
         let lib = app.store.lib.read();
         let s = lib.section(id).ok_or(Fail::MISSING)?;
@@ -110,7 +125,7 @@ pub async fn section_image(app: &Shared, _req: &Req, id: Id, _what: &str) -> R {
             .find_map(|i| resolve(app, i, &i.thumb))
             .ok_or(Fail::MISSING)?
     };
-    image_reply(load(app, source).await?)
+    revalidated(req, load(app, source).await?)
 }
 
 fn image_folder(what: &str) -> (&'static str, &'static str) {

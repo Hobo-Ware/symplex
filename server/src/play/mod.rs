@@ -9,8 +9,10 @@ mod hardware;
 mod layout;
 mod library;
 mod notify;
+mod photo;
 mod playlist;
 mod profile;
+mod remote;
 mod reply;
 mod streams;
 mod subs;
@@ -24,6 +26,7 @@ use crate::http::{R, Req};
 #[derive(Default)]
 pub struct State {
     engine: engine::State,
+    pictures: photo::Memory,
 }
 
 /// Clears up after a run of the server that did not end cleanly.
@@ -48,6 +51,9 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ("POST", ["library", "metadata", id, "subtitles"]) => streams::upload(app, req, id).await,
         ("DELETE", ["library", "metadata", id, "subtitles", stream]) => streams::remove_from(app, req, id, stream).await,
         (_, ["video" | "music" | "audio" | "photo", ":", "transcode", "universal", rest @ ..]) => universal::route(app, req, rest).await,
+        ("GET", ["photo", ":", "transcode"]) => photo::transcode(app, req).await,
+        ("GET", ["playlists", id, "composite", ..]) => photo::composite(app, req, "playlists", id).await,
+        ("GET", ["library", owner @ ("sections" | "collections" | "metadata"), id, "composite", ..]) => photo::composite(app, req, owner, id).await,
         ("DELETE", ["transcode", "sessions", key]) => universal::stop(app, req, Some(key)),
         _ => return None,
     })
