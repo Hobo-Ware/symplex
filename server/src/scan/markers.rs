@@ -235,17 +235,14 @@ async fn records(app: &Shared) -> FxHashMap<String, Made> {
     rows.await.unwrap_or_default().into_iter().filter_map(|(key, value)| Some((key, Made::parse(&value)?))).collect()
 }
 
-/// The episodes and films under the ids, gathered into the seasons they are compared within.
-fn gather(app: &Shared, marker: Marker, ids: &[Id], cause: Cause, made: &FxHashMap<String, Made>) -> Vec<Group> {
+/// The episodes and films under the ids, gathered into the seasons they are compared within; true marks those asked for.
+fn seasons(app: &Shared, marker: Marker, ids: &[Id], cause: Cause, made: &FxHashMap<String, Made>) -> Vec<Vec<(bool, Video)>> {
     let lib = app.store.lib.read();
     let wanted: FxHashSet<Id> = ids.iter().flat_map(|id| lib.leaves(*id)).collect();
     let switched_on = |i: &Item| cause.force() || lib.section(i.section).is_some_and(|s| s.user_fields.get(marker.library_switch()) != Some("0"));
-    let fits = |i: &Item| match marker {
-        Marker::Intro => i.kind == kind::EPISODE,
-        Marker::Credits => matches!(i.kind, kind::MOVIE | kind::EPISODE),
-    };
+    let fits = |i: &Item| i.deleted_at.is_none() && (i.kind == kind::EPISODE || i.kind == kind::MOVIE && marker == Marker::Credits);
     let season = |i: &Item| lib.parent(i).filter(|p| i.kind == kind::EPISODE && p.kind == kind::SEASON).map_or(i.id, |p| p.id);
-    let mut wanted: Vec<&Item> = wanted.iter().filter_map(|id| lib.items.get(id)).filter(|i| fits(i) && i.deleted_at.is_none() && switched_on(i)).collect();
+    let mut wanted: Vec<&Item> = wanted.iter().filter_map(|id| lib.items.get(id)).filter(|i| fits(i) && switched_on(i)).collect();
     wanted.sort_by_key(|i| (i.section, season(i), i.index, i.id));
     let asked: FxHashSet<Id> = wanted.iter().map(|i| i.id).collect();
     let mut seen: FxHashSet<Id> = FxHashSet::default();
@@ -255,18 +252,23 @@ fn gather(app: &Shared, marker: Marker, ids: &[Id], cause: Cause, made: &FxHashM
         .filter_map(|i| {
             let key = season(i);
             let members = if key == i.id { vec![i.id] } else { lib.items.get(&key)?.children.clone() };
-            let videos: Vec<Video> = members
-                .iter()
-                .filter_map(|id| lib.items.get(id))
-                .filter(|m| fits(m) && m.deleted_at.is_none())
-                .filter_map(|m| video(app, &lib, m, marker))
-                .map(|v| Video { made: made.get(&record_key(marker, v.id)).cloned(), ..v })
-                .collect();
-            let states: Vec<(bool, Status)> = videos.iter().map(|v| (asked.contains(&v.id) && v.path.is_file(), v.status())).collect();
-            let targets = targets(&states, cause.force());
-            (!targets.is_empty()).then_some(Group { videos, targets })
+            let of = |id: &Id| {
+                let found = video(app, &lib, lib.items.get(id).filter(|m| fits(m))?, marker)?;
+                Some((asked.contains(id), Video { made: made.get(&record_key(marker, *id)).cloned(), ..found }))
+            };
+            Some(members.iter().filter_map(of).collect())
         })
         .collect()
+}
+
+/// What there is to do. The library is unlocked again before any file is looked at.
+fn plan(app: &Shared, marker: Marker, ids: &[Id], cause: Cause, made: &FxHashMap<String, Made>) -> Vec<Group> {
+    let group = |season: Vec<(bool, Video)>| {
+        let states: Vec<(bool, Status)> = season.iter().map(|(asked, v)| (*asked && v.path.is_file(), v.status())).collect();
+        let targets = targets(&states, cause.force());
+        (!targets.is_empty()).then(|| Group { videos: season.into_iter().map(|(_, v)| v).collect(), targets })
+    };
+    seasons(app, marker, ids, cause, made).into_iter().filter_map(group).collect()
 }
 
 fn half_the_cores() -> usize {
@@ -300,7 +302,8 @@ async fn sound(path: PathBuf, (from, length): (f64, f64)) -> Option<audio::Print
 async fn rolls(video: &Video, threads: usize) -> Option<Vec<Span>> {
     let (from, length) = credits_window(video.seconds);
     let early = (from as usize).min(RUN_UP);
-    let mut args: Vec<OsString> = vec!["-threads".into(), threads.to_string().into(), "-skip_loop_filter".into(), "all".into()];
+    let mut args: Vec<OsString> = ["-filter_threads", "1", "-skip_loop_filter", "all", "-threads"].map(Into::into).into();
+    args.push(threads.to_string().into());
     args.extend(["-ss".into(), format!("{}", from as usize - early).into(), "-t".into(), format!("{}", length as usize + early + 2).into()]);
     args.extend(["-i".into(), tools::input(&video.path)]);
     args.extend(["-an", "-sn", "-dn", "-map", "0:V:0", "-vf"].map(Into::into));
@@ -482,8 +485,16 @@ async fn run(app: &Shared, marker: Marker, ids: &[Id], cause: Cause, task: Optio
     if !cause.allowed(&app.prefs.get(marker.behavior())) {
         return;
     }
-    let _turn = app.scan.markers.busy.lock().await;
-    let groups = gather(app, marker, ids, cause, &records(app).await);
+    let turn = app.scan.markers.busy.lock();
+    let _turn = match task {
+        // A maintenance task that is stopped while another run holds the turn must not wait for it.
+        Some(task) => tokio::select! {
+            turn = turn => turn,
+            () = cancelled(task) => return,
+        },
+        None => turn.await,
+    };
+    let groups = plan(app, marker, ids, cause, &records(app).await);
     if groups.is_empty() {
         return;
     }
@@ -586,6 +597,31 @@ mod tests {
         assert!(Cause::Added.allowed("asap") && Cause::Added.allowed("") && !Cause::Added.allowed("scheduled"));
         assert!(Cause::Scheduled.allowed("scheduled") && !Cause::Scheduled.allowed("never") && !Cause::Analyze.allowed("never"));
         assert!(Cause::Asked { force: false }.allowed("never"));
+    }
+
+    #[test]
+    fn markers_from_elsewhere_stay_until_forced() {
+        let data = tempfile::tempdir().unwrap();
+        let app = crate::app::App::open(data.path(), None, &[]).unwrap();
+        app.store.save(&mut app.store.lib.write(), Item { id: 10, kind: kind::EPISODE, section: 1, ..Default::default() });
+        let stored = || {
+            let lib = app.store.lib.read();
+            marker_taggings(&lib, &lib.items[&10], Marker::Intro).map(times).collect::<Vec<_>>()
+        };
+        let keep = |made: Option<&str>, found: &[(i64, i64)], force| {
+            let video = Video { id: 10, title: String::new(), path: PathBuf::new(), signature: "a".into(), seconds: 60.0, before: 0, height: 180, sound: true, markers: stored(), made: made.and_then(Made::parse) };
+            let found: Vec<Span> = found.iter().map(|(start, end)| Span { start: *start, end: *end, to_the_end: false }).collect();
+            super::keep(&app, Marker::Intro, &video, &found, force)
+        };
+        assert!(keep(None, &[(1, 2)], false));
+        assert!(!keep(None, &[(5, 6)], false), "a marker nothing here made is not replaced");
+        assert!(keep(Some("a\t1-2"), &[(3, 4)], false));
+        assert_eq!(stored(), [(3, 4)]);
+        assert!(!keep(None, &[], true), "forced but nothing found leaves the other marker");
+        assert!(keep(None, &[(7, 9)], true));
+        assert_eq!(stored(), [(7, 9)]);
+        assert!(keep(Some("a\t7-9"), &[], true));
+        assert_eq!(stored(), []);
     }
 
     #[test]

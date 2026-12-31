@@ -21,6 +21,8 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOME = pathlib.Path.home()
 INTRO_SLACK, CREDITS_SLACK = 1.0, 3.0
+# A dead port, so the server under test cannot reach any outside service.
+OFFLINE = {"HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost"}
 
 BBB = "Big Buck Bunny (2008)/Big Buck Bunny (2008).mov"
 CAM = "Caminandes Llamigos (2016)/Caminandes Llamigos (2016).mp4"
@@ -259,7 +261,8 @@ def start(binary, work, port):
         shutil.rmtree(data)
     data.mkdir(parents=True)
     log = open(work / "server.log", "wb")
-    process = subprocess.Popen([binary, "--data-dir", data, "--port", str(port)], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    process = subprocess.Popen([binary, "--data-dir", data, "--port", str(port)], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                               env={**os.environ, **OFFLINE})
     server = Server(f"http://localhost:{port}")
     for _ in range(100):
         time.sleep(0.2)
