@@ -1,6 +1,7 @@
 use super::{UPDATED, announce, number, visible_item};
 use crate::app::{App, Shared};
 use crate::http::{Fail, R, Req, empty};
+use crate::link::Signal;
 use crate::model::*;
 use crate::util;
 use std::collections::HashSet;
@@ -34,6 +35,7 @@ pub fn scrobble(app: &Shared, req: &Req, watched: bool) -> R {
     let now = util::now();
     let by = device(&lib, req);
     let mut ids = playable(&lib, user, id);
+    app.signal(Signal::Marked { account: user, items: ids.clone(), watched });
     if !watched && !ids.contains(&id) {
         ids.push(id);
     }
@@ -75,6 +77,7 @@ pub fn rate(app: &Shared, req: &Req) -> R {
         w.rating = value;
         w.last_rated_at = value.map(|_| util::now());
     });
+    app.signal(Signal::Rated { account: req.user.id, item: id, rating: value });
     if let Some(i) = lib.items.get(&id) {
         announce(app, i, UPDATED);
     }

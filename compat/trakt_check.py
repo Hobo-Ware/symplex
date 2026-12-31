@@ -23,7 +23,7 @@ class Trakt(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        self.handle_call(json.loads(raw or b"null"))
+        self.handle_call(raw if self.path == "/hook" else json.loads(raw or b"null"))
 
     def handle_call(self, body):
         calls.append((self.command, self.path, body, dict(self.headers)))
@@ -40,6 +40,8 @@ class Trakt(http.server.BaseHTTPRequestHandler):
             return self.answer(200, tokens)
         if self.path == "/oauth/revoke":
             return self.answer(200, {})
+        if self.path == "/hook":
+            return self.answer(200)
         if state["down"]:
             self.send_response(503)
             self.send_header("Retry-After", "1")
@@ -123,7 +125,20 @@ def main():
             check("a film watched on Trakt is watched here", item(film["ratingKey"]).get("viewCount") == 1)
             check("a rating from Trakt arrives", item(rated["ratingKey"]).get("userRating") == 9)
             check("an episode watched on Trakt is watched here", item(show["ratingKey"]).get("viewedLeafCount") == 1, item(show["ratingKey"]).get("viewedLeafCount"))
-            check("requests carry the needed headers", all(h.get("trakt-api-version") == "2" and h.get("trakt-api-key") == "client" for _, _, _, h in calls))
+            check("requests carry the needed headers", all(h.get("trakt-api-version") == "2" and h.get("trakt-api-key") == "client" for _, where, _, h in calls if where != "/hook"))
+
+            posts = lambda path: [body for how, where, body, _ in calls if (how, where) == ("POST", path)]
+            ids = lambda body: [m["ids"].get("tmdb") for m in body.get("movies", [])]
+            key = lambda m: f"key={m['ratingKey']}&identifier=com.plexapp.plugins.library"
+            before = len(posts("/sync/history"))
+            ask("PUT", f"/:/prefs?SymPlexWebhooks=http://127.0.0.1:{trakt_port}/hook")
+            ask("GET", f"/:/scrobble?{key(rated)}")
+            check("marking watched reaches Trakt", until(lambda: any(number(rated, "tmdb") in ids(b) for b in posts("/sync/history")[before:])), posts("/sync/history"))
+            ask("GET", f"/:/unscrobble?{key(rated)}")
+            check("marking unwatched reaches Trakt", until(lambda: any(number(rated, "tmdb") in ids(b) for b in posts("/sync/history/remove"))))
+            ask("PUT", f"/:/rate?{key(film)}&rating=7")
+            check("a new rating reaches Trakt", until(lambda: any(m["rating"] == 7 for b in posts("/sync/ratings") for m in b.get("movies", []))))
+            check("a webhook tells about the rating", until(lambda: any(b"media.rate" in b for b in posts("/hook"))))
 
             state["down"] = True
             check("a failure is explained", ask("POST", "/symplex/trakt/sync")["problem"] is not None)
