@@ -377,11 +377,10 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
     lib.items.values_mut().for_each(|i| i.tags.shrink_to_fit());
     lib.reindex();
 
-    each(conn, "SELECT account_id,guid,id,rating,last_rated_at,view_offset,view_count,last_viewed_at,skip_count,last_skipped_at,updated_at,extra_data FROM metadata_item_settings", |mut c| {
+    each(conn, "SELECT account_id,guid,rating,last_rated_at,view_offset,view_count,last_viewed_at,skip_count,last_skipped_at,updated_at,extra_data FROM metadata_item_settings", |mut c| {
         let account = c.id();
         let guid = c.text();
         let w = Watch {
-            db_id: c.id(),
             rating: c.next(),
             last_rated_at: c.next(),
             offset: c.int(),
@@ -424,7 +423,6 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
     each(conn, "SELECT playlist_id,id,metadata_item_id,uri,\"limit\",continuous,\"order\",recursive,type,created_at,updated_at,extra_data FROM play_queue_generators ORDER BY playlist_id,\"order\",id", |mut c| {
         let playlist = c.id();
         lib.generators.entry(playlist).or_default().push(Generator {
-            playlist,
             id: c.id(),
             item: c.next(),
             uri: c.text(),

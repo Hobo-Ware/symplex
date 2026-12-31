@@ -381,6 +381,7 @@ fn members(lib: &Library, user: &crate::http::User, owner: &str, id: Id) -> Vec<
             let Some(section) = lib.section(id) else { return Vec::new() };
             lib.of_kind(id, section.kind).to_vec()
         }
+        (_, Some(item)) if !crate::edit::may_see(lib, item, user) => Vec::new(),
         (_, Some(item)) if item.kind == kind::PLAYLIST => {
             let listed = lib.generators.get(&id).into_iter().flatten().filter_map(|g| g.item);
             listed.flat_map(|i| lib.leaves(i)).collect()
@@ -390,7 +391,7 @@ fn members(lib: &Library, user: &crate::http::User, owner: &str, id: Id) -> Vec<
         (_, Some(_)) => vec![id],
         _ => Vec::new(),
     };
-    ids.into_iter().filter(|i| lib.items.get(i).is_some_and(|i| user.can_see(i.section))).collect()
+    ids.into_iter().filter(|i| lib.items.get(i).is_some_and(|i| crate::edit::may_see(lib, i, user))).collect()
 }
 
 /// The picture that best shows an item in a tile: a poster rather than a film still, an album cover rather than a track.

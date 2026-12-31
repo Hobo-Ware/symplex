@@ -164,7 +164,7 @@ fn gather(lib: &Library, req: &Req) -> Result<(Vec<Id>, Option<(Id, String)>), F
             (named.into_iter().flat_map(|x| watch::playable(lib, account, x)).collect::<Vec<_>>(), None)
         }
     };
-    items.retain(|i| lib.items.get(i).is_some_and(|i| super::may_see(i, &req.user)));
+    items.retain(|i| lib.items.get(i).is_some_and(|i| super::may_see(lib, i, &req.user)));
     items.truncate(LONGEST);
     Ok((items, playlist))
 }
@@ -196,7 +196,7 @@ fn respond(req: &Req, lib: &Library, id: Id, q: &Queue) -> R {
     let items: Vec<El> = q
         .around(center, window, on("includeBefore"), on("includeAfter"))
         .iter()
-        .filter_map(|e| lib.items.get(&e.item).filter(|i| super::may_see(i, &req.user)).map(|i| view.item(i).a("playQueueItemID", e.id)))
+        .filter_map(|e| lib.items.get(&e.item).filter(|i| super::may_see(lib, i, &req.user)).map(|i| view.item(i).a("playQueueItemID", e.id)))
         .collect();
     let selected = q.at(q.selected);
     let mut el = El::container()

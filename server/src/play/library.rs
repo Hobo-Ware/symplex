@@ -11,23 +11,18 @@ pub struct Source {
     pub media: Media,
     pub part: Part,
     pub media_index: usize,
-    pub part_index: usize,
-}
-
-pub fn visible(req: &Req, section: Id) -> bool {
-    section == 0 || req.user.can_see(section)
 }
 
 pub fn item_for<'a>(lib: &'a Library, req: &Req, id: Id) -> Result<&'a Item, Fail> {
     let item = lib.items.get(&id).ok_or(Fail::MISSING)?;
-    if visible(req, item.section) { Ok(item) } else { Err(Fail::MISSING) }
+    if crate::edit::may_see(lib, item, &req.user) { Ok(item) } else { Err(Fail::MISSING) }
 }
 
 fn source(item: &Item, media_index: usize, part_index: usize) -> Option<Source> {
     let media = item.media.get(media_index)?;
     let part = media.parts.get(part_index)?.clone();
     let media = Media { parts: Vec::new(), ..media.clone() };
-    Some(Source { item: item.id, kind: item.kind, guid: item.guid.clone(), media, part, media_index, part_index })
+    Some(Source { item: item.id, kind: item.kind, guid: item.guid.clone(), media, part, media_index })
 }
 
 pub fn by_part(app: &App, req: &Req, part: Id) -> Result<Source, Fail> {

@@ -12,9 +12,16 @@ pub fn owner(p: &Item) -> Id {
     p.extra.get("pv:owner").and_then(|o| o.parse().ok()).unwrap_or(crate::auth::OWNER)
 }
 
-/// Playlists belong to one account; everything else follows the library it is in.
-pub fn may_see(i: &Item, user: &User) -> bool {
-    if i.kind == kind::PLAYLIST { owner(i) == user.id } else { i.section == 0 || user.can_see(i.section) }
+/// Playlists belong to one account, extras are as visible as what they belong to, and the rest follows its library.
+pub fn may_see(lib: &Library, i: &Item, user: &User) -> bool {
+    if i.kind == kind::PLAYLIST {
+        return owner(i) == user.id;
+    }
+    if i.section != 0 {
+        return user.can_see(i.section);
+    }
+    let whole = lib.extras.iter().find(|(_, extras)| extras.contains(&i.id)).and_then(|(id, _)| lib.items.get(id));
+    whole.map_or(user.admin, |w| w.section != 0 && user.can_see(w.section))
 }
 
 fn playlist<'a>(lib: &'a Library, req: &Req, id: Id) -> Result<&'a Item, Fail> {
@@ -65,7 +72,7 @@ pub fn entries(lib: &Library, account: Id, id: Id) -> Vec<(Option<Id>, Id)> {
 
 fn shown(lib: &Library, req: &Req, id: Id) -> Vec<(Option<Id>, Id)> {
     let mut list = entries(lib, req.user.id, id);
-    list.retain(|(_, i)| lib.items.get(i).is_some_and(|i| may_see(i, &req.user)));
+    list.retain(|(_, i)| lib.items.get(i).is_some_and(|i| may_see(lib, i, &req.user)));
     list
 }
 
@@ -100,7 +107,7 @@ fn composite_url(p: &Item) -> String {
 
 pub fn element(lib: &Library, user: &User, p: &Item, detail: bool) -> El {
     let mut list = entries(lib, user.id, p.id);
-    list.retain(|(_, i)| lib.items.get(i).is_some_and(|i| may_see(i, user)));
+    list.retain(|(_, i)| lib.items.get(i).is_some_and(|i| may_see(lib, i, user)));
     let smart = smart_source(lib, p.id);
     let watch = lib.watch(user.id, p);
     let duration = total(lib, &list);
@@ -150,11 +157,10 @@ fn store(app: &App, lib: &mut Library, id: Id, mut rows: Vec<Generator>) {
     }
 }
 
-fn row(app: &App, playlist: Id, item: Option<Id>, source: &str, order: f64) -> Generator {
+fn row(app: &App, item: Option<Id>, source: &str, order: f64) -> Generator {
     let now = util::now();
     Generator {
         id: next(&app.store.ids.generator),
-        playlist,
         item,
         uri: source.into(),
         order,
@@ -172,11 +178,11 @@ fn append(app: &App, lib: &mut Library, req: &Req, id: Id, ids: Vec<Id>) -> (usi
     let requested = wanted.len();
     let mut added = 0;
     for item in wanted {
-        if rows.iter().any(|r| r.item == Some(item)) || !lib.items.get(&item).is_some_and(|i| may_see(i, &req.user)) {
+        if rows.iter().any(|r| r.item == Some(item)) || !lib.items.get(&item).is_some_and(|i| may_see(lib, i, &req.user)) {
             continue;
         }
         last += 1000.0;
-        rows.push(row(app, id, Some(item), "", last));
+        rows.push(row(app, Some(item), "", last));
         added += 1;
     }
     store(app, lib, id, rows);
@@ -237,7 +243,7 @@ pub fn create(app: &Shared, req: &Req) -> R {
     let id = start(app, &mut lib, req, New { title, content, smart, guid: None });
     match filter {
         Some(filter) => {
-            let only = row(app, id, None, &filter, 0.0);
+            let only = row(app, None, &filter, 0.0);
             store(app, &mut lib, id, vec![only]);
         }
         None => {
@@ -268,7 +274,7 @@ pub fn list(app: &Shared, req: &Req) -> R {
         .copied()
         .filter(|id| {
             let p = &lib.items[id];
-            may_see(p, &req.user)
+            may_see(&lib, p, &req.user)
                 && (types.is_empty() || types.contains(&type_name(p)))
                 && section.is_none_or(|s| draws_from(&lib, req.user.id, *id, s))
                 && smart.is_none_or(|s| s == smart_source(&lib, *id).is_some())
@@ -327,7 +333,7 @@ pub fn add(app: &Shared, req: &Req, id: Id) -> R {
     let mut lib = app.store.lib.write();
     playlist(&lib, req, id)?;
     let counts = if smart_source(&lib, id).is_some() {
-        let only = row(app, id, None, &library_form(source.ok_or(Fail::BAD)?)?, 0.0);
+        let only = row(app, None, &library_form(source.ok_or(Fail::BAD)?)?, 0.0);
         store(app, &mut lib, id, vec![only]);
         None
     } else {
@@ -465,7 +471,7 @@ pub async fn upload(app: &Shared, req: &Req) -> R {
         wanted.iter().filter_map(|w| files.get(w.as_str()).copied()).collect()
     };
     let guid = format!("file://{path}");
-    let previous: Vec<Id> = lib.of_kind(0, kind::PLAYLIST).iter().copied().filter(|p| *lib.items[p].guid == *guid && may_see(&lib.items[p], &req.user)).collect();
+    let previous: Vec<Id> = lib.of_kind(0, kind::PLAYLIST).iter().copied().filter(|p| *lib.items[p].guid == *guid && may_see(&lib, &lib.items[p], &req.user)).collect();
     let content = found.first().map_or(kind::TRACK.into(), |i| i32::from(lib.items[i].kind));
     let id = match previous.first() {
         Some(id) => {

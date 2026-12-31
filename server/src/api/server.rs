@@ -1,5 +1,5 @@
 use super::{library, search};
-use crate::app::{API_VERSION, App, LIBRARY_ID, Shared, hostname};
+use crate::app::{API_VERSION, App, LIBRARY_ID, Shared};
 use crate::el::El;
 use crate::http::{Fail, R, Req, empty};
 use crate::model::*;
@@ -648,6 +648,3 @@ fn butler(app: &Shared, req: &Req, rest: &[&str]) -> R {
     }
 }
 
-pub fn default_name() -> String {
-    hostname()
-}

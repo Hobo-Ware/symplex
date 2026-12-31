@@ -90,7 +90,7 @@ async fn chapter_image(app: &Shared, req: &Req, media: &str, chapter: &str) -> R
     {
         let lib = app.store.lib.read();
         let item = lib.media_owner.get(&media).and_then(|i| lib.items.get(i)).ok_or(Fail::MISSING)?;
-        if !super::manage::visible(&lib, &req.user, item) {
+        if !crate::edit::may_see(&lib, item, &req.user) {
             return Err(Fail::MISSING);
         }
     }

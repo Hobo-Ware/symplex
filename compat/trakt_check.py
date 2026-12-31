@@ -140,6 +140,19 @@ def main():
             check("a new rating reaches Trakt", until(lambda: any(m["rating"] == 7 for b in posts("/sync/ratings") for m in b.get("movies", []))))
             check("a webhook tells about the rating", until(lambda: any(b"media.rate" in b for b in posts("/hook"))))
 
+            def play(state, seconds):
+                minutes = film["duration"]
+                ask("GET", f"/:/timeline?ratingKey={film['ratingKey']}&key={film['key']}&state={state}&time={int(minutes * seconds)}&duration={minutes}&X-Plex-Client-Identifier=tv&X-Plex-Device-Name=Sofa")
+
+            sent = lambda action: posts(f"/scrobble/{action}")
+            for step, part in (("playing", 0.1), ("playing", 0.2), ("paused", 0.3), ("playing", 0.3), ("playing", 0.95), ("stopped", 0.95)):
+                play(step, part)
+                time.sleep(0.3)
+            check("playing, pausing and stopping reach Trakt once each", until(lambda: (len(sent("start")), len(sent("pause")), len(sent("stop"))) == (2, 1, 1)), [w for _, w, _, _ in calls if "scrobble" in w])
+            check("stopping near the end says how far", sent("stop") and 90 < sent("stop")[-1]["progress"] <= 100, sent("stop"))
+            hooks = lambda name: sum(name in b for b in posts("/hook"))
+            check("webhooks hear play, pause, resume, stop and scrobble", until(lambda: [hooks(b"media." + n) for n in (b"play", b"pause", b"resume", b"stop", b"scrobble")] == [1, 1, 1, 1, 1]), [hooks(b"media." + n) for n in (b"play", b"pause", b"resume", b"stop", b"scrobble")])
+
             state["down"] = True
             check("a failure is explained", ask("POST", "/symplex/trakt/sync")["problem"] is not None)
             state["down"] = False

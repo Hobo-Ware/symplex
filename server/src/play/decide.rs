@@ -557,13 +557,13 @@ mod tests {
     use crate::model::{Extra, Media as ModelMedia, Part};
 
     fn stream(id: u32, kind: u8, codec: &str, extra: &[(&str, &str)]) -> Stream {
-        let extra = Extra(extra.iter().map(|(k, v)| (Box::from(*k), Box::from(*v))).collect());
+        let extra = extra.iter().map(|(k, v)| (Box::from(*k), Box::from(*v))).collect();
         Stream { id, kind, codec: codec.into(), index: Some(id as i32), channels: (kind == 2).then_some(6), extra, ..Stream::default() }
     }
 
     fn film() -> (Source, Stream, Stream, Stream) {
         let media = ModelMedia { container: "mkv".into(), width: Some(1920), height: Some(1080), bitrate: Some(8_000_000), duration: Some(60_000), ..ModelMedia::default() };
-        let source = Source { item: 1, kind: kind::MOVIE, guid: "g".into(), media, part: Part::default(), media_index: 0, part_index: 0 };
+        let source = Source { item: 1, kind: kind::MOVIE, guid: "g".into(), media, part: Part::default(), media_index: 0 };
         let video = stream(0, 1, "h264", &[("ma:width", "1920"), ("ma:height", "1080"), ("ma:bitDepth", "8")]);
         (source, video, stream(1, 2, "ac3", &[]), stream(2, 3, "srt", &[]))
     }

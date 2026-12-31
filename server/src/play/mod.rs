@@ -41,6 +41,7 @@ pub struct State {
 pub fn start(app: &Shared) {
     engine::clear_leftovers(&app.dirs.transcode);
     downloads::clear(app);
+    tokio::spawn(sessions::watch_for_silence(app.clone()));
 }
 
 /// Stops every conversion before the server exits.

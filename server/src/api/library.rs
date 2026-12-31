@@ -13,10 +13,6 @@ use std::sync::LazyLock;
 static FIELDS: LazyLock<serde_json::Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../data/fields.json")).expect("fields.json is valid"));
 
-pub fn default_page_size(req: &Req) -> usize {
-    req.page().map_or(usize::MAX, |(_, n)| n)
-}
-
 pub fn media_container() -> El {
     El::container().a("allowSync", true).a("identifier", LIBRARY_ID)
 }
@@ -711,7 +707,7 @@ pub fn parse_ids(s: &str) -> Vec<Id> {
 }
 
 pub fn visible<'a>(lib: &'a Library, req: &Req, id: Id) -> Result<&'a Item, Fail> {
-    lib.items.get(&id).filter(|i| crate::edit::may_see(i, &req.user)).ok_or(Fail::MISSING)
+    lib.items.get(&id).filter(|i| crate::edit::may_see(lib, i, &req.user)).ok_or(Fail::MISSING)
 }
 
 async fn metadata(app: &Shared, req: &Req, ids: &str, rest: &[&str]) -> R {

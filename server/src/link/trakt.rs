@@ -246,7 +246,7 @@ fn handle(app: &Shared, signal: Signal) {
             let (Some(r), duration) = ({
                 let lib = app.store.lib.read();
                 let i = lib.items.get(&item);
-                (i.and_then(|i| reference(&lib, i)), i.and_then(|i| i.duration).unwrap_or(0))
+                (i.and_then(|i| reference(&lib, i)), i.and_then(|i| i.media.first().and_then(|m| m.duration).or(i.duration)).unwrap_or(0))
             }) else {
                 return;
             };

@@ -99,6 +99,42 @@ def main():
             for what in ("thumb", "art", "theme", "clearLogo"):
                 check(f"no {what} from a hidden library", ask("GET", f"/library/metadata/{item['ratingKey']}/{what}", kim)[0] == 404)
             check("pictures of a shared library still load", ask("GET", f"/library/metadata/{film['ratingKey']}/thumb", kim)[0] == ask("GET", f"/library/metadata/{film['ratingKey']}/thumb", owner)[0])
+            episode = ask("GET", f"/library/metadata/{item['ratingKey']}/allLeaves", owner)[1]["MediaContainer"]["Metadata"][0]
+            part = episode["Media"][0]["Part"][0]
+            hidden_key = quote(f"/library/metadata/{episode['ratingKey']}")
+            thumb = quote(f"/library/metadata/{item['ratingKey']}/thumb")
+            local = quote(f"http://127.0.0.1:{port}/library/metadata/{item['ratingKey']}/thumb")
+            choice = f"path={hidden_key}&mediaIndex=0&partIndex=0&protocol=hls&directPlay=0&directStream=1&session=abc"
+            closed = {
+                "its video file": ("GET", part["key"]),
+                "a resized picture of it": ("GET", f"/photo/:/transcode?width=100&height=100&url={thumb}"),
+                "a resized picture by full address": ("GET", f"/photo/:/transcode?width=100&height=100&url={local}"),
+                "a playback decision": ("GET", f"/video/:/transcode/universal/decision?{choice}"),
+                "a conversion": ("GET", f"/video/:/transcode/universal/start.m3u8?{choice}"),
+                "its subtitles": ("GET", f"/library/metadata/{episode['ratingKey']}/subtitles"),
+                "its seek previews": ("GET", f"/library/parts/{part['id']}/indexes/sd"),
+                "its chapter pictures": ("GET", f"/library/media/{episode['Media'][0]['id']}/chapterImages/1"),
+                "a picture of the library": ("GET", f"/library/sections/{hidden['key']}/composite/1"),
+                "a progress report": ("GET", f"/:/timeline?ratingKey={episode['ratingKey']}&key={hidden_key}&state=playing&time=1000&duration=9000"),
+                "a stream choice": ("PUT", f"/library/parts/{part['id']}?audioStreamID=0"),
+            }
+            for what, (method, path) in closed.items():
+                status = ask(method, path, kim)[0]
+                check(f"a restricted person does not get {what}", status in (400, 403, 404), status)
+            check("the owner still gets the progress report through", ask(*closed["a progress report"], owner)[0] == 200)
+            film_thumb = quote(f"/library/metadata/{film['ratingKey']}/thumb")
+            small = f"/photo/:/transcode?width=100&height=100&url={film_thumb}"
+            check("resized pictures of a shared library load", ask("GET", small, kim)[0] == ask("GET", small, owner)[0])
+            for method, path in (("GET", "/status/sessions"), ("GET", "/transcode/sessions"), ("GET", "/status/sessions/terminate?sessionId=x"), ("GET", f"/library/sections/{shown['key']}/refresh"), ("PUT", f"/library/metadata/{film['ratingKey']}/refresh"), ("PUT", f"/library/metadata/{film['ratingKey']}/match?guid=imdb://tt1"), ("POST", "/butler/BackupDatabase")):
+                check(f"only an administrator may use {path.split('?')[0]}", ask(method, path, kim)[0] in (401, 403), ask(method, path, kim)[0])
+            check("pictures on this network are not fetched", ask("GET", f"/photo/:/transcode?width=9&height=9&url={quote('http://192.168.0.1/a.jpg')}", owner)[0] == 404)
+
+            with sqlite3.connect(f"file:{quote(os.path.join(data, 'symplex.db'))}?mode=ro", uri=True) as db:
+                extra = db.execute("SELECT r.related_metadata_item_id FROM metadata_relations r JOIN metadata_items m ON m.id=r.metadata_item_id WHERE m.library_section_id=? AND r.related_metadata_item_id IN (SELECT id FROM metadata_items WHERE library_section_id IS NULL)", (hidden["key"],)).fetchone()
+            if extra:
+                check("extras follow their library", (ask("GET", f"/library/metadata/{extra[0]}", kim)[0], ask("GET", f"/library/metadata/{extra[0]}", owner)[0]) == (404, 200))
+            else:
+                print("skip extras: the hidden library has none")
             check("devices are for administrators", (ask("GET", "/devices", kim)[0], ask("GET", "/devices", owner)[0]) == (403, 200))
 
             ask("GET", f"/:/scrobble?identifier=com.plexapp.plugins.library&key={film['ratingKey']}", owner)

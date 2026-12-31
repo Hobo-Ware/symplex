@@ -14,8 +14,6 @@ pub struct Definition {
     pub kind: String,
     pub default: serde_json::Value,
     pub group: String,
-    #[serde(default)]
-    pub category: String,
     pub hidden: bool,
     pub advanced: bool,
     #[serde(rename = "enum")]
@@ -89,11 +87,6 @@ impl Prefs {
                 }
             }
         }
-        self.write()
-    }
-
-    pub fn remove(&self, id: &str) -> std::io::Result<()> {
-        self.values.write().retain(|(k, _)| !k.eq_ignore_ascii_case(id));
         self.write()
     }
 

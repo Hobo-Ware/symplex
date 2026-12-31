@@ -84,7 +84,7 @@ pub fn items(ctx: &Ctx, req: &Req, kind: u8, query: &str, section: Option<Id>, l
         .iter()
         .flat_map(|s| lib.of_kind(*s, kind))
         .filter_map(|id| {
-            let i = lib.items.get(id).filter(|i| crate::edit::may_see(i, &req.user))?;
+            let i = lib.items.get(id).filter(|i| crate::edit::may_see(lib, i, &req.user))?;
             let mut score = word_score(&query, &words, &i.search_key);
             if !i.original_title.is_empty() {
                 score = score.max(word_score(&query, &words, &normal(&i.original_title)) * 0.9);

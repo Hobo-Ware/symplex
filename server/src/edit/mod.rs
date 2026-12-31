@@ -43,7 +43,7 @@ fn id_list(s: &str) -> Vec<Id> {
 }
 
 fn visible_item<'a>(lib: &'a Library, req: &Req, id: Id) -> Result<&'a Item, Fail> {
-    lib.items.get(&id).filter(|i| playlists::may_see(i, &req.user)).ok_or(Fail::MISSING)
+    lib.items.get(&id).filter(|i| playlists::may_see(lib, i, &req.user)).ok_or(Fail::MISSING)
 }
 
 /// Changing shared metadata takes an administrator; a playlist takes its owner.

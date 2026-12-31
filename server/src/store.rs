@@ -17,6 +17,9 @@ pub fn search_key(i: &Item) -> Str {
     util::words(&i.title).join(" ").into()
 }
 
+/// More levels than any library has; it only bounds the search for loops.
+const DEEPEST: usize = 64;
+
 impl Library {
     pub fn reindex(&mut self) {
         self.by_section.clear();
@@ -26,6 +29,12 @@ impl Library {
         self.media_owner.clear();
         self.stream_owner.clear();
         let ids: Vec<Id> = self.items.keys().copied().collect();
+        for id in &ids {
+            if self.is_own_ancestor(*id) {
+                tracing::warn!("item {id} was inside itself; it now stands alone");
+                self.items.get_mut(id).into_iter().for_each(|i| i.parent = 0);
+            }
+        }
         for i in self.items.values_mut() {
             i.children.clear();
             i.search_key = search_key(i);
@@ -42,6 +51,11 @@ impl Library {
         for p in parents {
             self.sort_children(p);
         }
+    }
+
+    fn is_own_ancestor(&self, id: Id) -> bool {
+        let above = std::iter::successors(self.items.get(&id), |i| self.items.get(&i.parent));
+        above.skip(1).take(DEEPEST).any(|i| i.id == id)
     }
 
     fn compare_titles(&self, a: Id, b: Id) -> std::cmp::Ordering {
@@ -444,5 +458,21 @@ impl Store {
         };
         lib.views.push(view.clone());
         self.db.run(move |t| db::save_view(t, &view));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn items_inside_themselves_are_set_free() {
+        let mut lib = Library::default();
+        for (id, parent) in [(1, 3), (2, 1), (3, 2), (4, 1), (5, 5), (6, 0), (7, 6)] {
+            lib.items.insert(id, Item { id, parent, section: 1, kind: kind::PHOTO_ALBUM, ..Default::default() });
+        }
+        lib.reindex();
+        assert!(lib.items.keys().all(|id| !lib.is_own_ancestor(*id)));
+        assert_eq!((lib.items[&7].parent, lib.items[&4].parent, lib.items[&5].parent), (6, 1, 0));
     }
 }

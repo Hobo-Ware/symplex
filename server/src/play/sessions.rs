@@ -6,6 +6,7 @@ use crate::app::Shared;
 use crate::auth::is_private;
 use crate::el::{El, V};
 use crate::http::{Fail, R, Req, empty};
+use crate::link as signals;
 use crate::model::*;
 use crate::render::View;
 use parking_lot::Mutex;
@@ -124,6 +125,46 @@ struct Playing {
     seen: Seen,
     ended: Option<String>,
     heard: Instant,
+    told: Told,
+}
+
+/// What webhooks and Trakt last heard about a playback.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Told {
+    #[default]
+    Nothing,
+    Playing,
+    Paused,
+}
+
+fn news(told: &mut Told, state: &str) -> Option<signals::Playing> {
+    let (next, news) = match (*told, state) {
+        (Told::Nothing, "playing") => (Told::Playing, signals::Playing::Started),
+        (Told::Paused, "playing") => (Told::Playing, signals::Playing::Resumed),
+        (Told::Playing, "paused") => (Told::Paused, signals::Playing::Paused),
+        (Told::Playing | Told::Paused, "stopped") => (Told::Nothing, signals::Playing::Stopped),
+        _ => return None,
+    };
+    *told = next;
+    Some(news)
+}
+
+fn signal(app: &Shared, p: &Playing, what: signals::Playing) {
+    let title = p.player.fields.iter().find(|(name, _)| *name == "title").map(|(_, v)| v.clone()).unwrap_or_default();
+    let player = signals::Player { id: p.player.identifier.clone(), title, address: p.player.address.to_string(), local: p.player.local() };
+    app.signal(signals::Signal::Playback { what, account: p.account, item: p.item, offset: p.time, player });
+}
+
+/// Players that vanish never say so themselves.
+pub async fn watch_for_silence(app: Shared) {
+    loop {
+        tokio::time::sleep(FORGOTTEN / 5).await;
+        for mut gone in app.play.sessions.forget() {
+            if let Some(what) = news(&mut gone.told, "stopped") {
+                signal(&app, &gone, what);
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -141,7 +182,6 @@ impl Sessions {
     /// Files a report under its playback and returns how that now stands.
     fn report(&self, id: &str, account: Id, item: Id, change: impl FnOnce(&mut Playing), player: Player) -> Playing {
         let Inner { playing: list, last, owners } = &mut *self.0.lock();
-        list.retain(|p| p.heard.elapsed() < FORGOTTEN);
         let found = list.iter().position(|p| p.id == id && p.account == account && p.item == item);
         let index = found.unwrap_or_else(|| {
             list.retain(|p| !(p.id == id && p.account == account));
@@ -154,7 +194,7 @@ impl Sessions {
                 owners.pop_front();
             }
             let seen = Seen::default();
-            list.push(Playing { id: id.to_owned(), number: *last, account, item, state: "stopped", time: 0, queue_item: None, key: String::new(), player: player.clone(), seen, ended: None, heard: Instant::now() });
+            list.push(Playing { id: id.to_owned(), number: *last, account, item, state: "stopped", time: 0, queue_item: None, key: String::new(), player: player.clone(), seen, ended: None, heard: Instant::now(), told: Told::Nothing });
             list.len() - 1
         });
         let playing = &mut list[index];
@@ -173,9 +213,11 @@ impl Sessions {
     }
 
     fn current(&self) -> Vec<Playing> {
-        let list = &mut self.0.lock().playing;
-        list.retain(|p| p.heard.elapsed() < FORGOTTEN);
-        list.iter().filter(|p| p.ended.is_none()).cloned().collect()
+        self.0.lock().playing.iter().filter(|p| p.ended.is_none() && p.heard.elapsed() < FORGOTTEN).cloned().collect()
+    }
+
+    fn forget(&self) -> Vec<Playing> {
+        self.0.lock().playing.extract_if(.., |p| p.heard.elapsed() >= FORGOTTEN).collect()
     }
 
     fn end(&self, id: &str, reason: &str) -> Option<Playing> {
@@ -266,13 +308,14 @@ pub fn timeline(app: &Shared, req: &Req) -> R {
     let item: Id = rating_key.parse().map_err(|_| Fail::MISSING)?;
     let kind = {
         let lib = app.store.lib.read();
-        lib.items.get(&item).filter(|i| req.user.can_see(i.section)).ok_or(Fail::MISSING)?.kind
+        lib.items.get(&item).filter(|i| crate::edit::may_see(&lib, i, &req.user)).ok_or(Fail::MISSING)?.kind
     };
     let client = req.client();
     let id = req.plex("Session-Identifier").filter(|s| !s.is_empty()).unwrap_or_else(|| client.clone());
     let duration = req.num::<i64>("duration").unwrap_or(0);
     let limit = watched_at(kind, duration, app.prefs.int("LibraryVideoPlayedThreshold"));
     let mut verdict = Verdict::Ignore;
+    let mut happened = None;
     let playing = app.play.sessions.report(
         &id,
         req.user.id,
@@ -281,6 +324,7 @@ pub fn timeline(app: &Shared, req: &Req) -> R {
             p.state = state;
             p.key = req.get("key").unwrap_or("").to_owned();
             p.queue_item = req.num("playQueueItemID").or(p.queue_item);
+            happened = news(&mut p.told, state);
             if let Some(time) = time {
                 p.time = time;
                 if playable(kind) && p.ended.is_none() {
@@ -291,6 +335,12 @@ pub fn timeline(app: &Shared, req: &Req) -> R {
         Player::of(req),
     );
     let word = record(app, req.user.id, item, &verdict, &client);
+    if let Some(what) = happened {
+        signal(app, &playing, what);
+    }
+    if verdict == (Verdict::Complete { first: true }) {
+        signal(app, &playing, signals::Playing::Watched);
+    }
     let conversion = conversion(app, &playing);
     announce(app, &playing, state, conversion.as_ref());
 
@@ -331,7 +381,7 @@ pub fn progress(app: &Shared, req: &Req) -> R {
     let time: i64 = req.get("time").and_then(|t| t.parse().ok()).ok_or(Fail::BROKEN)?;
     let Ok(item) = key.rsplit('/').next().unwrap_or(key).parse::<Id>() else { return empty() };
     let mut lib = app.store.lib.write();
-    let known = lib.items.get(&item).is_some_and(|i| playable(i.kind) && i.kind != kind::TRACK && req.user.can_see(i.section));
+    let known = lib.items.get(&item).is_some_and(|i| playable(i.kind) && i.kind != kind::TRACK && crate::edit::may_see(&lib, i, &req.user));
     if known && time >= RESUME_FROM {
         app.store.set_watch(&mut lib, req.user.id, item, |w| {
             w.offset = time;
@@ -449,6 +499,14 @@ mod tests {
         assert_eq!(play(&[112_000, 114_000]).0, [Ignore, Ignore]);
         assert_eq!(play(&[10_000, 112_000, 113_000, 5_000]).0, [Ignore, Complete { first: true }, Complete { first: false }, Complete { first: false }]);
         assert_eq!(judge(&mut Seen::default(), 70_000, 0, 0), Ignore);
+    }
+
+    #[test]
+    fn listeners_hear_each_change_once() {
+        use signals::Playing::*;
+        let mut told = Told::Nothing;
+        let heard: Vec<_> = ["buffering", "playing", "playing", "buffering", "paused", "paused", "playing", "stopped", "stopped"].iter().filter_map(|s| news(&mut told, s)).collect();
+        assert_eq!(heard, [Started, Paused, Resumed, Stopped]);
     }
 
     #[test]

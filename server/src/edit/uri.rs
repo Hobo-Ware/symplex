@@ -1,5 +1,5 @@
 use super::{collections, id_list};
-use crate::app::{App, LIBRARY_ID};
+use crate::app::LIBRARY_ID;
 use crate::http::{Req, User, parse_query};
 use crate::model::*;
 use crate::util;
@@ -65,14 +65,6 @@ pub fn expand(lib: &Library, account: Id, uri: &str, depth: u8) -> Vec<Id> {
         }
         _ => Vec::new(),
     }
-}
-
-/// The items a `uri` parameter names, in order, limited to what the caller may see.
-pub fn resolve_uri(app: &App, req: &Req, uri: &str) -> Vec<Id> {
-    let lib = app.store.lib.read();
-    let mut ids = expand(&lib, req.user.id, uri, 0);
-    ids.retain(|id| lib.items.get(id).is_some_and(|i| super::may_see(i, &req.user)));
-    ids
 }
 
 #[cfg(test)]

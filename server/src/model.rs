@@ -79,7 +79,6 @@ pub mod tag {
     pub const ROLE: u16 = 6;
     pub const PRODUCER: u16 = 7;
     pub const COUNTRY: u16 = 8;
-    pub const CHAPTER: u16 = 9;
     pub const REVIEW: u16 = 10;
     pub const LABEL: u16 = 11;
     pub const MARKER: u16 = 12;
@@ -89,18 +88,10 @@ pub mod tag {
     pub const FORMAT: u16 = 302;
     pub const SUBFORMAT: u16 = 303;
     pub const SIMILAR: u16 = 305;
-    pub const THUMB: u16 = 312;
-    pub const ART: u16 = 313;
     pub const GUID: u16 = 314;
-    pub const BANNER: u16 = 311;
     pub const RATING: u16 = 316;
-    pub const THEME: u16 = 317;
-    pub const STUDIO: u16 = 318;
     pub const NETWORK: u16 = 319;
-    pub const EPISODE_ORDERING: u16 = 322;
-    pub const CLEAR_LOGO: u16 = 323;
     pub const COMMON_SENSE: u16 = 324;
-    pub const SQUARE_ART: u16 = 325;
 }
 
 /// Named values in one piece of text: each name and each value ends with a zero character.
@@ -456,7 +447,6 @@ pub struct Directory {
 
 #[derive(Clone, Debug, Default)]
 pub struct Watch {
-    pub db_id: Id,
     pub rating: Option<f64>,
     pub last_rated_at: Option<i64>,
     pub offset: i64,
@@ -510,7 +500,6 @@ pub struct Device {
 #[derive(Clone, Debug, Default)]
 pub struct Generator {
     pub id: Id,
-    pub playlist: Id,
     pub item: Option<Id>,
     pub uri: Str,
     pub limit: Option<i64>,

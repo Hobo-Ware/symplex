@@ -6,7 +6,7 @@ use super::{analyze, apply, bif, butler, meta};
 use crate::api::image_path;
 use crate::app::{LIBRARY_ID, Shared};
 use crate::el::El;
-use crate::http::{Fail, R, Req, User, bytes_reply, empty};
+use crate::http::{Fail, R, Req, bytes_reply, empty};
 use crate::model::*;
 use http::{Method, StatusCode};
 use image::ImageEncoder;
@@ -15,20 +15,11 @@ use std::sync::atomic::AtomicBool;
 
 const IMAGE_LIMIT: (u32, u32) = (3840, 2160);
 
-/// Extras belong to no library, so they are as visible as what they are extras of.
-pub fn visible(lib: &Library, user: &User, item: &Item) -> bool {
-    if item.section != 0 {
-        return user.can_see(item.section);
-    }
-    let owner = lib.extras.iter().find(|(_, list)| list.contains(&item.id)).and_then(|(owner, _)| lib.items.get(owner));
-    owner.map_or(user.admin, |o| user.can_see(o.section))
-}
-
 /// The ids in `1,2,3` that exist and the caller can see.
 fn items(app: &Shared, req: &Req, list: &str) -> Result<Vec<Id>, Fail> {
     let lib = app.store.lib.read();
     let ids: Vec<Id> = list.split(',').map(id_of).collect::<Result<_, _>>()?;
-    let seen = |id: &Id| lib.items.get(id).is_some_and(|i| visible(&lib, &req.user, i));
+    let seen = |id: &Id| lib.items.get(id).is_some_and(|i| crate::edit::may_see(&lib, i, &req.user));
     if ids.iter().all(seen) { Ok(ids) } else { Err(Fail::MISSING) }
 }
 
@@ -138,7 +129,7 @@ fn part_hash(app: &Shared, req: &Req, part: &str) -> Result<String, Fail> {
     let part = id_of(part)?;
     let lib = app.store.lib.read();
     let item = lib.part_owner.get(&part).and_then(|i| lib.items.get(i)).ok_or(Fail::MISSING)?;
-    if !visible(&lib, &req.user, item) {
+    if !crate::edit::may_see(&lib, item, &req.user) {
         return Err(Fail::MISSING);
     }
     let found = item.media.iter().flat_map(|m| m.parts.iter()).find(|p| p.id == part).ok_or(Fail::MISSING)?;

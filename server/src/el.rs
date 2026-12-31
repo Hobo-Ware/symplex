@@ -12,7 +12,6 @@ pub enum V {
     F(f64),
     XmlDecimals(f64, u8),
     B(bool),
-    JsonOnly(String),
 }
 
 macro_rules! into_v {
@@ -52,12 +51,11 @@ pub struct El {
     pub tag: &'static str,
     attrs: Vec<(Text, V)>,
     groups: Vec<Group>,
-    text: Option<String>,
 }
 
 impl El {
     pub fn new(tag: &'static str) -> El {
-        El { tag, attrs: Vec::new(), groups: Vec::new(), text: None }
+        El { tag, attrs: Vec::new(), groups: Vec::new() }
     }
 
     pub fn container() -> El {
@@ -115,17 +113,8 @@ impl El {
         }
     }
 
-    pub fn remove_list(&mut self, key: &str) {
-        self.groups.retain(|g| g.key != key);
-    }
-
     pub fn json_object(mut self, key: &'static str, item: El) -> El {
         self.groups.push(Group { key, many: Many::One, items: vec![item] });
-        self
-    }
-
-    pub fn body_text(mut self, t: String) -> El {
-        self.text = Some(t);
         self
     }
 
@@ -166,7 +155,6 @@ impl El {
                 }
                 V::F(f) | V::XmlDecimals(f, _) => json_float(o, *f),
                 V::B(b) => o.push_str(if *b { "true" } else { "false" }),
-                V::JsonOnly(raw) => o.push_str(raw),
             }
         }
         for g in &self.groups {
@@ -198,9 +186,6 @@ impl El {
         o.push('<');
         o.push_str(self.tag);
         for (k, v) in &self.attrs {
-            if matches!(v, V::JsonOnly(_)) {
-                continue;
-            }
             o.push(' ');
             o.push_str(k);
             o.push_str("=\"");
@@ -214,18 +199,14 @@ impl El {
                     let _ = write!(o, "{:.*}", *d as usize, f);
                 }
                 V::B(b) => o.push(if *b { '1' } else { '0' }),
-                V::JsonOnly(_) => {}
             }
             o.push('"');
         }
-        if self.groups.is_empty() && self.text.is_none() && !root {
+        if self.groups.is_empty() && !root {
             o.push_str(" />\n");
             return;
         }
         o.push_str(">\n");
-        if let Some(t) = &self.text {
-            xml_str(o, t);
-        }
         for g in &self.groups {
             for el in &g.items {
                 el.xml(o, false);
