@@ -64,6 +64,7 @@
   const at = $derived(queue.findIndex((entry) => entry.ratingKey === id));
   const next = $derived(at >= 0 ? queue[at + 1] : undefined);
   const previous = $derived(at > 0 ? queue[at - 1] : undefined);
+  let ratio = $state(16 / 9);
   const lines = $derived(cuesAt(cues, time - shift));
   const chapters = $derived((item?.Chapter ?? []).filter((c) => c.startTimeOffset > 0));
   const chapterNow = $derived((item?.Chapter ?? []).findLast((c) => c.startTimeOffset <= (aim?.time ?? time) * 1000));
@@ -384,6 +385,9 @@
   <video
     bind:this={video}
     playsinline
+    onresize={() => {
+      if (video?.videoHeight) ratio = video.videoWidth / video.videoHeight;
+    }}
     poster={started ? undefined : picture(item?.art, 1280, 720)}
     onpointerup={tap}
     ontimeupdate={() => {
@@ -408,7 +412,7 @@
     {onerror}
   ></video>
 
-  {#if lines.length}<div class={{ lines: true, raised: shown }} style:--size={textSize} aria-live="off">{#each lines as line}<span>{line}</span>{/each}</div>{/if}
+  {#if lines.length}<div class={{ lines: true, raised: shown }} style:--size={textSize} style:--ratio={ratio} aria-live="off">{#each lines as line}<span>{line}</span>{/each}</div>{/if}
 
   {#if waiting && !failure}<div class="spinner" role="status" transition:fade={{ delay: 300, duration: 200 }}><span class="away">Loading</span></div>{/if}
   {#key nudge?.key}{#if nudge}<div class="nudge {nudge.side}" aria-hidden="true"><Icon name={nudge.side === 'back' ? 'rotate-ccw' : 'rotate-cw'} size={34} /><b>10</b></div>{/if}{/key}
@@ -782,6 +786,13 @@
 
   .raised {
     translate: 0 -5.5rem;
+  }
+
+  @media (orientation: portrait) {
+    .lines {
+      inset: calc(50% + 50vw / var(--ratio) + 0.75rem) 5% auto;
+      translate: none;
+    }
   }
 
   .spinner {

@@ -66,7 +66,7 @@
           <span class="words"><b class="clip">{match.name}</b><small class="numbers">{match.year ?? 'Year unknown'}</small>{#if match.summary}<span class="summary">{match.summary}</span>{/if}</span>
         </button>
       {:else}
-        <p>Nothing found. Try the original title, or leave the year empty.</p>
+        <p>Nothing found. Try the original title or leave the year empty, and check that the server can reach the internet.</p>
       {/each}
     {/if}
   </div>
@@ -138,5 +138,15 @@
 
   .bone {
     height: 6.5rem;
+  }
+
+  @media (max-width: 600px) {
+    form {
+      grid-template-columns: 1fr auto;
+    }
+
+    form > :global(:first-child) {
+      grid-column: 1 / -1;
+    }
   }
 </style>

@@ -39,7 +39,7 @@
           <thead class="away"><tr><th>Kind</th><th>Name</th><th>Details</th></tr></thead>
           <tbody>
             {#each part.Stream ?? [] as stream (stream.id)}
-              <tr><td>{KINDS[stream.streamType]}</td><td>{stream.extendedDisplayTitle ?? stream.displayTitle}</td><td class="numbers">{factsOf(stream).filter(Boolean).join(', ')}</td></tr>
+              <tr><td>{KINDS[stream.streamType]}</td><td>{stream.streamType === 2 ? stream.displayTitle : (stream.extendedDisplayTitle ?? stream.displayTitle)}</td><td class="numbers">{factsOf(stream).filter(Boolean).join(', ')}</td></tr>
             {/each}
           </tbody>
         </table>

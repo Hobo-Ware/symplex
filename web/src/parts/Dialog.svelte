@@ -85,7 +85,8 @@
   }
 
   @media (max-width: 600px) {
-    dialog {
+    dialog,
+    .wide {
       margin: auto 0 0;
       width: 100vw;
       max-width: none;
