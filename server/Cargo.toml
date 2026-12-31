@@ -2,7 +2,7 @@
 name = "symplex"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "GPL-3.0-or-later"
 description = "An open source media server that speaks the Plex Media Server API"
 
 [dependencies]

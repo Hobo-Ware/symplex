@@ -65,4 +65,4 @@ cd ../server && cargo build --release
 
 ## Licence
 
-MIT
+GPL-3.0-or-later. See [LICENSE](LICENSE).
