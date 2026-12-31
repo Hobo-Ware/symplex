@@ -12,17 +12,18 @@ fn under(root: &str, file: &str) -> bool {
     plain && file.strip_prefix(root.trim_end_matches('/')).is_some_and(|rest| rest.starts_with('/'))
 }
 
-fn files_of(media: &Media) -> impl Iterator<Item = &str> {
+/// Part paths are stored as they are on disk; sidecar subtitle addresses are percent-encoded.
+fn files_of(media: &Media) -> impl Iterator<Item = String> {
     media.parts.iter().flat_map(|p| {
-        let subtitles = p.streams.iter().filter_map(|s| s.url.strip_prefix("file://"));
-        std::iter::once(&*p.file).chain(subtitles)
+        let subtitles = p.streams.iter().filter_map(|s| s.url.strip_prefix("file://")).map(util::path_decode);
+        std::iter::once(p.file.to_string()).chain(subtitles)
     })
 }
 
 /// Files that belong to the given media and to nothing else, and lie inside their library's folders.
 fn own_files(app: &App, lib: &Library, doomed: &HashSet<Id>) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let mut shared: HashSet<&str> = HashSet::new();
+    let mut shared: HashSet<String> = HashSet::new();
     for i in lib.items.values() {
         for m in i.media.iter().filter(|m| !doomed.contains(&m.id)) {
             shared.extend(files_of(m));
@@ -32,12 +33,10 @@ fn own_files(app: &App, lib: &Library, doomed: &HashSet<Id>) -> Vec<PathBuf> {
         let Some(section) = lib.section(i.section) else { continue };
         for m in i.media.iter().filter(|m| doomed.contains(&m.id)) {
             for file in files_of(m) {
-                let file = file.to_owned();
-                let decoded = if file.contains('%') { util::path_decode(&file) } else { file.clone() };
-                if shared.contains(file.as_str()) || !section.locations.iter().any(|l| under(&l.path, &decoded)) {
+                if shared.contains(&file) || !section.locations.iter().any(|l| under(&l.path, &file)) {
                     continue;
                 }
-                out.push(app.real_path(&decoded));
+                out.push(app.real_path(&file));
             }
         }
     }
@@ -279,6 +278,14 @@ pub fn set_prefs(app: &Shared, req: &Req, ids: &[Id]) -> R {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_subtitle_addresses_are_decoded() {
+        let subtitle = Stream { url: "file:///m/a%20b.srt".into(), ..Default::default() };
+        let part = Part { file: "/m/100%25.mkv".into(), streams: vec![subtitle], ..Default::default() };
+        let media = Media { parts: vec![part], ..Default::default() };
+        assert_eq!(files_of(&media).collect::<Vec<_>>(), ["/m/100%25.mkv", "/m/a b.srt"]);
+    }
 
     #[test]
     fn only_files_inside_the_library_may_go() {

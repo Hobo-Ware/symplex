@@ -73,6 +73,11 @@ fn web(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
+/// Only an administrator may send the server to an address, even for a playlist of their own.
+fn may_fetch(req: &Req, url: Option<&str>) -> Result<(), Fail> {
+    if url.is_some_and(web) { req.admin() } else { Ok(()) }
+}
+
 async fn download(app: &App, url: &str) -> Result<Vec<u8>, Fail> {
     let unreachable = |_| Fail(StatusCode::BAD_GATEWAY);
     let mut reply = app.http.get(url).send().await.map_err(unreachable)?;
@@ -104,6 +109,7 @@ fn choose(app: &App, req: &Req, id: Id, element: Element, url: &str) -> Result<(
 
 pub async fn upload(app: &Shared, req: &Req, id: Id, element: Element) -> R {
     editable(&app.store.lib.read(), req, id)?;
+    may_fetch(req, req.get("url"))?;
     let bytes = match req.get("url") {
         Some(url) if web(url) => download(app, url).await?,
         Some(_) => return Err(Fail::BAD),
@@ -134,6 +140,7 @@ pub fn select(app: &Shared, req: &Req, id: Id, element: Element) -> R {
     if !web(url) && !stored(url) {
         return Err(Fail::BAD);
     }
+    may_fetch(req, Some(url))?;
     choose(app, req, id, element, url)?;
     empty()
 }
