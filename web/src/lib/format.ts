@@ -1,5 +1,7 @@
 import type { Item, Media } from './types';
 
+const WORDS = 'en-GB';
+
 export function runtime(ms?: number) {
   if (!ms) return '';
   const minutes = Math.max(1, Math.round(ms / 60000));
@@ -27,19 +29,19 @@ export function endsAt(ms: number) {
 
 export function longDate(day?: string) {
   if (!day) return '';
-  return new Date(`${day}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+  return new Date(`${day}T12:00:00`).toLocaleDateString(WORDS, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 export function shortDate(day?: string) {
   if (!day) return '';
-  return new Date(`${day}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(`${day}T12:00:00`).toLocaleDateString(WORDS, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export function ago(seconds?: number) {
   if (!seconds) return '';
   const gap = Date.now() / 1000 - seconds;
   const units: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
-  const words = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  const words = new Intl.RelativeTimeFormat(WORDS, { numeric: 'auto' });
   for (const [unit, size] of units) if (gap >= size) return words.format(-Math.floor(gap / size), unit);
   return 'just now';
 }
@@ -75,4 +77,9 @@ export function resolution(media?: Media) {
 export function channels(n?: number) {
   if (!n) return '';
   return { 1: 'Mono', 2: 'Stereo', 6: '5.1', 7: '6.1', 8: '7.1' }[n] ?? `${n} channels`;
+}
+
+export function initials(name: string) {
+  const words = name.split(/\s+/).filter((word) => /^\p{L}/u.test(word));
+  return [words[0], words.length > 1 ? words.at(-1) : undefined].map((word) => (word ? [...word][0]!.toUpperCase() : '')).join('');
 }

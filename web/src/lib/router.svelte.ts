@@ -9,10 +9,16 @@ const first = read();
 export const route = $state({ path: first.path, query: first.query, opened: 0 });
 
 const scrolls = new Map<number, number>();
+const strips = new Map<string, number>();
 let visit = (history.state?.visit as number | undefined) ?? 0;
 let newest = visit;
 history.replaceState({ visit }, '');
 history.scrollRestoration = 'manual';
+
+export function stripMemory(name: string) {
+  const key = `${visit} ${name}`;
+  return { left: strips.get(key) ?? 0, keep: (left: number) => strips.set(key, left) };
+}
 
 function settle(top: number) {
   let tries = 40;

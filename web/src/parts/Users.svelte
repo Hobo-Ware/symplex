@@ -69,6 +69,9 @@
 {:else}
   <p class="soft">Everyone gets their own watch history, ratings and lists.</p>
   <ul>
+    {#if users && !users.length}
+      <li class="only"><span class="face" aria-hidden="true">{(session.me?.name ?? 'O').slice(0, 1).toUpperCase()}</span><span class="words"><b>{session.me?.name ?? 'Owner'}</b><small>You. Nobody has to sign in on your home network until you add a person.</small></span></li>
+    {/if}
     {#each users ?? [] as user (user.id)}
       <li>
         <button onclick={() => edit(user)}>
@@ -116,6 +119,7 @@
     min-height: 4rem;
   }
 
+  .only,
   li button {
     width: 100%;
     display: flex;

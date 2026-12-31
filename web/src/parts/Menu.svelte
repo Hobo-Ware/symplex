@@ -60,6 +60,7 @@
       }
     }}
   >
+    <div class="scroller">
     {#each list as entry}
       {#if entry === 'line'}
         <hr />
@@ -84,6 +85,7 @@
         </svelte:element>
       {/if}
     {/each}
+    </div>
   </div>
 {/if}
 
@@ -100,9 +102,7 @@
     margin: 0;
     min-width: 13rem;
     max-width: min(22rem, calc(100vw - 1rem));
-    max-height: min(30rem, calc(100dvh - 1rem));
-    overflow-y: auto;
-    padding: 0.375rem;
+    overflow: hidden;
     border: 0;
     border-radius: var(--round-l);
     background: var(--float);
@@ -114,6 +114,32 @@
     transition:
       opacity var(--quick),
       translate var(--quick) var(--ease);
+  }
+
+  .scroller {
+    max-height: min(32rem, calc(100dvh - 1rem));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.375rem;
+    scrollbar-width: thin;
+  }
+
+  @supports (animation-timeline: scroll()) {
+    .scroller {
+      mask-image: linear-gradient(to bottom, transparent, black var(--above), black calc(100% - var(--below)), transparent);
+      animation: edges linear both;
+      animation-timeline: scroll(self);
+    }
+  }
+
+  @property --above { syntax: '<length>'; inherits: false; initial-value: 0px; }
+  @property --below { syntax: '<length>'; inherits: false; initial-value: 0px; }
+
+  @keyframes edges {
+    0% { --above: 0px; --below: 2.5rem; }
+    10% { --above: 2.5rem; --below: 2.5rem; }
+    90% { --above: 2.5rem; --below: 2.5rem; }
+    100% { --above: 2.5rem; --below: 0px; }
   }
 
   .menu:popover-open {

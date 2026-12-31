@@ -16,6 +16,10 @@
     animation: arrive 900ms var(--ease);
   }
 
+  :global(:root[data-look='light']) .scene {
+    bottom: 0;
+  }
+
   .quiet {
     left: 38%;
     mask-image: linear-gradient(to right, transparent, oklch(0 0 0 / 0.28) 42%, black 92%), linear-gradient(to top, transparent 4%, black 52%);

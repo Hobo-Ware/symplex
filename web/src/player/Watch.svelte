@@ -9,10 +9,12 @@
   import { session as server } from '../lib/session.svelte';
   import { report } from '../lib/toast.svelte';
   import type { Item, Stream } from '../lib/types';
+  import Card from '../parts/Card.svelte';
   import Button from '../parts/Button.svelte';
   import Icon from '../parts/Icon.svelte';
   import Menu, { type Entry } from '../parts/Menu.svelte';
   import Picture from '../parts/Picture.svelte';
+  import Scene from '../parts/Scene.svelte';
   import { pauseMusic } from './music.svelte';
   import { canPlayDirectly, isPicture, QUALITIES, streamAddress, type Quality } from './source';
   import { cuesAt, parseCues, type Cue } from './subtitles';
@@ -55,6 +57,10 @@
   let retried = false;
   let changing = false;
   let started = $state(false);
+  let finished = $state(false);
+  let help = $state(false);
+  let alike = $state<Item[]>([]);
+  let tabbed = false;
 
   const media = $derived(item?.Media?.[mediaIndex]);
   const part = $derived(media?.Part[0]);
@@ -73,7 +79,8 @@
   const credits = $derived(item?.Marker?.find((m) => m.type === 'credits' && m.final !== false));
   const endingAt = $derived(credits ? credits.startTimeOffset / 1000 : duration > 300 ? duration - 25 : duration - 8);
   const ending = $derived(!!next && !stayed && duration > 30 && time >= endingAt);
-  const shown = $derived(awake || paused || !!failure || info);
+  const shown = $derived(!finished && (awake || paused || !!failure || info));
+  const PAST_THE_END = 12;
   const portion = (seconds: number) => (duration ? Math.min(1, Math.max(0, seconds / duration)) * 100 : 0);
 
   function tell(state: 'playing' | 'paused' | 'stopped' | 'buffering', final = false) {
@@ -107,6 +114,7 @@
         hls = new Player({ startPosition: from, maxBufferLength: 40, maxMaxBufferLength: 90, backBufferLength: 60, manifestLoadingTimeOut: 30_000, fragLoadingTimeOut: 60_000, xhrSetup: (xhr) => xhr.setRequestHeader('X-Plex-Client-Identifier', identity.client) });
         hls.on(Player.Events.ERROR, (_, problem) => {
           if (!problem.fatal) return;
+          if (duration > 60 && duration - time < PAST_THE_END) return finish();
           if (problem.type === Player.ErrorTypes.MEDIA_ERROR && !retried) {
             retried = true;
             hls?.recoverMediaError();
@@ -126,6 +134,26 @@
     });
   }
 
+  function finish() {
+    hls?.stopLoad();
+    if (next && !stayed) return void change(next);
+    tell('stopped');
+    if (item?.type !== 'movie' || document.pictureInPictureElement) return back('/');
+    finished = true;
+    video?.pause();
+  }
+
+  async function loadAlike(found: Item) {
+    if (found.type !== 'movie') return;
+    const hubs = (await get(`/library/metadata/${found.ratingKey}/related`, { count: 12 }).catch(() => null))?.Hub ?? [];
+    alike = [...new Map(hubs.flatMap((hub) => hub.Metadata ?? []).map((entry) => [entry.ratingKey, entry])).values()].filter((entry) => ['movie', 'show'].includes(entry.type) && !entry.viewCount && entry.ratingKey !== found.ratingKey).slice(0, 6);
+  }
+
+  function again() {
+    finished = false;
+    void open(0, mode === 'stream');
+  }
+
   function onerror() {
     if (mode === 'direct') void open(time, true);
     else if (!hls) failure = 'This file did not play.';
@@ -141,6 +169,7 @@
       await open((asked !== null ? Number(asked) : (found.viewOffset ?? 0)) / 1000);
       started = true;
       void loadQueue(found);
+      void loadAlike(found);
       void loadSubtitles();
       describe(found);
     } catch (error) {
@@ -273,7 +302,12 @@
     ...[0.75, 1, 1.25, 1.5, 2].map((s) => ({ label: s === 1 ? 'Normal' : `${s}×`, on: speed === s, run: () => setSpeed(s) })),
     'line',
     { label: info ? 'Hide playback details' : 'Playback details', icon: 'info', run: () => (info = !info) },
+    ...(matchMedia('(hover: hover)').matches ? [{ label: 'Keyboard shortcuts', icon: 'keyboard', run: () => (help = true) }] : []),
   ]);
+
+  const chapterEntries = $derived<Entry[]>((item?.Chapter ?? []).map((c, n) => ({ label: c.tag || `Chapter ${n + 1}`, note: clock(c.startTimeOffset), on: time * 1000 >= c.startTimeOffset && time * 1000 < (item!.Chapter![n + 1]?.startTimeOffset ?? Infinity), run: () => seek(c.startTimeOffset / 1000) })));
+
+  const SHORTCUTS = [['Space', 'Play or pause'], ['← →', 'Back or forward 10 seconds'], ['↑ ↓', 'Volume'], ['0 to 9', 'Jump to a tenth of the video'], ['F', 'Full screen'], ['M', 'Mute'], ['C', 'Subtitles on or off'], ['S', 'Skip the intro or credits'], ['N', 'Next episode'], ['< >', 'Slower or faster'], ['I', 'Playback details'], ['Esc', 'Leave']];
 
   const languages = $derived.by<Entry[]>(() => [
     ...(audioTracks.length ? [{ heading: 'Audio' }, ...audioTracks.map((s) => ({ label: s.displayTitle, note: s.title, on: s === audio, run: () => pick('audioStreamID', s) }))] : []),
@@ -299,11 +333,20 @@
   const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
   function keys(event: KeyboardEvent) {
+    if (event.key === 'Tab') tabbed = true;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if ((event.target as HTMLElement).closest?.('[role=menu]')) return;
-    const onControl = (event.target as HTMLElement).closest?.('button, a, input');
+    if (finished) {
+      if (event.key === 'Escape') back('/');
+      return;
+    }
+    const onControl = tabbed && (event.target as HTMLElement).closest?.('button, a, input');
     const run: Record<string, () => void> = {
-      ' ': () => !onControl && toggle(),
+      ' ': () => {
+        if (onControl) return;
+        (document.activeElement as HTMLElement | null)?.blur();
+        toggle();
+      },
       k: toggle,
       ArrowLeft: () => jump(-10),
       ArrowRight: () => jump(10),
@@ -322,7 +365,11 @@
       s: () => marker && seek(marker.endTimeOffset / 1000),
       '>': () => setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(speed) + 1)] ?? 1),
       '<': () => setSpeed(SPEEDS[Math.max(0, SPEEDS.indexOf(speed) - 1)] ?? 1),
-      Escape: () => !document.fullscreenElement && back('/'),
+      '?': () => (help = !help),
+      Escape: () => {
+        if (help) help = false;
+        else if (!document.fullscreenElement) back('/');
+      },
     };
     const digit = /^[0-9]$/.test(event.key);
     if (digit) seek((duration * Number(event.key)) / 10);
@@ -386,7 +433,7 @@
   });
 </script>
 
-<svelte:window onkeydown={keys} />
+<svelte:window onkeydown={keys} onpointerdowncapture={() => (tabbed = false)} />
 <svelte:document onfullscreenchange={() => (full = !!document.fullscreenElement)} />
 <svelte:head><title>{item?.title ?? 'Playing'} · {server.name}</title></svelte:head>
 
@@ -418,14 +465,45 @@
     onwaiting={() => (waiting = true)}
     onplaying={() => (waiting = false)}
     oncanplay={() => (waiting = false)}
-    onended={() => (next && !stayed ? change(next) : back('/'))}
+    onended={finish}
     {onerror}
   ></video>
 
   {#if lines.length}<div class={{ lines: true, raised: shown }} style:--size={textSize} style:--ratio={ratio} aria-live="off">{#each lines as line}<span>{line}</span>{/each}</div>{/if}
 
-  {#if waiting && !failure}<div class="spinner" role="status" transition:fade={{ delay: 300, duration: 200 }}><span class="away">Loading</span></div>{/if}
+  {#if waiting && !failure && !finished}<div class="spinner" role="status" transition:fade={{ delay: 300, duration: 200 }}><span class="away">Loading</span></div>{/if}
   {#key nudge?.key}{#if nudge}<div class="nudge {nudge.side}" aria-hidden="true"><Icon name={nudge.side === 'back' ? 'rotate-ccw' : 'rotate-cw'} size={34} /><b>10</b></div>{/if}{/key}
+
+  {#if finished}
+    <div class="done" transition:fade={{ duration: 400 }}>
+      <Scene url={item?.art} quiet />
+      <div class="done-top">
+        <p class="caps">You finished</p>
+        <h2>{item?.title}</h2>
+        <div class="choices"><Button icon="arrow-left" label="Done" tone="main" onclick={() => back('/')} /><Button icon="rotate-ccw" label="Watch again" onclick={again} /></div>
+      </div>
+      {#if alike.length}
+        <h3>What to watch next</h3>
+        <div class="alike">{#each alike as entry (entry.ratingKey)}<Card item={entry} eager />{/each}</div>
+      {/if}
+    </div>
+  {/if}
+
+  {#if help}
+    <aside class="help" transition:fade={{ duration: 160 }}>
+      <h2>Keyboard shortcuts</h2>
+      <dl>{#each SHORTCUTS as [key, does] (key)}<dt><kbd>{key}</kbd></dt><dd>{does}</dd>{/each}</dl>
+      <Button label="Close" size="s" onclick={() => (help = false)} />
+    </aside>
+  {/if}
+
+  {#if !failure && !finished && started}
+    <div class={{ centre: true, waiting }} inert={!shown}>
+      <Button icon="rotate-ccw" label="Back 10 seconds" text={false} tone="bare" size="l" onclick={() => jump(-10)} />
+      <Button icon={paused ? 'play' : 'pause'} label={paused ? 'Play' : 'Pause'} text={false} tone="bare" size="l" fill onclick={toggle} />
+      <Button icon="rotate-cw" label="Forward 10 seconds" text={false} tone="bare" size="l" onclick={() => jump(10)} />
+    </div>
+  {/if}
 
   {#if failure}
     <div class="failure" role="alert">
@@ -448,7 +526,7 @@
     <aside class="numbers" transition:fade={{ duration: 160 }}>
       <h2>Playback details</h2>
       <dl>
-        <dt>Method</dt><dd>{mode === 'direct' ? 'Original file, no conversion' : quality ? `Converted to ${quality.label}` : 'Repacked for this browser'}</dd>
+        <dt>Method</dt><dd>{mode === 'direct' ? 'Original file, no conversion' : quality ? `Converted to ${quality.label}` : ['h264', 'hevc', 'av1', 'vp9'].includes(media?.videoCodec ?? '') ? 'Repacked for this browser' : 'Converted for this browser'}</dd>
         <dt>Picture</dt><dd>{video?.videoWidth} × {video?.videoHeight}</dd>
         <dt>File</dt><dd>{[media?.videoCodec?.toUpperCase(), resolution(media), bitrate(media?.bitrate)].filter(Boolean).join(', ')}</dd>
         <dt>Sound</dt><dd>{[audio?.codec?.toUpperCase(), channels(audio?.channels)].filter(Boolean).join(', ')}</dd>
@@ -458,7 +536,7 @@
     </aside>
   {/if}
 
-  {#if marker && !ending}
+  {#if marker && !ending && !finished}
     <div class="skip" transition:fly={{ y: 10, duration: 220 }}><Button icon="skip-forward" size="l" label={{ intro: 'Skip intro', credits: 'Skip credits', commercial: 'Skip ads' }[marker.type]} onclick={() => seek(marker!.endTimeOffset / 1000)} /></div>
   {/if}
 
@@ -511,7 +589,7 @@
       </div>
       <i class="knob" style:left="{portion(time)}%"></i>
       {#if aim}
-        <div class="aim" style:left="{aim.x}px">
+        <div class="aim" style:--x="{aim.x}px" style:--half={previewOf ? '7.5rem' : '2.25rem'}>
           {#if previewOf}<img src={previewOf(aim.time)} alt="" />{/if}
           <span class="numbers">{clock(aim.time * 1000)}</span>
           {#if chapterNow?.tag}<small class="clip">{chapterNow.tag}</small>{/if}
@@ -530,6 +608,7 @@
       </div>
       <span class="clock numbers">{clock(time * 1000)} / {clock(duration * 1000)}<span class="end">Ends {endsAt(((duration - time) * 1000) / speed)}</span></span>
       <span class="space"></span>
+      {#if chapterEntries.length > 1}<Menu entries={() => chapterEntries}>{#snippet trigger({ open })}<Button icon="list" label="Chapters" text={false} tone="bare" onclick={open} />{/snippet}</Menu>{/if}
       <Menu entries={() => languages}>{#snippet trigger({ open })}<Button icon="captions" label="Audio and subtitles" text={false} tone="bare" on={!!subtitle} onclick={open} />{/snippet}</Menu>
       <Menu entries={() => settings}>{#snippet trigger({ open })}<Button icon="settings" label="Quality and speed" text={false} tone="bare" on={!!quality || speed !== 1} onclick={open} />{/snippet}</Menu>
       {#if document.pictureInPictureEnabled}<Button icon="picture-in-picture-2" label="Small window" text={false} tone="bare" onclick={() => (document.pictureInPictureElement ? document.exitPictureInPicture() : video?.requestPictureInPicture())} />{/if}
@@ -683,6 +762,7 @@
 
   .aim {
     position: absolute;
+    left: clamp(var(--half), var(--x), calc(100% - var(--half)));
     bottom: 1.75rem;
     translate: -50% 0;
     display: grid;
@@ -856,6 +936,101 @@
     margin-top: 0.75rem;
   }
 
+  .done {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    isolation: isolate;
+    overflow-y: auto;
+    display: grid;
+    align-content: end;
+    gap: 1.25rem;
+    padding: 3rem clamp(1.25rem, 5vw, 5rem) clamp(1.5rem, 5vh, 3.5rem);
+    background: oklch(0.14 0.008 230);
+  }
+
+  .done h2 {
+    margin: 0.375rem 0 1.25rem;
+    font-size: clamp(2rem, 1.4rem + 2.4vw, 3.5rem);
+  }
+
+  .done h3 {
+    margin-top: 1.5rem;
+    font-size: var(--text-xl);
+  }
+
+  .alike {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 11.5rem));
+    gap: 1.25rem;
+  }
+
+  .help {
+    inset: 0;
+    margin: auto;
+    width: max-content;
+    max-width: calc(100vw - 2rem);
+    height: max-content;
+    z-index: 3;
+  }
+
+  .help dl {
+    margin-bottom: 1rem;
+    gap: 0.5rem 1.5rem;
+    align-items: center;
+  }
+
+  kbd {
+    padding: 0.125rem 0.5rem;
+    border-radius: var(--round-s);
+    background: var(--wash-strong);
+    font: 560 var(--text-s) var(--font);
+    color: var(--text);
+  }
+
+  .centre {
+    display: none;
+  }
+
+  @media (hover: none) {
+    .centre {
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: max-content;
+      height: max-content;
+      display: flex;
+      align-items: center;
+      gap: 1.75rem;
+      transition: opacity 260ms;
+    }
+
+    .centre :global(.button) {
+      width: 3.5rem;
+      height: 3.5rem;
+      color: white;
+      background: oklch(0.14 0.008 230 / 0.5);
+      backdrop-filter: blur(12px);
+    }
+
+    .centre :global(.button:nth-child(2)) {
+      width: 4.75rem;
+      height: 4.75rem;
+    }
+
+    .centre.waiting :global(.button:nth-child(2)) {
+      visibility: hidden;
+    }
+
+    .resting .centre {
+      opacity: 0;
+    }
+
+    .keys > :global(.button:nth-child(-n + 3)) {
+      display: none;
+    }
+  }
+
   .skip {
     position: absolute;
     right: clamp(1rem, 2.5vw, 2.25rem);
@@ -953,6 +1128,11 @@
     .volume,
     .keys :global(.button[aria-label='Small window']) {
       display: none;
+    }
+
+    .alike {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.75rem;
     }
 
     .next {

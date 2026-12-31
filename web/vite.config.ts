@@ -9,7 +9,7 @@ const proxied = Object.fromEntries([...paths.map((p) => `/${p}`), '^/:/', '^/$']
 export default defineConfig({
   base: '/web/',
   plugins: [svelte()],
-  build: { target: 'es2023', assetsInlineLimit: 2048, chunkSizeWarningLimit: 700 },
+  build: { target: 'es2023', cssTarget: ['chrome125', 'safari18', 'firefox128'], assetsInlineLimit: 2048, chunkSizeWarningLimit: 700 },
   server: {
     port: 5273,
     strictPort: true,

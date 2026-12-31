@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isPhotoAlbum } from '../lib/actions.svelte';
   import { get, item as loadItem, withToken } from '../lib/api';
   import { bytes, longDate } from '../lib/format';
   import { picture, setPageGlow } from '../lib/look.svelte';
@@ -21,9 +22,10 @@
     loadItem(wanted)
       .then(async (found) => {
         if (wanted !== id) return;
+        if (isPhotoAlbum(found)) return go(`/album/${found.ratingKey}`, { replace: true });
         item = found;
         setPageGlow(found.UltraBlurColors);
-        if (!around.some((p) => p.ratingKey === wanted) && found.parentRatingKey) around = (await get(`/library/metadata/${found.parentRatingKey}/children`)).Metadata?.filter((p) => p.type === 'photo') ?? [];
+        if (!around.some((p) => p.ratingKey === wanted) && found.parentRatingKey) around = (await get(`/library/metadata/${found.parentRatingKey}/children`)).Metadata?.filter((p) => !isPhotoAlbum(p)) ?? [];
       })
       .catch((error) => (failure = error.message));
   });
@@ -37,6 +39,8 @@
     if (next) go(`/photo/${next.ratingKey}`, { replace: true, keepScroll: true });
   }
 
+  const leave = () => back(item?.parentRatingKey ? `/album/${item.parentRatingKey}` : '/');
+
   let startX = 0;
 </script>
 
@@ -44,7 +48,7 @@
   onkeydown={(event) => {
     if (event.key === 'ArrowRight') turn(1);
     else if (event.key === 'ArrowLeft') turn(-1);
-    else if (event.key === 'Escape') back();
+    else if (event.key === 'Escape') leave();
     else if (event.key === 'i') facts = !facts;
   }}
 />
@@ -53,7 +57,7 @@
   {#if failure}<p>{failure}</p>{/if}
   {#if item}{#key item.ratingKey}<img src={picture(item.thumb, 1920, 1280)?.replace('minSize=1&', '').replace('upscale=1&', '')} alt={item.title} draggable="false" />{/key}{/if}
   <div class="bar">
-    <Button icon="arrow-left" label="Back" text={false} tone="bare" onclick={() => back()} />
+    <Button icon="arrow-left" label="Back" text={false} tone="bare" onclick={leave} />
     <span class="clip">{item?.title ?? ''}</span>
     {#if at >= 0}<span class="numbers count">{at + 1} of {around.length}</span>{/if}
     <span class="space"></span>

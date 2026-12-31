@@ -80,11 +80,12 @@ async function call(method: string, url: string, body?: unknown, signal?: AbortS
     reply = await fetch(url, {
       method,
       signal,
+      priority: 'high',
       headers: json ? { ...headers(), 'Content-Type': 'application/json' } : headers(),
       body: json ? JSON.stringify(body) : (body as Blob | undefined),
     });
   } catch (error) {
-    if (signal?.aborted) throw error;
+    if (signal?.aborted && (signal.reason as Error | undefined)?.name !== 'TimeoutError') throw error;
     throw new ApiError(0, 'The server is not answering');
   }
   if (reply.status === 401) onSignedOut();
@@ -109,9 +110,12 @@ export function forget() {
   cache.clear();
 }
 
+const PATIENCE = 45_000;
+
 export async function get(path: string, params: Params = {}, signal?: AbortSignal): Promise<Container> {
   const url = address(path, params);
-  const reply = await call('GET', url, undefined, signal);
+  const tooLong = AbortSignal.timeout(PATIENCE);
+  const reply = await call('GET', url, undefined, signal ? AbortSignal.any([signal, tooLong]) : tooLong);
   const body = await reply.json();
   const value = body.MediaContainer ?? body;
   remember(url, value);

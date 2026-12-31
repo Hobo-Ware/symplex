@@ -4,6 +4,7 @@
   import { setPageGlow } from '../lib/look.svelte';
   import { go, href } from '../lib/router.svelte';
   import { loadSections, sectionIcon, session, start } from '../lib/session.svelte';
+  import { isUseful } from '../lib/settings';
   import { setTheme, theme, type Theme } from '../lib/theme';
   import { report, toast } from '../lib/toast.svelte';
   import type { Section, Setting } from '../lib/types';
@@ -61,7 +62,8 @@
 
   const parts = $derived(
     (shownPage.groups ?? [])
-      .map((name) => ({ name, list: (settings ?? []).filter((s) => s.group === name && !s.hidden && (advanced || !s.advanced)), more: (settings ?? []).some((s) => s.group === name && !s.hidden && s.advanced) }))
+      .map((name) => ({ name, all: (settings ?? []).filter((s) => s.group === name && !s.hidden && isUseful(s.id)) }))
+      .map(({ name, all }) => ({ name, list: all.filter((s) => advanced || !s.advanced), more: all.some((s) => s.advanced) }))
       .filter((part) => part.list.length || part.more),
   );
   const hasMore = $derived(parts.some((part) => part.more));
@@ -135,6 +137,7 @@
     {#each pages as entry (entry.id)}
       <a href={href(`/settings/${entry.id}`)} class={{ here: entry === shownPage }} aria-current={entry === shownPage ? 'page' : undefined}><Icon name={entry.icon} />{entry.label}<span class="next"><Icon name="chevron-right" size={18} /></span></a>
     {/each}
+    {#if session.me?.admin}<a class="phone" href={href('/activity')}><Icon name="activity" />Activity<span class="next"><Icon name="chevron-right" size={18} /></span></a>{/if}
   </nav>
 
   <div class="page">
@@ -250,6 +253,12 @@
   nav a:hover {
     background: var(--wash);
     color: var(--text);
+  }
+
+  @media (min-width: 861px) {
+    nav .phone {
+      display: none;
+    }
   }
 
   nav .here {

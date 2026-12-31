@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { isContainer, isWatched, menuFor, pageOf, play, progressOf } from '../lib/actions.svelte';
+  import { isContainer, isPhotoAlbum, isWatched, menuFor, pageOf, play, progressOf } from '../lib/actions.svelte';
   import { count, episodeCode, shortDate, timeLeft } from '../lib/format';
   import { hoverGlow, posterOf, stillOf } from '../lib/look.svelte';
   import { href } from '../lib/router.svelte';
+  import { small } from '../lib/theme';
   import type { Item } from '../lib/types';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
@@ -16,7 +17,7 @@
   const watched = $derived(isWatched(item));
   const left = $derived(item.leafCount !== undefined && item.viewedLeafCount !== undefined && ['show', 'season'].includes(item.type) ? Number(item.leafCount) - item.viewedLeafCount : 0);
   const playable = $derived(!['photo', 'collection'].includes(item.type));
-  const icon = $derived({ movie: 'film', show: 'tv', season: 'tv', episode: 'tv', artist: 'mic-vocal', album: 'disc-3', track: 'music', photo: 'image', clip: 'clapperboard', collection: 'layers', playlist: 'list-video' }[item.type]);
+  const icon = $derived({ movie: 'film', show: 'tv', season: 'tv', episode: 'tv', artist: 'mic-vocal', album: 'disc-3', track: 'music', photo: isPhotoAlbum(item) ? 'folder' : 'image', clip: 'clapperboard', collection: 'layers', playlist: 'list-video' }[item.type]);
 
   const title = $derived(item.type === 'episode' ? (item.grandparentTitle ?? item.title) : item.type === 'season' ? (item.parentTitle ?? item.title) : item.title);
   const line = $derived.by(() => {
@@ -27,7 +28,7 @@
       case 'season':
         return item.title;
       case 'show':
-        return [item.year, item.childCount ? count(item.childCount, 'season') : ''].filter(Boolean).join(' · ');
+        return [item.year, item.childCount && !small.current ? count(item.childCount, 'season') : ''].filter(Boolean).join(' · ');
       case 'album':
         return [item.parentTitle, item.year].filter(Boolean).join(' · ');
       case 'track':
@@ -37,7 +38,7 @@
       case 'playlist':
         return count(item.leafCount, 'item');
       case 'photo':
-        return shortDate(item.originallyAvailableAt);
+        return isPhotoAlbum(item) ? 'Album' : shortDate(item.originallyAvailableAt);
       default:
         return [item.year, item.editionTitle].filter(Boolean).join(' · ');
     }
@@ -47,7 +48,7 @@
 <article class={look} onpointerenter={() => hoverGlow(item)} onpointerleave={() => hoverGlow(null)}>
   <div class="art">
     <a href={href(pageOf(item))} aria-label={`${title}${line ? `, ${line}` : ''}`} draggable="false">
-      <Picture url={image} width={size[0]} height={size[1]} {icon} {eager} />
+      <Picture url={image} width={size[0]} height={size[1]} {icon} {eager} words={look === 'poster' ? title : look === 'still' && item.type === 'episode' ? episodeCode(item) : undefined} backdrop={look === 'still' ? (item.art ?? item.grandparentArt) : undefined} />
     </a>
     {#if playable}
       <button class="play" aria-label={`Play ${title}`} title={continueWatching && progress ? timeLeft(item) : 'Play'} onclick={() => play(item)}><Icon name="play" size={22} fill /></button>
@@ -213,6 +214,7 @@
   }
 
   .more {
+    position: relative;
     width: 1.75rem;
     height: 1.75rem;
     margin-right: -0.375rem;
@@ -263,6 +265,12 @@
   @media (hover: none) {
     .play {
       display: none;
+    }
+
+    .more::after {
+      content: '';
+      position: absolute;
+      inset: -0.5rem;
     }
   }
 </style>

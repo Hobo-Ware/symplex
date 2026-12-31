@@ -1,11 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { applyChange, changes, isWatched, menuFor, play, progressOf, toggleWatched } from '../lib/actions.svelte';
+  import { applyChange, changes, isWatched, menuFor, pageOf, play, progressOf, toggleWatched } from '../lib/actions.svelte';
   import { get, item as loadItem, send } from '../lib/api';
-  import { clock, count, episodeCode, longDate, resolution, runtime, timeLeft } from '../lib/format';
+  import { clock, count, episodeCode, initials, longDate, resolution, runtime, timeLeft } from '../lib/format';
   import { newsCount, touchesItem } from '../lib/live.svelte';
   import { imageOf, posterOf, setPageGlow } from '../lib/look.svelte';
-  import { href, route, setQuery } from '../lib/router.svelte';
+  import { back, go, href, route, setQuery } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { report } from '../lib/toast.svelte';
   import type { Hub, Item, Stream, Tag } from '../lib/types';
@@ -29,9 +29,9 @@
   let item = $state<Item | null>(null);
   let failure = $state('');
   let gone = $state(false);
-  let seasons = $state<Item[]>([]);
+  let seasons = $state<Item[] | null>(null);
   let episodes = $state<Item[] | null>(null);
-  let albums = $state<Item[]>([]);
+  let albums = $state<Item[] | null>(null);
   let tracks = $state<Item[] | null>(null);
   let related = $state<Hub[]>([]);
   let extras = $state<Item[]>([]);
@@ -44,7 +44,7 @@
   const part = $derived(media?.Part[0]);
   const audio = $derived(part?.Stream?.filter((s) => s.streamType === 2) ?? []);
   const subtitles = $derived(part?.Stream?.filter((s) => s.streamType === 3) ?? []);
-  const seasonKey = $derived(route.query.get('season') ?? (next?.parentRatingKey as string | undefined) ?? (seasons.find((s) => s.index !== 0) ?? seasons[0])?.ratingKey);
+  const seasonKey = $derived(route.query.get('season') ?? (next?.parentRatingKey as string | undefined) ?? (seasons?.find((s) => s.index !== 0) ?? seasons?.[0])?.ratingKey);
 
   const people = $derived.by(() => {
     if (!item) return [];
@@ -57,6 +57,9 @@
     failure = '';
     try {
       const found = await loadItem(id, { includeExtras: 1, includeOnDeck: 1, includeChapters: 1, includeReviews: 1, checkFiles: 0 });
+      if (found.type === 'season' && found.parentRatingKey) return go(`/item/${found.parentRatingKey}?season=${found.ratingKey}`, { replace: true });
+      if (found.type === 'track' && found.parentRatingKey) return go(`/item/${found.parentRatingKey}`, { replace: true });
+      if (found.type === 'photo') return go(pageOf(found), { replace: true });
       item = found;
       extras = found.Extras?.Metadata ?? [];
       get(`/library/metadata/${id}/related`, { count: 16 }).then((answer) => (related = answer.Hub ?? [])).catch(() => {});
@@ -89,7 +92,7 @@
   $effect(() => {
     if (!newsCount()) return;
     untrack(() => {
-      const shown = [id, ...[seasons, episodes ?? [], albums, tracks ?? []].flat().map((child) => child.ratingKey)];
+      const shown = [id, ...[seasons ?? [], episodes ?? [], albums ?? [], tracks ?? []].flat().map((child) => child.ratingKey)];
       if (shown.some(touchesItem)) void load();
     });
   });
@@ -99,10 +102,10 @@
   $effect(() => {
     if (!changes.count || !item) return;
     const change = changes.last;
-    for (const list of [[item], seasons, episodes ?? [], albums, ...related.map((hub) => hub.Metadata ?? [])]) applyChange(list, change);
+    for (const list of [[item], seasons ?? [], episodes ?? [], albums ?? [], ...related.map((hub) => hub.Metadata ?? [])]) applyChange(list, change);
     if (change?.ids.has(id) && change.patch.viewedLeafCount !== undefined) {
       const watched = change.patch.viewedLeafCount > 0;
-      for (const season of seasons) season.viewedLeafCount = watched ? Number(season.leafCount) : 0;
+      for (const season of seasons ?? []) season.viewedLeafCount = watched ? Number(season.leafCount) : 0;
       for (const episode of episodes ?? []) episode.viewCount = watched ? Math.max(1, episode.viewCount ?? 0) : undefined;
     }
   });
@@ -129,6 +132,7 @@
   const subtitleEntries = $derived<Entry[]>([{ label: 'Off', on: !subtitleNow, run: () => choose('subtitleStreamID', null) }, ...subtitles.map((s) => ({ label: s.displayTitle, note: s.title, on: s === subtitleNow, run: () => choose('subtitleStreamID', s) }))]);
   const versionEntries = $derived<Entry[]>((item?.Media ?? []).map((m, at) => ({ label: [resolution(m), m.videoCodec?.toUpperCase()].filter(Boolean).join(' '), note: m.Part[0]?.file.split('/').pop(), on: at === version, run: () => (version = at) })));
 
+  const plain = (text: string) => text.replace(/\s*(<a\b[^>]*>.*?<\/a>|https?:\/\/\S+)/gi, '').replace(/\s*(Read more on Last\.fm|User-contributed text is available)[\s\S]*$/i, '').trim();
   const section = $derived(item?.librarySectionID ?? '');
   const named = (kind: string, tag: Tag) => `/library/${section}?${kind}=${tag.id}&names=${encodeURIComponent(`${kind}=${tag.id}~${tag.tag}`)}`;
   const credits = $derived(
@@ -146,6 +150,8 @@
   );
 </script>
 
+{#snippet songs(rows: number)}<div class="songs">{#each { length: rows } as _}<div class="bone"></div>{/each}</div>{/snippet}
+
 <svelte:head><title>{item ? `${item.grandparentTitle ? `${item.grandparentTitle}: ` : ''}${item.title}` : 'SymPlex'} · {session.name}</title></svelte:head>
 
 {#if failure && gone}
@@ -153,7 +159,8 @@
 {:else if failure}
   <Notice icon="circle-alert" title="This page did not load" text={failure} action="Try again" run={load} />
 {:else}
-  <div class={{ lead: true, music: isMusic }}>
+  <div class={{ lead: true, music: isMusic, theatre: !isMusic }}>
+    <span class="back"><Button icon="arrow-left" label="Back" text={false} tone="bare" onclick={() => back('/')} /></span>
     {#if item}
       <Scene url={item.art ?? item.grandparentArt} quiet />
       <div class="cover" style:aspect-ratio={isMusic ? '1' : item.type === 'episode' ? '16 / 9' : '2 / 3'}>
@@ -168,7 +175,7 @@
           {#if item.type === 'album'}<a class="above" href={href(`/item/${item.parentRatingKey}`)}><Icon name="arrow-left" size={16} />{item.parentTitle}</a>{/if}
           <h1>{item.title}</h1>
           <p class="code numbers">
-            {item.type === 'album' ? [item.year, item.studio && !item.studio.startsWith('[') ? item.studio : '', tracks ? count(tracks.length, 'track') : '', tracks ? runtime(tracks.reduce((sum, t) => sum + (t.duration ?? 0), 0)) : ''].filter(Boolean).join(' · ') : [count(albums.length, 'album'), item.Country?.[0]?.tag].filter(Boolean).join(' · ')}
+            {item.type === 'album' ? [item.year, item.studio && !item.studio.startsWith('[') ? item.studio : '', tracks ? count(tracks.length, 'track') : '', tracks ? runtime(tracks.reduce((sum, t) => sum + (t.duration ?? 0), 0)) : ''].filter(Boolean).join(' · ') : [albums ? count(albums.length, 'album') : '', item.Country?.[0]?.tag].filter(Boolean).join(' · ') || '\u00a0'}
           </p>
         {:else}
           <Logo url={imageOf(item, 'clearLogo')} title={item.title} />
@@ -194,8 +201,8 @@
         {/if}
 
         {#if item.summary}
-          <p class={{ summary: true, whole: wholeSummary }}>{item.summary}</p>
-          {#if item.summary.length > 330}<button class="toggle" onclick={() => (wholeSummary = !wholeSummary)}>{wholeSummary ? 'Show less' : 'Read more'}</button>{/if}
+          <p class={{ summary: true, whole: wholeSummary }}>{plain(item.summary)}</p>
+          {#if plain(item.summary).length > 330}<button class="toggle" onclick={() => (wholeSummary = !wholeSummary)}>{wholeSummary ? 'Show less' : 'Read more'}</button>{/if}
         {/if}
 
         {#if part && !isMusic}
@@ -217,36 +224,38 @@
   </div>
 
   <div class="rest">
-    {#if item?.type === 'show' && seasons.length}
+    {#if item?.type === 'show' && (!seasons || seasons.length)}
       <section class="seasons">
         <div class="picker" role="group" aria-label="Season">
-          {#each seasons as season (season.ratingKey)}
+          {#each seasons ?? [] as season (season.ratingKey)}
             <button class={{ on: season.ratingKey === seasonKey }} aria-pressed={season.ratingKey === seasonKey} onclick={() => setQuery({ season: season.ratingKey })}>
               {season.title}{#if isWatched(season)}<Icon name="check" size={14} />{/if}
             </button>
+          {:else}
+            {#each { length: Math.min(Number(item.childCount) || 1, 8) } as _}<span class="bone"></span>{/each}
           {/each}
         </div>
         <ol>
           {#if episodes}
             {#each episodes as episode (episode.ratingKey)}<Episode item={episode} next={episode.ratingKey === next?.ratingKey} />{/each}
           {:else}
-            {#each { length: 6 } as _}<li class="bone" style:height="8.5rem"></li>{/each}
+            {#each { length: Math.min(Number(item.leafCount) || 6, 10) } as _}<li class="bone row"></li>{/each}
           {/if}
         </ol>
       </section>
     {/if}
 
-    {#if item?.type === 'album' && tracks}<section class="inset"><Tracks {tracks} /></section>{/if}
+    {#if item?.type === 'album'}<section class="inset">{#if tracks}<Tracks {tracks} />{:else}{@render songs(Number(item.leafCount) || 8)}{/if}</section>{/if}
     {#if item?.type === 'artist'}
-      {#if tracks?.length}<section class="inset"><h2>Songs</h2><Tracks {tracks} artist /></section>{/if}
-      {#if albums.length}<Row title="Albums" look="square">{#each albums as album (album.ratingKey)}<Card item={album} look="square" />{/each}</Row>{/if}
+      {#if !tracks || tracks.length}<section class="inset"><h2>Songs</h2>{#if tracks}<Tracks {tracks} artist />{:else}{@render songs(8)}{/if}</section>{/if}
+      {#if !albums || albums.length}<Row title="Albums" look="square">{#each albums ?? [] as album (album.ratingKey)}<Card item={album} look="square" />{:else}{#each { length: 6 } as _}<div class="bone album"></div>{/each}{/each}</Row>{/if}
     {/if}
 
     {#if people.length}
       <Row title="Cast and crew" look="face">
         {#each people as person (person.tag)}
           <a class="person" href={href(`/person/${person.id}?name=${encodeURIComponent(person.tag)}`)} title={person.tag}>
-            <span class="face"><Picture url={person.thumb} width={120} height={120} icon="user" /></span>
+            <span class="face"><Picture url={person.thumb} width={120} height={120} words={initials(person.tag)} /></span>
             <span class="clip">{person.tag}</span>
             <small class="clip">{person.role || '\u00a0'}</small>
           </a>
@@ -298,6 +307,39 @@
 {/if}
 
 <style>
+  .back {
+    display: none;
+  }
+
+  .songs {
+    display: grid;
+    gap: 2px;
+  }
+
+  .songs .bone {
+    height: calc(3.25rem - 2px);
+  }
+
+  .bone.album {
+    aspect-ratio: 1;
+    margin-bottom: 3.375rem;
+  }
+
+  .bone.row {
+    height: calc(clamp(8.5rem, 18vw, 14.5rem) * 9 / 16 + 1.25rem);
+  }
+
+  .picker .bone {
+    width: 5.5rem;
+    height: var(--control);
+    flex: none;
+  }
+
+  .picker :focus-visible {
+    outline-offset: -2px;
+    border-radius: 99rem;
+  }
+
   .lead {
     position: relative;
     min-height: min(38rem, 74vh);
@@ -410,7 +452,7 @@
   }
 
   .toggle {
-    margin-top: 0.375rem;
+    min-height: 2.75rem;
     font-weight: 560;
     color: var(--accent);
   }
@@ -565,9 +607,37 @@
   }
 
   @media (max-width: 860px) {
+    .back {
+      display: block;
+      position: absolute;
+      top: calc(0.5rem + env(safe-area-inset-top));
+      left: 0.5rem;
+    }
+
+    .back :global(.button) {
+      width: 2.75rem;
+      height: 2.75rem;
+      color: var(--text);
+      background: var(--float);
+      backdrop-filter: blur(16px);
+    }
+
+    .buttons :global(.main) {
+      flex: 1 0 100%;
+    }
+
+    .buttons :global(.stars) {
+      flex: 1 1 9.375rem;
+      justify-content: flex-end;
+    }
+
+    .bone.row {
+      height: 5.75rem;
+    }
+
     .lead {
       display: block;
-      padding-top: 42svh;
+      padding-top: 27svh;
       margin-bottom: 1.75rem;
     }
 
@@ -585,6 +655,14 @@
 
     .music .cover {
       width: min(15rem, 62vw);
+    }
+
+    .music .buttons :global(.main) {
+      flex: none;
+    }
+
+    .music .buttons :global(.stars) {
+      justify-content: center;
     }
 
     .music .buttons {

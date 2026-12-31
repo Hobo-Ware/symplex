@@ -20,12 +20,16 @@ export function pageOf(item: Item) {
   if (item.type === 'collection') return `/collection/${item.ratingKey}`;
   if (item.type === 'season' && item.parentRatingKey) return `/item/${item.parentRatingKey}?season=${item.ratingKey}`;
   if (item.type === 'track' && item.parentRatingKey) return `/item/${item.parentRatingKey}`;
-  if (item.type === 'photo') return `/photo/${item.ratingKey}`;
+  if (item.type === 'photo') return `/${isPhotoAlbum(item) ? 'album' : 'photo'}/${item.ratingKey}`;
   return `/item/${item.ratingKey}`;
 }
 
+export function isPhotoAlbum(item: Item) {
+  return item.type === 'photo' && item.key.endsWith('/children');
+}
+
 export function isContainer(item: Item) {
-  return ['show', 'season', 'artist', 'album', 'collection', 'playlist'].includes(item.type);
+  return isPhotoAlbum(item) || ['show', 'season', 'artist', 'album', 'collection', 'playlist'].includes(item.type);
 }
 
 export function isWatched(item: Item) {

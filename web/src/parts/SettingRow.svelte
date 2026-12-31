@@ -1,10 +1,12 @@
 <script lang="ts">
   import type { Setting } from '../lib/types';
+  import { choiceOf, labelOf } from '../lib/settings';
   import Switch from './Switch.svelte';
 
   let { setting, save }: { setting: Setting; save: (id: string, value: string) => Promise<void> } = $props();
 
   const id = $props.id();
+  const label = $derived(labelOf(setting.id, setting.label));
   const options = $derived(
     (setting.enumValues ?? '')
       .split('|')
@@ -20,14 +22,14 @@
 
 <div class={{ row: true, wide: setting.type === 'text' && !options.length }}>
   <div class="words">
-    <label for={id}>{setting.label}</label>
+    <label for={id}>{label}</label>
     {#if setting.summary}<p>{setting.summary}</p>{/if}
   </div>
   {#if setting.type === 'bool'}
-    <Switch {on} label={setting.label} change={(value) => save(setting.id, value ? '1' : '0')} />
+    <Switch {on} {label} change={(value) => save(setting.id, value ? '1' : '0')} />
   {:else if options.length}
     <select {id} value={String(setting.value)} onchange={(event) => save(setting.id, event.currentTarget.value)}>
-      {#each options as option (option.value)}<option value={option.value}>{option.name.charAt(0).toUpperCase() + option.name.slice(1)}</option>{/each}
+      {#each options as option (option.value)}<option value={option.value}>{choiceOf(option.name)}</option>{/each}
     </select>
   {:else}
     <input {id} type={setting.saved !== undefined ? 'password' : setting.type === 'text' ? 'text' : 'number'} autocomplete="off" value={String(setting.value ?? '')} placeholder={setting.saved ? 'Saved' : isDefault ? '' : String(setting.default ?? '')} onchange={(event) => save(setting.id, event.currentTarget.value)} />
@@ -66,6 +68,8 @@
 
   select,
   input {
+    flex: none;
+    width: 17rem;
     height: var(--control);
     padding: 0 0.875rem;
     border: 0;
@@ -77,7 +81,6 @@
 
   select {
     appearance: none;
-    max-width: 17rem;
     padding-right: 2.5rem;
     background: linear-gradient(45deg, transparent 50%, var(--faint) 50%) right 1.25rem center / 0.3125rem 0.3125rem no-repeat, linear-gradient(-45deg, transparent 50%, var(--faint) 50%) right 0.9375rem center / 0.3125rem 0.3125rem no-repeat, var(--wash);
     text-overflow: ellipsis;
@@ -86,15 +89,6 @@
 
   select :global(option) {
     background: var(--raise);
-  }
-
-  input[type='number'] {
-    width: 7rem;
-  }
-
-  input[type='text'],
-  input[type='password'] {
-    width: min(20rem, 100%);
   }
 
   select:hover,

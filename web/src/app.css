@@ -42,7 +42,7 @@
   --line-strong: light-dark(oklch(0.235 0.014 230 / 0.34), oklch(0.965 0.004 200 / 0.3));
   --wash: light-dark(oklch(0.235 0.014 230 / 0.05), oklch(0.965 0.004 200 / 0.07));
   --wash-strong: light-dark(oklch(0.235 0.014 230 / 0.1), oklch(0.965 0.004 200 / 0.13));
-  --accent: light-dark(oklch(0.5 0.092 182), oklch(0.87 0.105 178));
+  --accent: light-dark(oklch(0.44 0.085 184), oklch(0.87 0.105 178));
   --danger: light-dark(oklch(0.54 0.18 25), oklch(0.76 0.14 24));
   --gold: light-dark(oklch(0.6 0.12 75), oklch(0.86 0.13 88));
   --shade: 0 1px 2px light-dark(oklch(0.3 0.02 230 / 0.1), oklch(0.1 0.01 230 / 0.4)), 0 10px 28px -10px light-dark(oklch(0.3 0.02 230 / 0.28), oklch(0.08 0.01 230 / 0.65));
@@ -138,6 +138,43 @@ ul,
 ol {
   list-style: none;
   padding: 0;
+}
+
+.theatre {
+  color-scheme: dark;
+  color: var(--text);
+}
+
+:root[data-look='light'] .theatre {
+  margin: 0.75rem 0.75rem 1.75rem 0;
+  border-radius: 1.75rem;
+  background: oklch(0.165 0.008 230);
+  isolation: isolate;
+  overflow: hidden;
+}
+
+@media (max-width: 860px) {
+  :root[data-look='light'] .theatre {
+    margin: 0 0 1.5rem;
+    border-radius: 0 0 1.75rem 1.75rem;
+  }
+}
+
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 90;
+  padding: 0.625rem 1rem;
+  border-radius: var(--round-m);
+  background: var(--raise);
+  box-shadow: var(--shade-high);
+  font-weight: 560;
+  translate: 0 -5rem;
+}
+
+.skip-link:focus {
+  translate: 0 0;
 }
 
 :focus-visible {

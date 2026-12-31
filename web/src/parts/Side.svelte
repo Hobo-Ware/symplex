@@ -21,7 +21,7 @@
 {/snippet}
 
 <nav class="side" aria-label="Main">
-  <a class="brand" href={href('/')}><img src="/web/logo.svg" alt="" width="30" height="30" /><span class="clip">{session.name}</span></a>
+  <a class="brand" href={href('/')}><img src="/web/logo.svg" alt="" width="30" height="30" /><span class="name" title={session.name}>{session.name}</span></a>
   <div class="links">
     {#each main as entry}{@render link(entry.path, entry.label, entry.icon)}{/each}
     <p class="caps">Libraries</p>
@@ -35,7 +35,7 @@
 
 <nav class="tabs" aria-label="Main">
   {#each [...main.slice(0, 2), { path: '/libraries', label: 'Libraries', icon: 'library' }, main[2]!, { path: '/settings', label: 'Settings', icon: 'settings' }] as entry}
-    {const on = $derived(here(entry.path) || (entry.path === '/libraries' && route.path.startsWith('/library/')))}
+    {const on = $derived(here(entry.path) || (entry.path === '/libraries' && /^\/(library|item|album|person|collection)\//.test(route.path)) || (entry.path === '/playlists' && route.path.startsWith('/playlist/')) || (entry.path === '/settings' && route.path === '/activity'))}
     <a href={href(entry.path)} class={{ here: on }} aria-current={on ? 'page' : undefined} aria-label={entry.label}><Icon name={entry.icon} size={24} /></a>
   {/each}
 </nav>
@@ -58,6 +58,15 @@
     padding: 0 0.625rem 1.25rem;
     font: 680 1.1875rem/1.2 var(--font-title);
     letter-spacing: -0.02em;
+  }
+
+  .name {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
   }
 
   .links {

@@ -15,7 +15,7 @@
 
 <li class={{ next }}>
   <button class="still" aria-label={`Play ${item.title}`} title="Play" onclick={() => play(item)}>
-    <Picture url={item.thumb} width={260} height={146} icon="tv" />
+    <Picture url={item.thumb} width={260} height={146} words={String(item.index ?? '')} backdrop={item.art ?? item.grandparentArt} />
     <span class="go"><Icon name="play" size={22} fill /></span>
     {#if progress}<span class="progress"><i style:width="{progress * 100}%"></i></span>{/if}
   </button>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { get } from '../lib/api';
-  import { count } from '../lib/format';
+  import { count, initials } from '../lib/format';
   import { setPageGlow } from '../lib/look.svelte';
   import { route } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
@@ -41,7 +41,7 @@
   <Notice icon="wifi-off" title="This page did not load" text={failure} action="Try again" run={load} />
 {:else}
   <header>
-    <span class="face"><Picture url={thumb} width={200} height={200} icon="user" eager /></span>
+    <span class="face"><Picture url={thumb} width={200} height={200} words={initials(name)} eager /></span>
     <div>
       <h1>{name || '\u00a0'}</h1>
       <p class="numbers">{works ? `${count(works.length, 'title')} in your libraries` : '\u00a0'}</p>

@@ -48,7 +48,7 @@
 
 <div class="logo">
   {#if source && !failed}
-    <h1 class="away">{title}</h1>
+    <h1 class={ink ? 'away' : 'late'}>{title}</h1>
     <img {@attach loaded} class={ink ?? 'hidden'} src={source} alt="" draggable="false" onerror={() => (failed = true)} />
   {:else}
     <h1>{title}</h1>
@@ -92,22 +92,16 @@
     filter: brightness(0) invert(0.96);
   }
 
-  @media (prefers-color-scheme: light) {
-    :global(:root:not([data-theme='dark'])) .light {
-      filter: brightness(0) opacity(0.86);
-    }
-
-    :global(:root:not([data-theme='dark'])) .dark {
-      filter: none;
-    }
+  .late {
+    position: absolute;
+    inset: auto 0 0;
+    animation: late 240ms 450ms backwards;
   }
 
-  :global(:root[data-theme='light']) .light {
-    filter: brightness(0) opacity(0.86);
-  }
-
-  :global(:root[data-theme='light']) .dark {
-    filter: none;
+  @keyframes late {
+    from {
+      opacity: 0;
+    }
   }
 
   @media (max-width: 860px) {

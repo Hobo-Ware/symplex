@@ -89,7 +89,7 @@
     href={href(session.sections.length ? '/libraries' : '/settings/libraries')}
   />
 {:else}
-  <div class="lead">
+  <div class="lead theatre">
     {#if lead}
       {#key lead.ratingKey}
         <Scene url={lead.art ?? lead.grandparentArt} />
@@ -134,6 +134,7 @@
   .lead {
     position: relative;
     height: clamp(27rem, 62vh, 40rem);
+    color: var(--text);
     display: flex;
     align-items: flex-end;
     padding: 0 var(--gutter) 2.5rem;

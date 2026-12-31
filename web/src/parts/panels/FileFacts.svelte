@@ -4,17 +4,21 @@
   import type { Item, Stream } from '../../lib/types';
   import Button from '../Button.svelte';
   import Dialog from '../Dialog.svelte';
+  import Notice from '../Notice.svelte';
 
   let { item, close }: { item: Item; close: () => void } = $props();
 
   let full = $state<Item | null>(null);
   let failure = $state('');
 
-  $effect(() => {
+  function load() {
+    failure = '';
     loadItem(item.ratingKey, { checkFiles: 1 })
       .then((found) => (full = found))
       .catch((error) => (failure = error.message));
-  });
+  }
+
+  load();
 
   const KINDS = { 1: 'Video', 2: 'Audio', 3: 'Subtitles', 4: 'Lyrics' } as const;
   const factsOf = (s: Stream) =>
@@ -26,7 +30,7 @@
 </script>
 
 <Dialog title="File details" {close} wide>
-  {#if failure}<p>{failure}</p>{/if}
+  {#if failure}<Notice icon="circle-alert" title="The file details did not load" text={failure} action="Try again" run={load} />{/if}
   {#each full?.Media ?? [] as media (media.id)}
     {#each media.Part as part (part.id)}
       <section>
@@ -46,7 +50,7 @@
       </section>
     {/each}
   {:else}
-    {#if !failure}<div class="bone"></div>{/if}
+    {#if !failure}<p class="path">{item.title}</p><div class="bone" role="status"><span class="away">Loading</span></div>{/if}
   {/each}
 </Dialog>
 
@@ -89,5 +93,6 @@
 
   .bone {
     height: 14rem;
+    margin-top: 1rem;
   }
 </style>

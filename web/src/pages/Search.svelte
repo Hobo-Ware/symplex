@@ -1,5 +1,6 @@
 <script lang="ts">
   import { get } from '../lib/api';
+  import { initials } from '../lib/format';
   import { setPageGlow } from '../lib/look.svelte';
   import { href, route, setQuery } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
@@ -12,6 +13,8 @@
 
   const RECENT = 'recent-searches';
   const NAMES: Record<string, string> = { movie: 'Films', show: 'Shows', episode: 'Episodes', artist: 'Artists', album: 'Albums', track: 'Songs', photo: 'Photos', photoalbum: 'Photo albums', clip: 'Clips', collection: 'Collections', playlist: 'Lists', actor: 'Actors', director: 'Directors', genre: 'Genres', tag: 'Tags' };
+
+  const PIECES = new Set(['episode', 'track', 'photo', 'clip']);
 
   let text = $state(route.query.get('q') ?? '');
   let hubs = $state<Hub[] | null>(null);
@@ -34,7 +37,7 @@
     const timer = setTimeout(async () => {
       try {
         const found = await get('/hubs/search', { query: wanted, limit: 24, includeCollections: 1 }, stop.signal);
-        hubs = (found.Hub ?? []).filter((hub) => hub.Metadata?.length || hub.Directory?.length);
+        hubs = (found.Hub ?? []).filter((hub) => hub.Metadata?.length || hub.Directory?.length).sort((a, b) => Number(PIECES.has(a.type)) - Number(PIECES.has(b.type)));
         failure = '';
         setQuery({ q: wanted });
       } catch (error) {
@@ -64,7 +67,15 @@
   const linkOf = (hub: Hub, entry: Directory) =>
     peopleHub(hub) ? `/person/${entry.id}?name=${encodeURIComponent(entry.tag ?? '')}` : `/library/${entry.librarySectionID}?${hub.type}=${entry.id}&names=${encodeURIComponent(`${hub.type}=${entry.id}~${entry.tag}`)}`;
   const unique = (entries: Directory[]) => [...new Map(entries.map((e) => [`${e.tag}`, e])).values()];
-  const onlyItems = (hub: Hub) => (hub.Metadata ?? []) as Item[];
+  const onlyItems = (hub: Hub) => [...new Map((hub.Metadata ?? []).map((item) => [item.ratingKey, item])).values()] as Item[];
+
+  function intoResults(event: KeyboardEvent) {
+    if (event.key !== 'ArrowDown') return;
+    const first = document.querySelector<HTMLElement>('.results .strip a, .results .tags a, .results .tags button');
+    if (!first) return;
+    event.preventDefault();
+    first.focus();
+  }
 </script>
 
 <svelte:head><title>Search · {session.name}</title></svelte:head>
@@ -73,7 +84,7 @@
   <label>
     <Icon name="search" size={24} />
     <span class="away">Search your libraries</span>
-    <input type="search" placeholder="Films, shows, people, music" bind:value={text} onchange={remember} autocomplete="off" autocapitalize="off" spellcheck="false" {@attach (node) => node.focus({ preventScroll: true })} />
+    <input type="search" placeholder="Films, shows, people, music" bind:value={text} onchange={remember} onkeydown={intoResults} autocomplete="off" autocapitalize="off" spellcheck="false" {@attach (node) => node.focus({ preventScroll: true })} />
     {#if text}<button aria-label="Clear" title="Clear" onclick={() => (text = '')}><Icon name="x" /></button>{/if}
   </label>
 </div>
@@ -89,7 +100,7 @@
       {:else if peopleHub(hub)}
         <Row title={NAMES[hub.type] ?? hub.title} look="face">
           {#each unique(hub.Directory ?? []) as person (person.tag)}
-            <a class="person" href={href(linkOf(hub, person))} title={person.tag}><span><Picture url={person.thumb} width={120} height={120} icon="user" /></span><b class="clip">{person.tag}</b></a>
+            <a class="person" href={href(linkOf(hub, person))} title={person.tag}><span><Picture url={person.thumb} width={120} height={120} words={initials(person.tag ?? '')} /></span><b class="clip">{person.tag}</b></a>
           {/each}
         </Row>
       {:else}

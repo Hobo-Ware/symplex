@@ -24,7 +24,7 @@
     movie: [{ key: '1', label: 'Films', one: 'film' }, { key: '18', label: 'Collections', one: 'collection' }],
     show: [{ key: '2', label: 'Shows', one: 'show' }, { key: '4', label: 'Episodes', one: 'episode' }, { key: '18', label: 'Collections', one: 'collection' }],
     artist: [{ key: '8', label: 'Artists', one: 'artist' }, { key: '9', label: 'Albums', one: 'album' }, { key: '18', label: 'Collections', one: 'collection' }],
-    photo: [{ key: '13', label: 'Photos', one: 'photo' }],
+    photo: [{ key: '14', label: 'Albums', one: 'album' }, { key: '13', label: 'Photos', one: 'photo' }],
   };
 
   const section = $derived(session.sections.find((s) => s.key === id));
@@ -85,6 +85,11 @@
   const sortField = $derived(sortNow.split(':')[0]);
   const sortTitle = $derived(sorts.find((s) => s.key === sortField)?.title ?? 'Title');
 
+  function orderOf(key: string, descending: boolean) {
+    const [up, down] = /title|sort$/i.test(key) ? ['A to Z', 'Z to A'] : /At$|year|date/i.test(key) ? ['Oldest first', 'Newest first'] : ['Low to high', 'High to low'];
+    return descending ? down : up;
+  }
+
   const sortEntries = (): Entry[] =>
     sorts.map((sort) => {
       const on = sort.key === sortField;
@@ -92,7 +97,7 @@
       return {
         label: sort.title,
         on,
-        note: on ? (sortNow.endsWith(':desc') ? 'High to low' : 'Low to high') : undefined,
+        note: on ? orderOf(sort.key, sortNow.endsWith(':desc')) : undefined,
         run: () => setQuery({ sort: descending ? `${sort.key}:desc` : sort.key }),
       };
     });
@@ -109,7 +114,7 @@
     setQuery({ [key]: value, names: kept.map((pair) => pair.join('~')).join('|') || null });
   }
 
-  const look = $derived((type.key === '4' ? 'still' : ['8', '9', '13'].includes(type.key) ? 'square' : 'poster') as 'still' | 'square' | 'poster');
+  const look = $derived((type.key === '4' ? 'still' : ['8', '9', '13', '14'].includes(type.key) ? 'square' : 'poster') as 'still' | 'square' | 'poster');
   const ratio = $derived({ still: 16 / 9, square: 1, poster: 2 / 3 }[look]);
   const column = $derived({ still: 270, square: 176, poster: 164 }[look]);
 
@@ -166,7 +171,7 @@
     {#if active.length}
       <Notice icon="search" title="Nothing matches these filters" action="Clear filters" run={() => setQuery({ ...Object.fromEntries(active.map(([k]) => [k, null])), names: null })} />
     {:else if type.key === '18'}
-      <Notice icon="layers" title="No collections yet" text="Open the menu of any title and choose Add to a list to start one." />
+      <Notice icon="layers" title="No collections yet" text="A collection keeps titles together, such as a film series. Open the menu of a title and choose Add to a list, then New collection." />
     {:else}
       <Notice icon="folder-open" title="No files found yet" text={section.Location.map((l) => l.path).join(', ')} action="Look for new files" run={scan} />
     {/if}
@@ -213,6 +218,11 @@
 
   .space {
     flex: 1;
+  }
+
+  .types :focus-visible {
+    outline-offset: -2px;
+    border-radius: 99rem;
   }
 
   .types {

@@ -17,6 +17,12 @@
       background var(--quick);
   }
 
+  button::after {
+    content: '';
+    position: absolute;
+    inset: -0.625rem -0.25rem;
+  }
+
   i {
     position: absolute;
     top: 0.3125rem;

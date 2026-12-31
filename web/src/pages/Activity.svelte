@@ -22,12 +22,24 @@
   let accounts = $state<Map<number, string>>(new Map());
   let failure = $state('');
 
+  const heard = new Map<string, { offset?: number; at: number }>();
+
+  function placeOf(item: Item) {
+    const offset = item.viewOffset ?? 0;
+    const since = item.Player?.state === 'playing' ? Date.now() - (heard.get(item.Session?.id ?? '')?.at ?? Date.now()) : 0;
+    return Math.min(item.duration ?? offset, offset + Math.min(since, 11_000));
+  }
+
   setPageGlow(undefined);
 
   async function refresh() {
     try {
       const [now, doing] = await Promise.all([get('/status/sessions'), get('/activities')]);
       playing = now.Metadata ?? [];
+      for (const item of playing) {
+        const known = heard.get(item.Session?.id ?? '');
+        if (known?.offset !== item.viewOffset) heard.set(item.Session?.id ?? '', { offset: item.viewOffset, at: Date.now() });
+      }
       work = (doing.Activity as Work[] | undefined) ?? [];
       failure = '';
     } catch (error) {
@@ -94,14 +106,14 @@
       <div class="now">
         {#each playing as item (item.Session?.id ?? item.ratingKey)}
           <article>
-            <a class="cover" href={href(pageOf(item))} aria-label={item.title}><Picture url={posterOf(item)} width={110} height={165} /></a>
+            <a class={{ cover: true, square: item.type === 'track' }} href={href(pageOf(item))} aria-label={item.title}><Picture url={posterOf(item)} width={110} height={item.type === 'track' ? 110 : 165} icon={item.type === 'track' ? 'music' : 'film'} /></a>
             <div class="words">
-              <b class="clip">{item.grandparentTitle ?? item.title}</b>
-              <span class="clip soft numbers">{item.type === 'episode' ? `${episodeCode(item)} · ${item.title}` : (item.year ?? '')}</span>
+              <b class="clip">{item.type === 'track' ? item.title : (item.grandparentTitle ?? item.title)}</b>
+              <span class="clip soft numbers">{item.type === 'episode' ? `${episodeCode(item)} · ${item.title}` : item.type === 'track' ? [item.originalTitle ?? item.grandparentTitle, item.parentTitle].filter(Boolean).join(' · ') : (item.year ?? '')}</span>
               <span class="clip">{item.User?.title} on {item.Player?.device ?? item.Player?.platform ?? item.Player?.title}</span>
               <span class="clip faint">{methodOf(item)}{item.Session?.bandwidth ? `, ${bitrate(item.Session.bandwidth)}` : ''}</span>
-              <span class="bar"><i style:width="{((item.viewOffset ?? 0) / (item.duration || 1)) * 100}%"></i></span>
-              <span class="faint numbers">{item.Player?.state === 'paused' ? 'Paused at' : ''} {clock(item.viewOffset ?? 0)} / {clock(item.duration ?? 0)}</span>
+              <span class="bar"><i style:width="{(placeOf(item) / (item.duration || 1)) * 100}%"></i></span>
+              <span class="faint numbers">{item.Player?.state === 'paused' ? 'Paused at' : ''} {clock(placeOf(item))} / {clock(item.duration ?? 0)}</span>
             </div>
             <Button icon="x" label="Stop playback" text={false} tone="bare" size="s" onclick={() => stop(item)} />
           </article>
@@ -145,9 +157,9 @@
       <ul>
         {#each past as item (item.historyKey)}
           <li>
-            <a href={href(item.ratingKey ? pageOf(item) : '/activity')}><b class="clip">{item.grandparentTitle ?? item.title}</b><span class="clip soft numbers">{item.type === 'episode' ? `${episodeCode(item)} · ${item.title}` : item.type === 'track' ? item.title : ''}</span></a>
+            <a href={href(item.ratingKey ? pageOf(item) : '/activity')}><b class="clip">{item.type === 'track' ? item.title : (item.grandparentTitle ?? item.title)}</b><span class="clip soft numbers">{item.type === 'episode' ? `${episodeCode(item)} · ${item.title}` : item.type === 'track' ? (item.grandparentTitle ?? '') : ''}</span></a>
             <span class="who">{accounts.get(item.accountID) || session.me?.name}</span>
-            <time class="faint" datetime={new Date(item.viewedAt * 1000).toISOString()} title={new Date(item.viewedAt * 1000).toLocaleString()}>{ago(item.viewedAt)}</time>
+            <time class="faint" datetime={new Date(item.viewedAt * 1000).toISOString()} title={new Date(item.viewedAt * 1000).toLocaleString('en-GB')}>{ago(item.viewedAt)}</time>
           </li>
         {/each}
       </ul>
@@ -162,6 +174,7 @@
   .page {
     max-width: 70rem;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2.5rem;
     padding: 1.75rem var(--gutter);
   }
@@ -199,7 +212,7 @@
 
   article {
     display: grid;
-    grid-template-columns: 6rem 1fr auto;
+    grid-template-columns: min(6rem, 26%) minmax(0, 1fr) auto;
     gap: 1.125rem;
   }
 
@@ -208,6 +221,11 @@
     aspect-ratio: 2 / 3;
     border-radius: var(--round-m);
     box-shadow: var(--shade);
+  }
+
+  .square {
+    aspect-ratio: 1;
+    align-self: center;
   }
 
   .words {

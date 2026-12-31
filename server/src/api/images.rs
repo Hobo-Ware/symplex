@@ -110,9 +110,20 @@ pub async fn item_image(app: &Shared, req: &Req, id: Id, what: &str, _stamp: Opt
                 owner = x;
             }
         }
+        for _ in 0..4 {
+            let Some((lender, element)) = borrowed(url) else { break };
+            owner = lib.items.get(&lender).ok_or(Fail::MISSING)?;
+            url = stored_url(owner, element);
+        }
         resolve(app, owner, url).ok_or(Fail::MISSING)?
     };
     revalidated(req, load(app, source).await?)
+}
+
+/// Photo albums in a Plex database point at the picture of another item, as in `id://67/thumb`.
+fn borrowed(url: &str) -> Option<(Id, &str)> {
+    let (id, element) = url.strip_prefix("id://")?.split_once('/')?;
+    Some((id.parse().ok()?, element))
 }
 
 pub async fn section_image(app: &Shared, req: &Req, id: Id, _what: &str) -> R {

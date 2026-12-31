@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
-  import { href } from '../lib/router.svelte';
+  import { untrack, type Snippet } from 'svelte';
+  import { href, stripMemory } from '../lib/router.svelte';
   import Icon from './Icon.svelte';
 
   let { title, more, look = 'poster', children }: { title: string; more?: string; look?: 'poster' | 'still' | 'square' | 'face'; children: Snippet } = $props();
@@ -8,9 +8,15 @@
   let strip: HTMLElement | undefined = $state();
   let atStart = $state(true);
   let atEnd = $state(true);
+  const memory = stripMemory(untrack(() => title));
+  let wanted = memory.left;
 
   function measure() {
     if (!strip) return;
+    if (wanted && strip.scrollWidth - strip.clientWidth >= wanted) {
+      strip.scrollLeft = wanted;
+      wanted = 0;
+    }
     atStart = strip.scrollLeft < 8;
     atEnd = strip.scrollLeft + strip.clientWidth > strip.scrollWidth - 8;
   }
@@ -24,6 +30,22 @@
       observer.disconnect();
       contents.disconnect();
     };
+  }
+
+  function scrolled() {
+    if (!strip) return;
+    measure();
+    if (!wanted) memory.keep(strip.scrollLeft);
+  }
+
+  function arrows(event: KeyboardEvent) {
+    const by = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    const card = [...(strip?.children ?? [])].find((child) => child.contains(document.activeElement));
+    const next = by && (by > 0 ? card?.nextElementSibling : card?.previousElementSibling);
+    if (!next) return;
+    event.preventDefault();
+    const target = next.matches('a, button') ? next : next.querySelector('a, button');
+    (target as HTMLElement | null)?.focus();
   }
 
   function move(direction: number) {
@@ -41,7 +63,7 @@
       <button aria-label={`Later in ${title}`} title="Forward" class={{ spent: atEnd }} onclick={() => move(1)}><Icon name="chevron-right" /></button>
     </div>
   </header>
-  <div class={['strip', { 'fade-start': !atStart, 'fade-end': !atEnd }]} bind:this={strip} {@attach watch} onscroll={measure}>{@render children()}</div>
+  <div class={['strip', { 'fade-start': !atStart, 'fade-end': !atEnd }]} bind:this={strip} {@attach watch} onscroll={scrolled} onkeydown={arrows} role="presentation">{@render children()}</div>
 </section>
 
 <style>
