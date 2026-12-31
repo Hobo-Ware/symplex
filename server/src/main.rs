@@ -2,13 +2,16 @@ mod api;
 mod app;
 mod auth;
 mod db;
+mod edit;
 mod el;
 mod http;
 mod lang;
 mod model;
+mod play;
 mod prefs;
 mod query;
 mod render;
+mod scan;
 mod seed;
 mod store;
 mod util;
@@ -28,6 +31,8 @@ struct Args {
     bind: IpAddr,
     #[arg(long, env = "SYMPLEX_TRANSCODE_DIR", help = "Folder for temporary playback files")]
     transcode_dir: Option<PathBuf>,
+    #[arg(long, env = "SYMPLEX_PATH_MAP", value_delimiter = ',', help = "Where media folders live on this computer, as OLD=NEW pairs")]
+    path_map: Vec<String>,
 }
 
 fn default_data_dir() -> PathBuf {
@@ -44,7 +49,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
     let args = Args::parse();
     let data = args.data_dir.unwrap_or_else(default_data_dir);
-    let app = app::App::open(&data, args.transcode_dir)?;
+    let app = app::App::open(&data, args.transcode_dir, &args.path_map)?;
     let address = SocketAddr::new(args.bind, args.port);
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!("SymPlex {} is ready on http://localhost:{}", app::PRODUCT_VERSION, args.port);

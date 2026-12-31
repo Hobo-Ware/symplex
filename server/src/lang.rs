@@ -35,7 +35,3 @@ pub fn find(code: &str) -> Option<&'static Language> {
     let base = code.split(['-', '_']).next()?.to_ascii_lowercase();
     BY_CODE.get(base.as_str()).map(|n| &ALL[*n])
 }
-
-pub fn all() -> &'static [Language] {
-    &ALL
-}

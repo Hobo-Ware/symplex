@@ -108,6 +108,9 @@ pub fn recently_added(app: &Shared, req: &Req) -> R {
         .map(|id| {
             let i = &lib.items[id];
             let mut el = view.item(i).a("allowSync", true);
+            if let Some(p) = lib.parent(i).filter(|_| i.kind == kind::SEASON) {
+                el = el.a("parentSummary", p.summary.to_string());
+            }
             if let Some(s) = lib.section(i.section) {
                 el = el.a("librarySectionID", s.id).a("librarySectionTitle", s.name.to_string()).a("librarySectionUUID", s.uuid.to_string());
             }
@@ -175,6 +178,8 @@ pub fn image_entry(i: &Item) -> El {
         .a("thumb", "")
         .a("label", "")
         .a("mediaType", "")
+        .a("summary", "")
+        .a("rating", -1)
         .a("addDate", -1)
         .a("modDate", -1)
         .a("metaModDate", -1)
@@ -251,7 +256,11 @@ pub fn timeline(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
     ids.sort_by_key(|i| std::cmp::Reverse((ctx.lib.items[i].added_at, *i)));
     let latest = ids.iter().map(|i| ctx.lib.items[i].updated_at).max().unwrap_or(0);
     let view = View::list(ctx.lib, ctx.account);
-    let list = ids.iter().map(|i| view.item(&ctx.lib.items[i]).a("state", 5)).collect();
+    let list = ids.iter().map(|i| {
+            let i = &ctx.lib.items[i];
+            if i.refreshed_at == 0 { view.item(i).a("metadataState", "created").a("state", 0) } else { view.item(i).a("state", 5) }
+        })
+        .collect();
     req.list(el.a("latestEntryTime", latest).a("updateQueueSize", 0), "Metadata", list)
 }
 
@@ -323,15 +332,14 @@ pub fn route(app: &Shared, req: &Req, lib: &Library, i: &Item, rest: &[&str]) ->
     let plain = || El::container().a("identifier", LIBRARY_ID);
     match rest {
         ["extras"] => {
-            let mut ids: Vec<Id> = lib.extras.get(&i.id).into_iter().flatten().copied().collect();
-            ids.retain(|x| lib.items.get(x).is_some_and(playable_here));
+            let ids = local_extras(lib, i);
             paged(req, plain(), ids, &View::list(lib, req.user.id))
         }
         ["related"] => hubs::related_reply(req, &ctx, i),
         ["similar"] => {
             let mut ids = hubs::similar(&ctx, i);
             ids.truncate(req.num("count").unwrap_or(usize::MAX));
-            paged(req, plain(), ids, &View { senses: true, ..hubs::full_view(&ctx) })
+            paged(req, plain(), ids, &View::detail(lib, req.user.id))
         }
         ["onDeck"] => paged(req, plain(), hubs::next_up(&ctx, i.id).into_iter().collect(), &hubs::full_view(&ctx)),
         ["prefs"] => req.list(plain(), "Setting", item_settings(i)),
@@ -360,8 +368,9 @@ pub fn route(app: &Shared, req: &Req, lib: &Library, i: &Item, rest: &[&str]) ->
     }
 }
 
-fn playable_here(x: &Item) -> bool {
-    x.media.iter().any(|m| m.extra.get("ma:premium").is_none())
+pub fn local_extras(lib: &Library, i: &Item) -> Vec<Id> {
+    let playable = |x: &&Id| lib.items.get(*x).is_some_and(|x| x.parts().any(|p| !crate::render::is_remote_only(p)));
+    lib.extras.get(&i.id).into_iter().flatten().filter(playable).copied().collect()
 }
 
 fn tree(lib: &Library, i: &Item, only: Option<&Item>) -> El {
@@ -372,6 +381,8 @@ fn tree(lib: &Library, i: &Item, only: Option<&Item>) -> El {
         .a("parentTitle", "")
         .a("instanceRatingKey", "")
         .opt("index", i.index)
+        .a("originallyAvailableAt", i.released.map(util::date_string).unwrap_or_default())
+        .a("addedAt", i.added_at)
         .a("refreshedAt", i.refreshed_at);
     let kids = i.children.iter().filter(|c| only.is_none_or(|o| o.id == **c || o.parent == **c || o.id == i.id || o.parent == i.id && o.id == **c));
     el.add_list("MetadataItem", kids.map(|c| tree(lib, &lib.items[c], only)).collect());
@@ -407,6 +418,7 @@ fn tree(lib: &Library, i: &Item, only: Option<&Item>) -> El {
                             .a("size", p.size)
                             .non_empty("openSubtitleHash", &p.subtitle_hash)
                             .non_empty("hash", &p.hash)
+                            .opt("duration", p.duration)
                             .list("MediaStream", streams)
                     })
                     .collect();

@@ -52,7 +52,16 @@ impl Hub {
         if self.random {
             el = el.a("random", true);
         }
-        el.list("Metadata", view.many(shown))
+        let rich = view.rich || matches!(self.context, "home.television.recent" | "tv.recentlyadded");
+        let view = View { rich, senses: view.senses || rich, ..*view };
+        let mut items = view.many(shown.iter().copied());
+        if rich {
+            let ctx = Ctx { lib: view.lib, account: view.account, now: 0 };
+            for (el, id) in items.iter_mut().zip(shown) {
+                el.set("addedAt", freshness(&ctx, id));
+            }
+        }
+        el.list("Metadata", items)
     }
 }
 
@@ -223,8 +232,12 @@ fn recently_added(ctx: &Ctx, s: &Section) -> Vec<Id> {
         k => k,
     };
     let mut ids = lib.of_kind(s.id, kind).to_vec();
-    query::sort(ctx, &mut ids, "addedAt:desc");
+    newest_first(lib, &mut ids);
     ids
+}
+
+pub fn newest_first(lib: &Library, ids: &mut [Id]) {
+    ids.sort_by_key(|i| (std::cmp::Reverse(lib.items[i].added_at), *i));
 }
 
 fn recently_added_shows(ctx: &Ctx, s: &Section) -> Vec<Id> {
@@ -237,9 +250,9 @@ fn recently_added_shows(ctx: &Ctx, s: &Section) -> Vec<Id> {
         let fresh_seasons: Vec<Id> =
             i.children.iter().copied().filter(|c| lib.items[c].children.iter().any(|e| lib.items[e].added_at >= day)).collect();
         let pick = match fresh_seasons[..] {
-            [season] if i.children.len() > 1 => {
+            [season] => {
                 let fresh: Vec<Id> = lib.items[&season].children.iter().copied().filter(|e| lib.items[e].added_at >= day).collect();
-                if let [only] = fresh[..] { only } else { season }
+                if let ([only], true) = (&fresh[..], lib.items[&season].children.len() > 1) { *only } else { season }
             }
             _ => *show,
         };
@@ -535,7 +548,7 @@ pub fn related_reply(req: &Req, ctx: &Ctx, i: &Item) -> R {
     if let Some(s) = ctx.lib.section(i.section) {
         el = library::with_section_id(el, s);
     }
-    let view = View { senses: true, ..full_view(ctx) };
+    let view = View::detail(ctx.lib, ctx.account);
     let count = req.num("count").unwrap_or(PREVIEW);
     let hubs = related(ctx, i).iter().map(|h| h.el(&view, count)).collect();
     req.list(el, "Hub", hubs)

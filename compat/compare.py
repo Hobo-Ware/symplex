@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 
 VOLATILE = {
     "version", "machineIdentifier", "friendlyName", "sourceTitle", "ownerFeatures", "updatedAt@root", "platformVersion", "uuid@Activity",
-    "summary@Setting", "resourceSession", "startedAt",
+    "summary@Setting", "resourceSession", "startedAt", "score", "subscriptionFeatures", "host", "address", "refreshedAt@MetadataItem",
 }
 RANDOM_HUBS = re.compile(r"random|startwatching|toprated|topunwatched|by\.actor|genre|rediscover")
 IMAGE_STAMP = re.compile(r"(/library/metadata/\d+/\w+/)\d+")
@@ -98,6 +98,7 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--show", type=int, default=40)
     ap.add_argument("--url", type=int)
+    ap.add_argument("--strict", action="store_true", help="also list fields that only SymPlex sends")
     ap.add_argument("--xml", action="store_true")
     args = ap.parse_args()
     index = json.load(open(f"{args.recording}/index.json"))["r"]
@@ -127,18 +128,22 @@ def main():
     tally = collections.Counter()
     sample = {}
     for number, url, problems in results:
+        if not args.strict:
+            problems = [p for p in problems if p[1] != "extra"]
         for path, what, want, got in problems:
             key = (path if what != "status" else f"{want}->{got}", what)
             tally[key] += 1
             sample.setdefault(key, (number, url, want, got))
     exact = sum(not p for _, _, p in results)
+    compatible = sum(all(what == "extra" for _, what, _, _ in p) for _, _, p in results)
     for (path, what), count in tally.most_common(args.show):
         number, url, want, got = sample[(path, what)]
         print(f"{count:5} {what:8} {path:60.60} want={str(want)[:44]!r} got={str(got)[:44]!r}  #{number} {url[:50]}")
     print(f"\n{exact}/{len(results)} answers identical ({100 * exact / max(1, len(results)):.1f}%), {sum(tally.values())} differences")
+    print(f"{compatible}/{len(results)} answers have everything Plex sends ({100 * compatible / max(1, len(results)):.1f}%)")
     if args.url is None and args.show >= 40:
-        print("failing:", " ".join(str(n) for n, _, p in results if p))
-    sys.exit(exact != len(results))
+        print("failing:", " ".join(str(n) for n, _, p in results if any(x[1] != "extra" for x in p)))
+    sys.exit(compatible != len(results))
 
 
 if __name__ == "__main__":

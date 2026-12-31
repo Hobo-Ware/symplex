@@ -86,12 +86,16 @@ pub struct App {
     pub tokens: RwLock<crate::auth::Tokens>,
     pub refreshing: Mutex<rustc_hash::FxHashMap<Id, Arc<std::sync::atomic::AtomicBool>>>,
     pub http: reqwest::Client,
+    pub path_map: Vec<(String, String)>,
+    pub play: crate::play::State,
+    pub scan: crate::scan::State,
+    pub edit: crate::edit::State,
 }
 
 pub type Shared = Arc<App>;
 
 impl App {
-    pub fn open(data: &Path, transcode: Option<PathBuf>) -> Result<Shared, Box<dyn std::error::Error>> {
+    pub fn open(data: &Path, transcode: Option<PathBuf>, path_map: &[String]) -> Result<Shared, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(data)?;
         let prefs = Prefs::load(&data.join("Preferences.xml"))?;
         let machine_id = machine_identifier(&prefs)?;
@@ -126,12 +130,25 @@ impl App {
             tokens: RwLock::new(tokens),
             refreshing: Mutex::default(),
             http: reqwest::Client::builder().user_agent(concat!("SymPlex/", env!("CARGO_PKG_VERSION"))).timeout(std::time::Duration::from_secs(20)).build()?,
+            path_map: path_map.iter().filter_map(|p| p.split_once('=')).map(|(a, b)| (a.to_owned(), b.to_owned())).collect(),
+            play: Default::default(),
+            scan: Default::default(),
+            edit: Default::default(),
         }))
     }
 
     pub fn friendly_name(&self) -> String {
         let name = self.prefs.get("FriendlyName");
         if name.is_empty() { hostname() } else { name }
+    }
+
+    pub fn real_path(&self, stored: &str) -> PathBuf {
+        for (from, to) in &self.path_map {
+            if let Some(rest) = stored.strip_prefix(from.as_str()).filter(|r| r.is_empty() || r.starts_with('/')) {
+                return PathBuf::from(format!("{to}{rest}"));
+            }
+        }
+        PathBuf::from(stored)
     }
 
     pub fn emit(&self, name: &'static str, payload: serde_json::Value) {

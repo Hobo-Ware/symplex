@@ -95,6 +95,15 @@ async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
 
 async fn route(app: &Shared, req: &Req) -> R {
     let segments: Vec<&str> = req.segments.iter().map(String::as_str).collect();
+    if let Some(r) = crate::play::route(app, req, &segments).await {
+        return r;
+    }
+    if let Some(r) = crate::scan::route(app, req, &segments).await {
+        return r;
+    }
+    if let Some(r) = crate::edit::route(app, req, &segments).await {
+        return r;
+    }
     match segments.first().copied() {
         Some("library") => library::route(app, req, &segments[1..]).await,
         Some("hubs") => hubs::route(app, req, &segments[1..]).await,

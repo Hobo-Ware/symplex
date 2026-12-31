@@ -2,7 +2,6 @@ use super::{library, search};
 use crate::app::{API_VERSION, App, LIBRARY_ID, Shared, hostname};
 use crate::el::El;
 use crate::http::{Fail, R, Req, empty};
-use crate::lang;
 use crate::model::*;
 use crate::prefs;
 use crate::query::Ctx;
@@ -222,7 +221,11 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             req.list(El::container(), "MediaGrabber", list.into())
         }
         ["livetv", "epg", "languages"] if is_get => {
-            let list = lang::all().iter().filter(|l| !l.three.is_empty()).map(|l| El::new("Language").a("code", l.three).a("title", l.english)).collect();
+            let list = include_str!("../../data/epg_languages.tsv")
+                .lines()
+                .filter_map(|l| l.split_once('\t'))
+                .map(|(code, title)| El::new("Language").a("code", code).a("title", title))
+                .collect();
             req.list(El::container(), "Language", list)
         }
         ["system", "agents", ..] if is_get => {
@@ -270,6 +273,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             let token = app.issue_token(req.user.id, &req.client(), "delegation");
             req.reply(El::container().a("size", 0).a("token", token))
         }
+        ["player", "timeline", "poll"] | ["photo", ":", "transcode"] => Err(Fail::BAD),
         ["updater", "status"] if is_get => {
             req.reply(El::container().a("size", 0).a("canInstall", false).a("checkedAt", -1).a("status", 0))
         }

@@ -12,6 +12,12 @@ pub struct View<'a> {
     pub section_info: bool,
     pub leaf_counts: bool,
     pub senses: bool,
+    pub rich: bool,
+    pub unwatched_links: bool,
+}
+
+pub fn is_remote_only(p: &Part) -> bool {
+    p.file.is_empty() && p.extra.get("at:key").is_some_and(|k| k.starts_with("/services/"))
 }
 
 pub fn tag_name(i: &Item) -> &'static str {
@@ -64,11 +70,11 @@ fn extra_attrs(el: &mut El, extra: &Extra) {
 
 impl<'a> View<'a> {
     pub fn list(lib: &'a Library, account: Id) -> View<'a> {
-        View { lib, account, detail: false, guids: false, section_info: false, leaf_counts: true, senses: false }
+        View { lib, account, detail: false, guids: false, section_info: false, leaf_counts: true, senses: false, rich: false, unwatched_links: false }
     }
 
     pub fn detail(lib: &'a Library, account: Id) -> View<'a> {
-        View { lib, account, detail: true, guids: true, section_info: true, leaf_counts: true, senses: true }
+        View { lib, account, detail: true, guids: true, section_info: true, leaf_counts: true, senses: true, rich: true, unwatched_links: false }
     }
 
     pub fn many(&self, ids: impl IntoIterator<Item = Id>) -> Vec<El> {
@@ -78,7 +84,7 @@ impl<'a> View<'a> {
     pub fn item(&self, i: &Item) -> El {
         let parent = self.lib.parent(i);
         let grand = self.lib.grandparent(i);
-        let mut el = El::new(tag_name(i)).a("ratingKey", i.id.to_string()).a("key", key_of(i));
+        let mut el = El::new(tag_name(i)).a("ratingKey", i.id.to_string()).a("key", if self.unwatched_links && has_children(i.kind) { key_of(i) + "?unwatched=1" } else { key_of(i) });
         if i.kind != kind::COLLECTION {
             el = el.opt("parentRatingKey", parent.map(|p| p.id.to_string())).opt("grandparentRatingKey", grand.map(|g| g.id.to_string()));
         }
@@ -97,7 +103,7 @@ impl<'a> View<'a> {
         }
         match (i.kind, parent) {
             (kind::SEASON | kind::TRACK, Some(p)) => el = el.non_empty("parentStudio", &p.studio),
-            (kind::EPISODE, _) => {}
+            (kind::EPISODE, _) => el = el.non_empty("studio", grand.map_or("", |g| &g.studio)),
             _ => el = el.non_empty("studio", &i.studio),
         }
         el = el.a("type", kind::name(i.kind)).a("title", title_of(i));
@@ -171,15 +177,15 @@ impl<'a> View<'a> {
         if self.detail {
             self.markers(&mut el, i);
             el.add_list("Field", i.locked_fields().map(|f| El::new("Field").a("locked", true).a("name", f.to_owned())).collect());
-            if matches!(i.kind, kind::SHOW | kind::ARTIST) {
-                el.add_list("Location", self.folders(i).into_iter().map(|p| El::new("Location").a("path", p)).collect());
-            }
+        }
+        if self.rich && matches!(i.kind, kind::SHOW | kind::ARTIST) {
+            el.add_list("Location", self.folders(i).into_iter().map(|p| El::new("Location").a("path", p)).collect());
         }
         el
     }
 
     fn extra_is_playable(&self, key: &str) -> bool {
-        key.rsplit('/').next().and_then(|n| n.parse().ok()).and_then(|id: Id| self.lib.items.get(&id)).is_some_and(|x| x.media.iter().any(|m| m.extra.get("ma:premium").is_none()))
+        key.rsplit('/').next().and_then(|n| n.parse().ok()).and_then(|id: Id| self.lib.items.get(&id)).is_some_and(|x| x.parts().any(|p| !is_remote_only(p)))
     }
 
     fn collection_subtype(&self, i: &Item) -> &'static str {
@@ -274,10 +280,9 @@ impl<'a> View<'a> {
         add("coverPoster", cover);
         if i.kind == kind::EPISODE {
             add("snapshot", pick(i, "thumb", &i.thumb));
-        } else {
-            let art_owner = if matches!(i.kind, kind::PHOTO | kind::TRACK) { grand.or(parent).unwrap_or(i) } else { top };
-            add("background", if folder { Some(art_url(i, "art")) } else { pick(art_owner, "art", &art_owner.art).or_else(|| (i.kind == kind::PHOTO).then(|| art_url(art_owner, "art"))) });
         }
+        let art_owner = if matches!(i.kind, kind::PHOTO | kind::TRACK) { parent.unwrap_or(i) } else { top };
+        add("background", if folder { Some(art_url(i, "art")) } else { pick(art_owner, "art", &art_owner.art).or_else(|| (i.kind == kind::PHOTO).then(|| art_url(art_owner, "art"))) });
         add("clearLogo", pick(top, "clearLogo", &top.clear_logo));
         add("backgroundSquare", pick(top, "squareArt", &top.square_art));
         el.add_list("Image", out);
@@ -316,7 +321,7 @@ impl<'a> View<'a> {
             (tag::PHOTO_TAG, "Tag", "tag"),
         ];
         for (kind, name, filter, most) in LISTED {
-            if self.detail {
+            if self.rich {
                 self.full_tags(el, i, *kind, name, filter);
             } else {
                 let short: Vec<El> =
@@ -324,13 +329,13 @@ impl<'a> View<'a> {
                 el.add_list(name, short);
             }
         }
-        if self.guids {
+        if self.guids || self.rich {
             el.add_list("Guid", self.lib.tags_of(i, tag::GUID).map(|(_, t)| El::new("Guid").a("id", t.name.to_string())).collect());
         }
         if self.senses {
             self.common_sense(el, i);
         }
-        if !self.detail {
+        if !self.rich {
             return;
         }
         for (kind, name, filter) in DETAIL {
@@ -450,7 +455,7 @@ impl<'a> View<'a> {
     pub fn media(&self, i: &Item, m: &Media) -> El {
         let mut el = El::new("Media").a("id", m.id).opt("duration", m.duration).opt("bitrate", m.bitrate.map(|b| b / 1000));
         el = el.opt("width", m.width).opt("height", m.height);
-        el = el.opt("aspectRatio", m.aspect.map(|a| V::F((a * 100.0).round() / 100.0)));
+        el = el.opt("aspectRatio", m.aspect.map(standard_aspect));
         el = el.opt("audioChannels", m.channels).non_empty("audioCodec", &m.audio_codec).non_empty("videoCodec", &m.video_codec);
         if let (Some(h), Some(w)) = (m.height, m.width) {
             if i.kind != kind::PHOTO {
@@ -509,11 +514,16 @@ pub fn default_audio(p: &Part) -> Option<Id> {
     audio.clone().find(|s| s.default).or_else(|| audio.next()).map(|s| s.id)
 }
 
+fn standard_aspect(a: f64) -> f64 {
+    const KNOWN: &[f64] = &[1.33, 1.66, 1.78, 1.85, 2.2, 2.35];
+    KNOWN.iter().copied().min_by(|x, y| (x - a).abs().total_cmp(&(y - a).abs())).unwrap_or(a)
+}
+
 fn frame_rate(f: f64, interlaced: bool) -> String {
     let scan = if interlaced { "i" } else { "p" };
     match f {
         f if (f - 25.0).abs() < 0.01 => "PAL".into(),
-        f if (f - 29.97).abs() < 0.02 => "NTSC".into(),
+        f if (29.9..=30.0).contains(&f) => "NTSC".into(),
         f => format!("{}{scan}", f.round() as i64),
     }
 }

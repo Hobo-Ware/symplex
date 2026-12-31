@@ -348,7 +348,7 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
             let key = if rest[0] == "filters" { "Filter" } else { "Sort" };
             req.list(section_container(s, None, "secondary"), "Directory", list_of("Directory", &t[key], s.id))
         }
-        ["firstCharacter" | "firstCharacters"] => {
+        ["firstCharacter"] => {
             let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
             for id in select(lib, req, s.id, s.kind) {
                 let c = lib.items[&id].sort_key.chars().next().filter(|c| c.is_alphabetic()).map_or("#".into(), |c| c.to_uppercase().to_string());
@@ -365,6 +365,7 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
             let (title, base, sort) = match rest[0] {
                 "recentlyAdded" => ("Recently Added", leaf, "addedAt:desc"),
                 "newest" => ("Recently Released", leaf, "originallyAvailableAt:desc"),
+                "recentlyViewed" if s.kind == kind::SHOW => ("Recently Viewed Episodes", leaf, "lastViewedAt:desc"),
                 "recentlyViewed" => ("Recently Viewed", leaf, "lastViewedAt:desc"),
                 "unwatched" => ("Unplayed", s.kind, ""),
                 _ => ("On Deck", leaf, ""),
@@ -379,7 +380,15 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
                 "recentlyViewed" => ids.retain(|i| ctx.last_viewed(&lib.items[i]).is_some()),
                 _ => {}
             }
-            query::sort(&ctx, &mut ids, sort);
+            if rest[0] == "recentlyAdded" {
+                super::hubs::newest_first(lib, &mut ids);
+                if leaf == kind::EPISODE {
+                    ids.truncate(100);
+                }
+            } else {
+                query::sort(&ctx, &mut ids, sort);
+            }
+            let view = View { unwatched_links: rest[0] == "unwatched", ..view };
             let mut el = listing(title, if base == kind::EPISODE { "episode" } else { group_of(s) });
             if s.kind != kind::MOVIE && rest[0] != "unwatched" {
                 el = el.a("mixedParents", true);
@@ -395,10 +404,15 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
         ["search"] => {
             let query = req.get("query").unwrap_or("");
             let kind = requested_kinds(req, s.kind).first().copied().unwrap_or(s.kind);
-            let ids = search::items(&ctx, req, kind, query, Some(s.id), 200).into_iter().map(|f| f.id).collect();
+            let wanted = util::words(query).join(" ");
+            let ids = lib.of_kind(s.id, kind).iter().copied().filter(|i| !wanted.is_empty() && lib.items[i].search_key.contains(&wanted)).collect();
             paged(req, section_container(s, Some(&format!("Search for '{query}'")), group_of(s)), ids, &view)
         }
-        ["folder"] => details::folder(req, lib, s, with_section_id(section_container(s, Some("By Folder"), "secondary"), s)),
+        ["folder"] => {
+            let mut el = with_section_id(section_container(s, Some("By Folder"), "secondary"), s);
+            el.set("allowSync", true);
+            details::folder(req, lib, s, el)
+        },
         ["categories"] => details::categories(req, &ctx, s, section_container(s, Some(""), "secondary")),
         ["timeline"] => details::timeline(req, &ctx, s, section_container(s, None, "secondary")),
         ["albums"] => {
@@ -679,18 +693,30 @@ async fn metadata(app: &Shared, req: &Req, ids: &str, rest: &[&str]) -> R {
 
 fn detail(req: &Req, lib: &Library, view: &View, i: &Item) -> El {
     let mut el = view.item(i);
+    if req.flag("checkFiles") {
+        for m in el.children_mut("Media").into_iter().flatten() {
+            for p in m.children_mut("Part").into_iter().flatten() {
+                let found = match p.get("file") {
+                    Some(V::S(f)) => std::path::Path::new(&**f).exists(),
+                    _ => false,
+                };
+                p.set("accessible", found);
+                p.set("exists", found);
+            }
+        }
+    }
     if req.flag("includeChapters") || req.get("includeChapters").is_none() {
         el.add_list("Chapter", view.chapters(i));
     }
-    if req.flag("includeExtras") && matches!(i.kind, kind::MOVIE | kind::SHOW | kind::ARTIST) {
-        let extras = view.many(lib.extras.get(&i.id).into_iter().flatten().copied());
+    if req.flag("includeExtras") && i.kind != kind::COLLECTION {
+        let extras = view.many(details::local_extras(lib, i));
         el = el.json_object("Extras", El::new("Extras").a("size", extras.len()).list("Metadata", extras));
     }
     if req.flag("includeRelated") {
         let ctx = Ctx { lib, account: req.user.id, now: util::now() };
         let related = super::hubs::related(&ctx, i);
-        if !related.is_empty() {
-            let inner = View { senses: true, ..super::hubs::full_view(&ctx) };
+        if i.kind != kind::COLLECTION {
+            let inner = View::detail(lib, req.user.id);
             let count = req.num("includeRelatedCount").unwrap_or(5);
             el = el.json_object("Related", El::new("Related").list("Hub", related.iter().map(|h| h.el(&inner, count)).collect()));
         }
@@ -741,7 +767,7 @@ fn parent_container(lib: &Library, i: &Item, group: u8) -> El {
     let grand = lib.parent(i);
     let mut el = media_container();
     let art = |x: &Item, what: &str, has: &Str| (!has.is_empty()).then(|| render::art_url(x, what));
-    el = el.opt("art", art(i, "art", &i.art).or_else(|| grand.and_then(|g| art(g, "art", &g.art))));
+    el = el.opt("art", art(i, "art", &i.art).or_else(|| grand.and_then(|g| art(g, "art", &g.art))).or_else(|| (i.kind != kind::MOVIE && i.kind != kind::PHOTO).then(|| lib.section(i.section).map(|s| section_art(s, "art"))).flatten()));
     if let Some(g) = grand {
         el = el
             .non_empty("grandparentContentRating", &g.content_rating)
