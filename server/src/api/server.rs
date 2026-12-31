@@ -192,15 +192,13 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
                 .a("version", API_VERSION);
             req.list(El::container(), "Server", vec![server])
         }
-        ["media", "providers"] if is_get => req.list(capabilities(app), "MediaProvider", vec![library_provider(app, req)]),
+        ["media", "providers"] if is_get => {
+            let mut providers = vec![library_provider(app, req)];
+            providers.extend(crate::tv::providers(app));
+            req.list(capabilities(app), "MediaProvider", providers)
+        }
         ["media", "providers", "metadata"] if is_get => req.list(El::container(), "MetadataAgentProvider", builtin_providers()),
         ["media", "providers", "metadata", "group"] if is_get => req.list(El::container(), "MetadataAgentProviderGroup", builtin_groups()),
-        ["media", "subscriptions", ..] if is_get && !app.is_claimed() => Err(Fail::DENIED),
-        ["media", "grabbers"] if is_get => {
-            let list = [("HDHomerun", "hdhomerun", "livetv"), ("Stream", "stream", "stream"), ("Download", "download", "download"), ("Remote", "tunerservice", "livetv")]
-                .map(|(t, id, p)| El::new("MediaGrabber").a("title", t).a("identifier", format!("tv.plex.grabbers.{id}")).a("protocol", p));
-            req.list(El::container(), "MediaGrabber", list.into())
-        }
         ["livetv", "epg", "languages"] if is_get => {
             let list = include_str!("../../data/epg_languages.tsv")
                 .lines()
@@ -271,9 +269,9 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             crate::query::sort(&ctx, &mut ids, req.get("sort").unwrap_or("titleSort"));
             library::paged(req, El::container(), ids, &super::hubs::full_view(&ctx))
         }
-        ["media", "grabbers", "devices"] | ["livetv", "dvrs" | "sessions"] | ["security", "resources"] | ["status", "sessions"] => nothing(req),
+        ["security", "resources"] | ["status", "sessions"] => nothing(req),
         ["status", "sessions", "background"] | ["clients"] | ["transcode", "sessions"] | ["resources"] | ["services", "ultrablur", "colors"] => nothing(req),
-        ["status", "sessions", "history", "all"] | ["livetv", "epg", "countries"] => nothing(req),
+        ["status", "sessions", "history", "all"] => nothing(req),
         ["library" | "hubs" | "video" | "music" | "photo" | "player" | "statistics" | "livetv" | "media" | "status" | "services" | "system" | "photos", ..] => Err(Fail::MISSING),
         [_] if is_get => req.reply(plugins()),
         ["channels", "all"] if is_get => req.reply(plugins()),

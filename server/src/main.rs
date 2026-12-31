@@ -18,6 +18,7 @@ mod scan;
 mod seed;
 mod store;
 mod tls;
+mod tv;
 mod util;
 
 #[global_allocator]
@@ -64,6 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     play::start(&app);
     scan::start(&app);
     link::start(&app, args.port);
+    tv::start(&app);
     let service = api::service(app.clone()).into_make_service_with_connect_info::<listen::Peer>();
     let stopping = app.clone();
     let stop = async move {

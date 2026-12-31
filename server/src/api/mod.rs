@@ -150,6 +150,9 @@ pub(crate) async fn route(app: &Shared, req: &Req) -> R {
     if req.path == "/" && req.user.id == 0 {
         return Err(Fail::DENIED);
     }
+    if let Some(r) = crate::tv::route(app, req, &segments).await {
+        return r;
+    }
     if let Some(r) = crate::play::route(app, req, &segments).await {
         return r;
     }

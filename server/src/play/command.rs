@@ -180,6 +180,34 @@ fn video_codec(args: &mut Args, v: &VideoPlan, encoding: &Encoding) {
     }
 }
 
+/// The video half of a command that converts a live broadcast to H.264: input options, filters and encoder.
+pub(crate) fn live_video(accel: Accel, kbps: i64, deinterlace: bool) -> (Vec<OsString>, Vec<OsString>) {
+    let (mut before, mut after) = (Args::default(), Args::default());
+    let mut chain = if deinterlace { vec!["yadif", "format=yuv420p"] } else { vec!["format=yuv420p"] };
+    if accel == Accel::Vaapi {
+        before.pair("-vaapi_device", "/dev/dri/renderD128");
+        chain.extend(["format=nv12", "hwupload"]);
+    }
+    after.pair("-vf", chain.join(","));
+    let plan = VideoPlan {
+        stream: 0,
+        index: 0,
+        source_codec: String::new(),
+        codec: "h264".into(),
+        action: Action::Encode,
+        width: 0,
+        height: 0,
+        kbps,
+        fps: 0.0,
+        tone_map: false,
+        deinterlace,
+        level: 42,
+        profile: "high".into(),
+    };
+    video_codec(&mut after, &plan, &Encoding { accel, preset: "veryfast".into(), crf: 21 });
+    (before.0, after.0)
+}
+
 fn audio_encoder(codec: &str) -> &str {
     match codec {
         "mp3" => "libmp3lame",

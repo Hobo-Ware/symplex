@@ -91,6 +91,7 @@ pub struct App {
     pub scan: crate::scan::State,
     pub edit: crate::edit::State,
     pub link: crate::link::State,
+    pub tv: crate::tv::State,
     pub answers: crate::api::saved::Answers,
 }
 
@@ -141,6 +142,7 @@ impl App {
             scan: Default::default(),
             edit: Default::default(),
             answers: Default::default(),
+            tv: Default::default(),
             link,
         }))
     }

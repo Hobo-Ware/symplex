@@ -57,6 +57,9 @@ pub fn is_socket(path: &str) -> bool {
 
 pub use events::upgrade;
 pub use remote::shown;
+pub(crate) use command::live_video;
+pub(crate) use hardware::{Accel, detect as detect_accel};
+pub(crate) use tools::{FFMPEG, FFPROBE};
 
 pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
     let method = req.method.as_str();

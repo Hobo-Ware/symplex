@@ -28,8 +28,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 pub use markers::is_library_switch;
-pub use runner::request_scan;
 pub use tools::be_gentle;
+pub use runner::{Request, request, request_scan};
 
 #[derive(Default)]
 pub struct State {
