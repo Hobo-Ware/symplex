@@ -25,6 +25,10 @@
     background: none;
   }
 
+  .scene :global(.empty) {
+    display: none;
+  }
+
   .scene :global(img) {
     object-position: center 25%;
   }

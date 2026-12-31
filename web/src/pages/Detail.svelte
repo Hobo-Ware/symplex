@@ -26,6 +26,7 @@
 
   let item = $state<Item | null>(null);
   let failure = $state('');
+  let gone = $state(false);
   let seasons = $state<Item[]>([]);
   let episodes = $state<Item[] | null>(null);
   let albums = $state<Item[]>([]);
@@ -65,7 +66,8 @@
       }
       if (found.type === 'album') tracks = (await get(`/library/metadata/${id}/children`)).Metadata ?? [];
     } catch (error) {
-      if (!item) failure = (error as Error).message;
+      gone = (error as { status?: number }).status === 404;
+      if (!item || gone) failure = (error as Error).message;
       else report(error);
     }
   }
@@ -136,7 +138,9 @@
 
 <svelte:head><title>{item ? `${item.grandparentTitle ? `${item.grandparentTitle}: ` : ''}${item.title}` : 'SymPlex'} · {session.name}</title></svelte:head>
 
-{#if failure}
+{#if failure && gone}
+  <Notice icon="film" title="This is not in your libraries" text="It was removed, or its library is not shared with you." action="Go to Home" href="/web/" />
+{:else if failure}
   <Notice icon="circle-alert" title="This page did not load" text={failure} action="Try again" run={load} />
 {:else}
   <div class={{ lead: true, music: isMusic }}>
