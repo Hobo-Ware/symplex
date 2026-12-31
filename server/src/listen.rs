@@ -11,6 +11,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{Receiver, Sender, channel};
+use tokio::time::{Sleep, sleep};
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::server::TlsStream;
 
@@ -18,6 +19,8 @@ const LONGEST_METHOD: usize = 8;
 
 /// How long a new connection may take to say what it wants when both HTTP and HTTPS are possible.
 const GREETING: Duration = Duration::from_secs(30);
+/// How long a new connection may take to finish its first request head, so that stalled ones do not pile up.
+const HEAD_LIMIT: Duration = Duration::from_secs(30);
 const TLS_HANDSHAKE: u8 = 0x16;
 
 /// One port that answers HTTP and, when the owner has set a certificate, HTTPS.
@@ -110,11 +113,42 @@ pub struct Tolerant {
     line: Line,
     ready: Vec<u8>,
     sent: usize,
+    awaited: Option<Pin<Box<Sleep>>>,
+    blank: Blank,
+}
+
+/// How much of the empty line that ends a request head has arrived.
+#[derive(Clone, Copy, PartialEq)]
+enum Blank {
+    No,
+    AtLineStart,
+    Found,
+}
+
+fn blank_after(mut blank: Blank, input: &[u8]) -> Blank {
+    for &b in input {
+        blank = match (blank, b) {
+            (Blank::Found, _) | (Blank::AtLineStart, b'\n') => Blank::Found,
+            (_, b'\n') => Blank::AtLineStart,
+            (Blank::AtLineStart, b'\r') => Blank::AtLineStart,
+            _ => Blank::No,
+        };
+    }
+    blank
 }
 
 impl Tolerant {
     fn new(stream: Wire) -> Tolerant {
-        Tolerant { stream, line: Line::Method(0), ready: Vec::new(), sent: 0 }
+        Tolerant { stream, line: Line::Method(0), ready: Vec::new(), sent: 0, awaited: Some(Box::pin(sleep(HEAD_LIMIT))), blank: Blank::No }
+    }
+
+    fn heard(&mut self, input: &[u8]) {
+        if self.awaited.is_some() {
+            self.blank = blank_after(self.blank, input);
+            if self.blank == Blank::Found {
+                self.awaited = None;
+            }
+        }
     }
 }
 
@@ -145,15 +179,22 @@ fn encode(line: &mut Line, input: &[u8], out: &mut Vec<u8>) {
 impl AsyncRead for Tolerant {
     fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
         let me = self.get_mut();
+        if me.awaited.as_mut().is_some_and(|s| s.as_mut().poll(cx).is_ready()) {
+            return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+        }
         if me.sent == me.ready.len() {
             if me.line == Line::Rest {
-                return on_wire!(&mut me.stream, s => Pin::new(s).poll_read(cx, buf));
+                let before = buf.filled().len();
+                std::task::ready!(on_wire!(&mut me.stream, s => Pin::new(s).poll_read(cx, buf)))?;
+                me.heard(&buf.filled()[before..]);
+                return Poll::Ready(Ok(()));
             }
             let mut raw = [0u8; 8192];
             let mut part = ReadBuf::new(&mut raw);
             std::task::ready!(on_wire!(&mut me.stream, s => Pin::new(s).poll_read(cx, &mut part)))?;
             me.ready.clear();
             me.sent = 0;
+            me.heard(part.filled());
             encode(&mut me.line, part.filled(), &mut me.ready);
         }
         let n = buf.remaining().min(me.ready.len() - me.sent);
@@ -167,12 +208,14 @@ impl AsyncWrite for Tolerant {
     fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
         let me = self.get_mut();
         me.line = Line::Method(0);
+        me.awaited = None;
         on_wire!(&mut me.stream, s => Pin::new(s).poll_write(cx, buf))
     }
 
     fn poll_write_vectored(self: Pin<&mut Self>, cx: &mut Context<'_>, bufs: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
         let me = self.get_mut();
         me.line = Line::Method(0);
+        me.awaited = None;
         on_wire!(&mut me.stream, s => Pin::new(s).poll_write_vectored(cx, bufs))
     }
 
@@ -208,6 +251,14 @@ mod tests {
     #[test]
     fn a_split_line_is_encoded_too() {
         assert_eq!(run(&[b"GE", b"T /a<", b"b HTTP/1.1\r\n>"]), b"GET /a%3Cb HTTP/1.1\r\n>");
+    }
+
+    #[test]
+    fn the_end_of_a_request_head_is_seen_across_reads() {
+        let after = |parts: &[&[u8]]| parts.iter().fold(Blank::No, |blank, p| blank_after(blank, p)) == Blank::Found;
+        assert!(after(&[b"GET / HTTP/1.1\r\nHost: a\r\n", b"\r", b"\n"]));
+        assert!(after(&[b"GET / HTTP/1.1\n\n"]));
+        assert!(!after(&[b"GET / HTTP/1.1\r\nHost: a\r\nX-Sl"]));
     }
 
     #[test]
