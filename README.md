@@ -1,0 +1,68 @@
+# SymPlex
+
+An open source media server that speaks the Plex Media Server API. Point it at a copy of your Plex folder and your libraries, watch history, playlists, collections, settings and item IDs are there. Scripts and tools written for a Plex server keep talking to it.
+
+It is one program with a modern web app built in. No account with anyone is needed.
+
+SymPlex is not made by, connected to or endorsed by Plex, Inc. "Plex" is their trademark. No Plex code or artwork is included: the API was built from the public documentation and by watching how a server answers.
+
+## Try it
+
+```sh
+docker build -f docker/Dockerfile -t symplex .
+
+docker run -d --name symplex \
+  -p 32400:32400 \
+  -v /path/to/config:/config \
+  -v /path/to/media:/data \
+  symplex
+```
+
+Open <http://localhost:32400/web/>. Coming from Plex? Read [Moving from Plex](docs/moving-from-plex.md) first and use a **copy** of your folder.
+
+## What it does
+
+- Scans films, shows, music and photos, with Plex's naming rules, local pictures and NFO files
+- Looks up details from TVmaze, Wikidata, Wikipedia, MusicBrainz and, with your own key, TMDB
+- Plays the original file when it can, and converts it when it must: HLS and DASH, hardware encoding, HDR to SDR, burned-in subtitles
+- Continue Watching, search, filters, collections, smart collections, playlists, play queues
+- Several people with their own history, and libraries you choose to share with each
+- Webhooks in Plex's format, and two-way Trakt sync with your own Trakt client ID
+- A web app for phones and desktops, light and dark
+
+## Speed
+
+Both servers in Docker with 4 CPU cores each, the same library of 38,850 items, middle time of repeated requests:
+
+| Request | SymPlex | Plex 1.43.6 |
+| --- | --- | --- |
+| Home screen rows | 0.7 ms | 3.1 ms |
+| One page of a film library | 1.4 ms | 26 ms |
+| Films sorted by rating | 2.3 ms | 24 ms |
+| One film with all details | 3.6 ms | 623 ms |
+| The same search again | 0.3 ms | 11.5 ms |
+
+**The price is memory.** SymPlex keeps the whole library in memory: 890 MB in this test, against 85 MB for Plex. Both numbers include cached files. Run `compat/speed.py` to measure your own.
+
+## What does not work
+
+- **Plex's own apps** on phones, televisions and consoles. They find servers through plex.tv, which SymPlex cannot join.
+- Anything plex.tv provides: remote access relay, shared friends, Discover, the free streaming channels.
+
+[Compatibility](docs/compatibility.md) has the full list and how it is measured.
+
+## Build it
+
+You need Rust, [bun](https://bun.sh) and ffmpeg.
+
+```sh
+cd web && bun install && bun run build
+cd ../server && cargo build --release
+./target/release/symplex --data-dir /path/to/folder
+```
+
+`symplex --help` lists the options. While working on the web app, `bun run dev` serves it with live reload next to a running server.
+
+## Licence
+
+MIT
