@@ -53,6 +53,12 @@ impl Layout {
         Layout::from_starts(starts, duration)
     }
 
+    /// Leaves out segments that would start after the last picture, because a segment has to start with one. The sound left over joins the segment before.
+    pub fn until_picture_ends(mut self, last_frame: f64) -> Layout {
+        self.starts.retain(|s| *s == 0.0 || *s + 0.05 < last_frame);
+        self
+    }
+
     pub fn len(&self) -> usize {
         self.starts.len()
     }
@@ -137,6 +143,25 @@ pub async fn probe_duration(path: &Path) -> Option<f64> {
     ffprobe(path, &["-show_entries", "format=duration", "-of", "csv=p=0"]).await?.trim().parse().ok().filter(|d: &f64| *d > 0.0)
 }
 
+/// When the last video frame of a file comes, counted from the start of the file. Sound often runs on for a few seconds after it.
+pub async fn last_video_time(path: &Path, duration: f64) -> Option<f64> {
+    for back in [20.0, 240.0] {
+        let from = format!("{:.3}%", (duration - back).max(0.0));
+        let args = ["-select_streams", "v:0", "-read_intervals", &from, "-show_entries", "packet=pts_time:format=start_time", "-of", "compact"];
+        let last = last_packet(&ffprobe(path, &args).await?);
+        if last.is_some() {
+            return last;
+        }
+    }
+    None
+}
+
+fn last_packet(output: &str) -> Option<f64> {
+    let field = |line: &str, name: &str| line.split('|').find_map(|p| p.strip_prefix(name)?.parse::<f64>().ok());
+    let begin = output.lines().filter(|l| l.starts_with("format|")).find_map(|l| field(l, "start_time=")).unwrap_or(0.0);
+    output.lines().filter(|l| l.starts_with("packet|")).filter_map(|l| field(l, "pts_time=")).reduce(f64::max).map(|t| t - begin)
+}
+
 /// How long after the start of the file its first video frame comes. Zero for almost every file.
 pub async fn first_video_time(path: &Path) -> f64 {
     let args = ["-select_streams", "v:0", "-read_intervals", "%+#1", "-show_entries", "packet=pts_time,flags:format=start_time", "-of", "compact"];
@@ -160,6 +185,21 @@ mod tests {
         let l = Layout::even(SEGMENT * 2.0 + 0.1);
         assert_eq!(l.len(), 2);
         assert!(l.length(1) > SEGMENT);
+    }
+
+    #[test]
+    fn no_segment_starts_after_the_last_picture() {
+        let l = Layout::even(SEGMENT * 4.0).until_picture_ends(SEGMENT * 2.5);
+        assert_eq!((l.len(), l.end()), (3, SEGMENT * 4.0));
+        assert!((l.length(2) - SEGMENT * 2.0).abs() < 1e-9);
+        assert_eq!(Layout::even(10.0).until_picture_ends(0.0).len(), 1);
+    }
+
+    #[test]
+    fn the_last_packet_is_counted_from_the_start_of_the_file() {
+        let output = "packet|pts_time=11.5\npacket|pts_time=11.9\npacket|pts_time=11.7\npacket|pts_time=N/A\nformat|start_time=1.4\n";
+        assert!((last_packet(output).unwrap() - 10.5).abs() < 1e-9);
+        assert_eq!(last_packet("format|start_time=1.4\n"), None);
     }
 
     #[test]

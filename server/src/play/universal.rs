@@ -77,6 +77,15 @@ pub async fn spec(app: &Shared, req: &Req, asked: &Asked) -> Result<Spec, Fail> 
         Some(times) if copied => Layout::keyframes(times, duration),
         _ => Layout::even(duration),
     };
+    let encoded = conversion.video.as_ref().is_some_and(|v| v.action == Action::Encode);
+    let (video_start, picture_end) = match encoded {
+        true => tokio::join!(layout::first_video_time(&input), layout::last_video_time(&input, duration)),
+        false => (0.0, None),
+    };
+    let layout = match picture_end {
+        Some(end) => layout.until_picture_ends(end),
+        None => layout,
+    };
     let (mut burn_source, mut sidecar) = (None, None);
     let chosen = asked.subtitle.as_ref().zip(conversion.subtitle.as_ref().map(|s| s.action));
     match chosen {
@@ -116,10 +125,6 @@ pub async fn spec(app: &Shared, req: &Req, asked: &Asked) -> Result<Spec, Fail> 
         s.action = SubtitleAction::Sidecar;
     }
     let buffer = app.prefs.int("TranscoderThrottleBuffer");
-    let video_start = match conversion.video.as_ref().is_some_and(|v| v.action == Action::Encode) {
-        true => layout::first_video_time(&input).await,
-        false => 0.0,
-    };
     Ok(Spec {
         key: asked.session.clone(),
         account: req.user.id,

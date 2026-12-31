@@ -203,13 +203,15 @@ pub fn hubs(req: &Req, ctx: &Ctx) -> R {
         let (mut best, mut list, mut key) = (0.0f64, Vec::new(), "Metadata");
         match source {
             Source::Items(k) => {
-                for f in items(ctx, req, *k, query, section, limit) {
+                let titled = items(ctx, req, *k, query, section, limit);
+                for f in &titled {
                     best = best.max(f.score);
                     let i = &ctx.lib.items[&f.id];
                     list.push(view.section_attrs(view.item(i), i).a("score", format!("{:.5}", f.score)));
                 }
                 if *k == kind::MOVIE || *k == kind::SHOW {
-                    by_person(ctx, [found(tag::ROLE), found(tag::DIRECTOR)], *k, limit, &view, &mut list);
+                    let mut seen: rustc_hash::FxHashSet<Id> = titled.iter().map(|f| f.id).collect();
+                    by_person(ctx, [found(tag::ROLE), found(tag::DIRECTOR)], *k, limit, &view, &mut seen, &mut list);
                 }
             }
             Source::Tags(k, field) => {
@@ -239,22 +241,19 @@ pub fn hubs(req: &Req, ctx: &Ctx) -> R {
     req.list(El::container(), "Hub", out.into_iter().map(|(_, e)| e).collect())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn by_person(ctx: &Ctx, cast: [&[Person]; 2], kind: u8, limit: usize, view: &View, list: &mut Vec<El>) {
-    for (people, reason) in cast.into_iter().zip(["actor", "director"]) {
-        for p in people {
-            if p.section.kind != kind || p.score < 0.4 {
-                continue;
+fn by_person(ctx: &Ctx, cast: [&[Person]; 2], kind: u8, limit: usize, view: &View, seen: &mut rustc_hash::FxHashSet<Id>, list: &mut Vec<El>) {
+    let mut people: Vec<(&Person, &str)> = cast.into_iter().zip(["actor", "director"]).flat_map(|(people, reason)| people.iter().map(move |p| (p, reason))).collect();
+    people.retain(|(p, _)| p.section.kind == kind && p.score >= 0.4);
+    people.sort_by(|(a, _), (b, _)| b.score.total_cmp(&a.score).then(b.count.cmp(&a.count)));
+    for (p, reason) in people {
+        for id in ctx.lib.of_kind(p.section.id, kind) {
+            if list.len() >= limit {
+                return;
             }
-            for id in ctx.lib.of_kind(p.section.id, kind) {
-                if list.len() >= limit {
-                    return;
-                }
-                let i = &ctx.lib.items[id];
-                if i.tags.iter().any(|t| t.tag == p.tag.id) {
-                    let el = view.section_attrs(view.item(i), i);
-                    list.push(el.a("score", format!("{:.5}", p.score * 0.51)).a("reason", reason).a("reasonID", p.tag.id).a("reasonTitle", p.tag.name.to_string()));
-                }
+            let i = &ctx.lib.items[id];
+            if i.tags.iter().any(|t| t.tag == p.tag.id) && seen.insert(*id) {
+                let el = view.section_attrs(view.item(i), i);
+                list.push(el.a("score", format!("{:.5}", p.score * 0.51)).a("reason", reason).a("reasonID", p.tag.id).a("reasonTitle", p.tag.name.to_string()));
             }
         }
     }
