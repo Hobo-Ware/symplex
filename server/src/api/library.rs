@@ -229,15 +229,17 @@ pub fn requested_kinds(req: &Req, fallback: u8) -> Vec<u8> {
 pub fn select(lib: &Library, req: &Req, section: Id, fallback: u8) -> Vec<Id> {
     let ctx = Ctx { lib, account: req.user.id, now: util::now() };
     let filter = Filter::parse(&req.query);
-    let kinds = requested_kinds(req, fallback);
+    // An untyped photo library lists its top level, and searches every level when filtered.
+    let mixed = fallback == kind::PHOTO && req.get("type").is_none();
+    let kinds = if mixed { vec![kind::PHOTO_ALBUM, kind::PHOTO] } else { requested_kinds(req, fallback) };
     let mut ids: Vec<Id> = kinds
         .iter()
         .flat_map(|k| lib.of_kind(section, *k))
         .copied()
         .filter(|id| {
             let i = &lib.items[id];
-            let root_only = i.kind == kind::PHOTO_ALBUM && i.parent != 0;
-            !root_only && (filter.is_empty() || filter.matches(&ctx, i))
+            let nested = i.parent != 0 && if mixed { filter.is_empty() } else { i.kind == kind::PHOTO_ALBUM };
+            !nested && (filter.is_empty() || filter.matches(&ctx, i))
         })
         .collect();
     let spec = req.get("sort").unwrap_or(match kinds.first() {
