@@ -378,7 +378,12 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
         ["filters"] | ["sorts"] => {
             let t = type_definition(s, requested_kinds(req, s.kind).first().copied().unwrap_or(s.kind));
             let key = if rest[0] == "filters" { "Filter" } else { "Sort" };
-            req.list(section_container(s, None, "secondary"), "Directory", list_of("Directory", &t[key], s.id))
+            let mut list = list_of("Directory", &t[key], s.id);
+            if !req.flag("includeAdvanced") {
+                list.retain(|el| el.get("advanced").is_none());
+            }
+            list.iter_mut().for_each(|el| el.remove("advanced"));
+            req.list(section_container(s, None, "secondary"), "Directory", list)
         }
         ["firstCharacter"] => {
             let mut counts: std::collections::BTreeMap<String, usize> = Default::default();

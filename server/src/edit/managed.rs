@@ -94,6 +94,9 @@ fn save(app: &App, section: Id, rows: &[Row]) {
 /// Runs `f` on the rows with the library checked, and saves them when it changed something.
 fn with_rows<T>(app: &App, req: &Req, section: Id, f: impl FnOnce(&Library, &mut Vec<Row>) -> Result<T, Fail>) -> Result<T, Fail> {
     req.admin()?;
+    if !app.tokens.read().is_claimed() {
+        return Err(Fail::MISSING);
+    }
     let lib = app.store.lib.read();
     lib.section(section).filter(|s| req.user.can_see(s.id)).ok_or(Fail::MISSING)?;
     let mut held = app.edit.hubs.lock();
