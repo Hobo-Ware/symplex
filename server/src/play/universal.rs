@@ -80,6 +80,8 @@ pub async fn spec(app: &Shared, req: &Req, asked: &Asked) -> Result<Spec, Fail> 
     let encoded = conversion.video.as_ref().is_some_and(|v| v.action == Action::Encode);
     let (video_start, picture_end) = match encoded {
         true => tokio::join!(layout::first_video_time(&input), layout::last_video_time(&input, duration)),
+        // A file cut short keeps the index of the whole film, which would list segments that cannot exist.
+        false if copied => (0.0, layout::last_video_time(&input, duration).await),
         false => (0.0, None),
     };
     let layout = match picture_end {
