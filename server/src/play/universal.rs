@@ -43,9 +43,13 @@ fn quality(choice: i64) -> (&'static str, u8) {
     }
 }
 
-async fn text_cues(app: &Shared, source: &Source, stream: &Stream) -> Result<Vec<subs::Cue>, Fail> {
-    let cues = streams::cues(app, source, stream).await?;
-    if cues.is_empty() { Err(Fail::BROKEN) } else { Ok(cues) }
+/// None for a track with nothing readable in it: the film then plays without it.
+async fn text_cues(app: &Shared, source: &Source, stream: &Stream) -> Option<Vec<subs::Cue>> {
+    let cues = streams::cues(app, source, stream).await.ok().filter(|c| !c.is_empty());
+    if cues.is_none() {
+        tracing::warn!("subtitle stream {} of item {} has nothing readable, playing without it", stream.id, source.item);
+    }
+    cues
 }
 
 fn subtitle_name(stream: &Stream) -> (String, String) {
@@ -93,26 +97,27 @@ pub async fn spec(app: &Shared, req: &Req, asked: &Asked) -> Result<Spec, Fail> 
     match chosen {
         Some((stream, SubtitleAction::Burn)) => {
             if let Some(v) = &conversion.video {
-                burn_source = Some(if subs::is_text_codec(&stream.codec) {
+                burn_source = if subs::is_text_codec(&stream.codec) {
                     if !burn::available() {
                         return Err(Fail::BROKEN);
                     }
-                    let cues = text_cues(app, source, stream).await?;
-                    BurnSource::Text(burn::TextTrack::new(stream.id, cues, v.width, v.height, asked.wish.subtitle_size))
+                    let cues = text_cues(app, source, stream).await;
+                    cues.map(|cues| BurnSource::Text(burn::TextTrack::new(stream.id, cues, v.width, v.height, asked.wish.subtitle_size)))
                 } else {
-                    match stream.index {
+                    Some(match stream.index {
                         Some(index) => BurnSource::Picture { file: None, index },
                         None => BurnSource::Picture { file: Some(streams::external_file(app, source.kind, &source.guid, &stream.url).ok_or(Fail::MISSING)?), index: 0 },
-                    }
-                });
+                    })
+                };
             }
         }
         Some((stream, SubtitleAction::Segmented)) => {
-            let cues = text_cues(app, source, stream).await?;
-            let body = String::from_utf8_lossy(&subs::write(&cues, subs::Format::Vtt).into_bytes()).into_owned();
-            let body = body.replacen("WEBVTT\n", "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\n", 1);
-            let (language, name) = subtitle_name(stream);
-            sidecar = Some(Sidecar { language, name, stream: stream.id, vtt: body });
+            if let Some(cues) = text_cues(app, source, stream).await {
+                let body = String::from_utf8_lossy(&subs::write(&cues, subs::Format::Vtt).into_bytes()).into_owned();
+                let body = body.replacen("WEBVTT\n", "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\n", 1);
+                let (language, name) = subtitle_name(stream);
+                sidecar = Some(Sidecar { language, name, stream: stream.id, vtt: body });
+            }
         }
         _ => {}
     }
