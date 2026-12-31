@@ -5,6 +5,8 @@ usage: access_check.py <symplex binary> <data dir with a library to copy>
 import http.client, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, time
 from urllib.parse import quote
 
+OFFLINE = {"HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost"}
+
 
 def main():
     binary, source = sys.argv[1:3]
@@ -43,7 +45,7 @@ def main():
             failed.append(name)
 
     def start(data):
-        server = subprocess.Popen([binary, "--data-dir", data, "--port", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        server = subprocess.Popen([binary, "--data-dir", data, "--port", str(port)], env={**os.environ, **OFFLINE}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):
             try:
                 if ask("GET", "/identity")[0] == 200:

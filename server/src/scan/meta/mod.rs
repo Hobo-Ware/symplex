@@ -8,6 +8,7 @@ pub mod net;
 mod pictures;
 mod refresh;
 mod tmdb;
+mod trakt;
 mod tvmaze;
 mod wikidata;
 
@@ -133,6 +134,9 @@ pub fn providers(app: &App, q: &Query, agent: &str) -> Vec<Box<dyn Provider>> {
     let token = app.prefs.get("SymPlexTmdbToken");
     match q.kind {
         kind::MOVIE | kind::SHOW => {
+            if let Some(client) = crate::link::trakt::client_id(app) {
+                out.push(Box::new(trakt::Trakt { client }));
+            }
             if !token.is_empty() {
                 out.push(Box::new(tmdb::Tmdb { token }));
             }

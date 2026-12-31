@@ -19,10 +19,25 @@ pub enum Address {
     Elsewhere(Url),
 }
 
+const PICTURES: &str = "/photo/:/transcode?";
+
+/// Trakt lets apps show its pictures only from their own copy, so clients get an address on this server.
+pub fn shown(address: &str) -> String {
+    let theirs = Url::parse(address).is_ok_and(|u| u.host_str().is_some_and(|h| h.ends_with(".trakt.tv")));
+    if theirs { format!("{PICTURES}width=600&height=900&minSize=0&upscale=0&url={}", crate::util::url_encode(address)) } else { address.to_owned() }
+}
+
+fn wrapped(address: &str) -> Option<String> {
+    crate::http::parse_query(address.strip_prefix(PICTURES)?).into_iter().find(|(k, _)| k == "url").map(|(_, v)| v)
+}
+
 /// `host` is the `Host` header: what the client calls this server.
 pub fn classify(address: &str, host: Option<&str>) -> Option<Address> {
     if address.starts_with('/') && !address.starts_with("//") {
-        return Some(Address::Own(address.to_owned()));
+        return match wrapped(address) {
+            Some(inner) => classify(&inner, host),
+            None => Some(Address::Own(address.to_owned())),
+        };
     }
     let url = Url::parse(address).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
     let name = url.host_str()?.trim_matches(['[', ']']);
@@ -126,6 +141,13 @@ pub async fn fetch(app: &Shared, url: Url) -> Result<Bytes, Fail> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_trakt_picture_goes_through_this_server_and_back_out() {
+        let there = "https://media.trakt.tv/images/people/1/medium/a.jpg.webp";
+        assert_eq!(classify(&shown(there), None), Some(Address::Elsewhere(Url::parse(there).unwrap())));
+        assert_eq!(shown("https://image.tmdb.org/a.jpg"), "https://image.tmdb.org/a.jpg");
+    }
 
     #[test]
     fn local_addresses_are_not_public() {

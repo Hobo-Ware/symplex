@@ -4,6 +4,8 @@ usage: trakt_check.py <symplex binary> <data dir with a Plex library to copy>
 """
 import http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
 
+OFFLINE = {"HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost"}
+
 calls, state = [], {"polls": 0, "down": False, "refreshed": 0}
 
 
@@ -96,7 +98,7 @@ def main():
     with tempfile.TemporaryDirectory() as data:
         for name in ("Preferences.xml", "symplex.db"):
             shutil.copy(os.path.join(source, name), data)
-        env = {**os.environ, "SYMPLEX_TRAKT_URL": f"http://127.0.0.1:{trakt_port}"}
+        env = {**os.environ, **OFFLINE, "SYMPLEX_TRAKT_URL": f"http://127.0.0.1:{trakt_port}"}
         server = subprocess.Popen([binary, "--data-dir", data, "--port", str(port)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             def up():

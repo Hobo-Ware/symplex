@@ -1625,7 +1625,7 @@
 "group": "symplex",
 "hidden": false,
 "advanced": false,
-"summary": "Create an app at trakt.tv/oauth/applications, then paste its client ID here.",
+"summary": "Turns on Trakt as the source for film and show details, posters and episode lists, and lets people connect their own account. Create an app at app.trakt.tv/settings/apps.",
 "enum": null
 },
 {
@@ -1636,7 +1636,7 @@
 "group": "symplex",
 "hidden": false,
 "advanced": false,
-"summary": "The secret that belongs to the client ID.",
+"summary": "Only needed for older Trakt apps that still have one.",
 "enum": null
 },
 {
@@ -1647,7 +1647,7 @@
 "group": "symplex",
 "hidden": false,
 "advanced": false,
-"summary": "Finds posters and descriptions for films and shows. Free at themoviedb.org/settings/api.",
+"summary": "Used for titles that Trakt does not know, or for everything when there is no Trakt client ID. Free at themoviedb.org/settings/api.",
 "enum": null
 },
 {

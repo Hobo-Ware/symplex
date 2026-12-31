@@ -24,6 +24,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+OFFLINE = {"HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost"}
+
 CLIENT = {"Accept": "application/json", "X-Plex-Client-Identifier": "play-check", "X-Plex-Product": "play-check",
           "X-Plex-Platform": "Generic", "X-Plex-Device-Name": "play-check"}
 UNIVERSAL = "/video/:/transcode/universal/"
@@ -456,7 +458,7 @@ def main():
                "--transcode-dir", str(work / "transcode")]
 
     def start():
-        process = subprocess.Popen(command, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+        process = subprocess.Popen(command, env={**os.environ, **OFFLINE}, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
         for _ in range(100):
             if process.poll() is not None:
                 sys.exit(f"the server did not start, see {work / 'server.log'}")

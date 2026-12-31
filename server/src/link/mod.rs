@@ -2,7 +2,7 @@
 
 mod discovery;
 mod ids;
-mod trakt;
+pub mod trakt;
 mod webhooks;
 
 pub use trakt::disconnect as disconnect_trakt;

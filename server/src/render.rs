@@ -402,7 +402,7 @@ impl<'a> View<'a> {
                 if kind == tag::ROLE {
                     x = x.non_empty("role", &g.text);
                 }
-                x.non_empty("thumb", &t.thumb)
+                x.non_empty("thumb", &crate::play::shown(&t.thumb))
             })
             .collect();
         el.add_list(name, list);

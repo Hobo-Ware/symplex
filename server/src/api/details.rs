@@ -131,7 +131,7 @@ pub fn tag_el(t: &Tag) -> El {
         .a("tag", t.name.to_string())
         .a("tagType", t.kind)
         .non_empty("tagKey", &t.key)
-        .non_empty("thumb", &t.thumb)
+        .non_empty("thumb", &crate::play::shown(&t.thumb))
 }
 
 pub fn tags(app: &Shared, req: &Req) -> R {

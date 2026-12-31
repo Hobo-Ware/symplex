@@ -66,7 +66,7 @@ fn analyze_items(app: &Shared, ids: Vec<Id>) {
 
 fn result(candidate: &meta::Candidate, kind_name: &'static str) -> El {
     El::new("SearchResult")
-        .non_empty("thumb", &candidate.thumb)
+        .non_empty("thumb", &crate::play::shown(&candidate.thumb))
         .a("type", kind_name)
         .a("guid", candidate.guid.clone())
         .a("name", candidate.title.clone())

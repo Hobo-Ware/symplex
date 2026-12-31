@@ -34,6 +34,7 @@ fn interval(host: &str) -> Duration {
     Duration::from_millis(match host {
         h if h.ends_with("wikidata.org") || h.ends_with("wikipedia.org") || h.ends_with("wikimedia.org") => 1500,
         "api.tvmaze.com" => 550,
+        "api.trakt.tv" => 610,
         "musicbrainz.org" => 1100,
         "coverartarchive.org" => 500,
         _ => 100,
@@ -65,13 +66,14 @@ impl Pace {
 pub struct Get<'a> {
     pub url: &'a str,
     pub bearer: Option<&'a str>,
+    pub headers: &'a [(&'a str, &'a str)],
     pub body: Option<&'a Value>,
     pub fresh: bool,
 }
 
 impl<'a> Get<'a> {
     pub fn url(url: &'a str) -> Get<'a> {
-        Get { url, bearer: None, body: None, fresh: false }
+        Get { url, bearer: None, headers: &[], body: None, fresh: false }
     }
 }
 
@@ -106,6 +108,9 @@ pub async fn bytes(app: &App, get: Get<'_>) -> Result<Option<Vec<u8>>, Offline> 
         if let Some(token) = get.bearer {
             request = request.bearer_auth(token);
         }
+        for (name, value) in get.headers {
+            request = request.header(*name, *value);
+        }
         let Ok(mut reply) = request.send().await else {
             tracing::warn!("cannot reach {host}");
             app.scan.pace.down.lock().insert(host.clone(), Instant::now());
@@ -119,6 +124,11 @@ pub async fn bytes(app: &App, get: Get<'_>) -> Result<Option<Vec<u8>>, Offline> 
         }
         if status == 404 || status == 400 {
             write_cache(&cached, &[]);
+            return Ok(None);
+        }
+        let has_key = get.bearer.is_some() || !get.headers.is_empty() || get.url.contains("api_key=");
+        if has_key && matches!(status, 401 | 403) {
+            tracing::warn!("{host} does not accept the key in Settings, asking the next service");
             return Ok(None);
         }
         if !reply.status().is_success() {

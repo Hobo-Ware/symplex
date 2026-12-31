@@ -37,6 +37,7 @@ fn is_picture(bytes: &[u8]) -> bool {
 
 fn origin(source: &str) -> &'static str {
     match source {
+        s if s.contains("trakt.tv/") => "trakt",
         s if s.contains("image.tmdb.org") => "tmdb",
         s if s.contains("tvmaze.com") => "tvmaze",
         s if s.contains("wikimedia.org") => "wikimedia",
@@ -57,10 +58,17 @@ pub fn store(app: &App, kind: u8, guid: &str, folder: &str, name: &str, bytes: V
     Some(Kept { url: format!("metadata://{folder}/{name}"), bytes })
 }
 
+fn smaller(source: &str) -> Option<String> {
+    (origin(source) == "trakt" && source.contains("/full/")).then(|| source.replacen("/full/", "/medium/", 1))
+}
+
 /// `source` is a web address or a file on this computer.
 pub async fn keep(app: &App, kind: u8, guid: &str, folder: &str, source: &str) -> Option<Kept> {
     let bytes = if source.starts_with("http://") || source.starts_with("https://") {
-        net::bytes(app, Get::url(source)).await.ok()??
+        match net::bytes(app, Get::url(source)).await.ok()? {
+            Some(found) => found,
+            None => net::bytes(app, Get::url(&smaller(source)?)).await.ok()??,
+        }
     } else {
         let meta = tokio::fs::metadata(source).await.ok()?;
         if meta.len() > LOCAL_LIMIT {
@@ -102,6 +110,13 @@ pub fn ultrablur_of(extra: &mut Extra, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_full_trakt_picture_has_a_smaller_one() {
+        assert_eq!(smaller("https://media.trakt.tv/a/full/b.webp").as_deref(), Some("https://media.trakt.tv/a/medium/b.webp"));
+        assert_eq!(smaller("https://media.trakt.tv/a/medium/b.webp"), None);
+        assert_eq!(smaller("https://example.com/a/full/b.webp"), None);
+    }
 
     #[test]
     fn title_strips_are_no_backdrop() {

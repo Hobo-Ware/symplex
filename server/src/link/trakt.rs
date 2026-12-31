@@ -90,13 +90,26 @@ fn change<T>(app: &App, id: Id, f: impl FnOnce(&mut Account) -> T) -> Option<T> 
     Some(out)
 }
 
-fn base() -> String {
+pub fn base() -> String {
     std::env::var("SYMPLEX_TRAKT_URL").unwrap_or_else(|_| API.into())
 }
 
-fn credentials(app: &App) -> Option<(String, String)> {
-    let (id, secret) = (app.prefs.get("SymPlexTraktClientId"), app.prefs.get("SymPlexTraktClientSecret"));
-    (!id.trim().is_empty()).then(|| (id.trim().to_owned(), secret.trim().to_owned()))
+fn credentials(app: &App) -> Option<(String, Option<String>)> {
+    let secret = app.prefs.get("SymPlexTraktClientSecret");
+    client_id(app).map(|id| (id, Some(secret.trim().to_owned()).filter(|s| !s.is_empty())))
+}
+
+/// The owner's own client ID, or the one this copy of SymPlex was built with.
+pub fn client_id(app: &App) -> Option<String> {
+    let own = app.prefs.get("SymPlexTraktClientId");
+    [own.trim(), option_env!("SYMPLEX_TRAKT_CLIENT_ID").unwrap_or("").trim()].into_iter().find(|id| !id.is_empty()).map(str::to_owned)
+}
+
+fn with_secret(mut body: Value, secret: Option<String>) -> Value {
+    if let Some(secret) = secret {
+        body["client_secret"] = secret.into();
+    }
+    body
 }
 
 async fn send(app: &App, method: Method, path: &str, token: Option<&str>, body: Option<&Value>) -> Result<Value, Trouble> {
@@ -128,10 +141,10 @@ async fn token(app: &App, id: Id) -> Result<String, Trouble> {
     let body = json!({
         "refresh_token": account.refresh,
         "client_id": client,
-        "client_secret": secret,
         "redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
         "grant_type": "refresh_token",
     });
+    let body = with_secret(body, secret);
     match send(app, Method::POST, "/oauth/token", None, Some(&body)).await {
         Ok(v) => {
             let access = v["access_token"].as_str().unwrap_or_default().to_owned();
@@ -457,7 +470,7 @@ pub async fn disconnect(app: Shared, id: Id) {
     app.link.trakt.problems.lock().remove(&id);
     store(&app, id, None);
     if let (Some(old), Some((client, secret))) = (old, credentials(&app)) {
-        let body = json!({ "token": old.access, "client_id": client, "client_secret": secret });
+        let body = with_secret(json!({ "token": old.access, "client_id": client }), secret);
         let _ = send(&app, Method::POST, "/oauth/revoke", None, Some(&body)).await;
     }
 }
@@ -518,7 +531,7 @@ async fn wait_for_yes(app: Shared, id: Id, device_code: String, user_code: Strin
     while util::now() < expires_at && is_current() {
         tokio::time::sleep(interval).await;
         let Some((client, secret)) = credentials(&app) else { break };
-        let body = json!({ "code": device_code, "client_id": client, "client_secret": secret });
+        let body = with_secret(json!({ "code": device_code, "client_id": client }), secret);
         match send(&app, Method::POST, "/oauth/device/token", None, Some(&body)).await {
             Ok(v) => {
                 let mut account = Account::default();

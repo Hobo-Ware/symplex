@@ -624,7 +624,7 @@ fn facets(req: &Req, ctx: &Ctx, s: &Section, field: &str) -> R {
         tags.sort_by_cached_key(|t| util::fold(&t.name));
         tags.into_iter()
             .map(|t| {
-                let el = facet(s, field, t.id.to_string(), t.name.to_string(), (!t.thumb.is_empty()).then(|| t.thumb.to_string()));
+                let el = facet(s, field, t.id.to_string(), t.name.to_string(), (!t.thumb.is_empty()).then(|| crate::play::shown(&t.thumb)));
                 if field == "genre" { el.a("type", "genre") } else { el }
             })
             .collect()
