@@ -7,7 +7,14 @@
   import Toasts from './parts/Toasts.svelte';
   import Detail from './pages/Detail.svelte';
   import Home from './pages/Home.svelte';
+  import Libraries from './pages/Libraries.svelte';
   import Library from './pages/Library.svelte';
+  import List from './pages/List.svelte';
+  import Lists from './pages/Lists.svelte';
+  import Person from './pages/Person.svelte';
+  import Photo from './pages/Photo.svelte';
+  import Search from './pages/Search.svelte';
+  import MusicBar from './player/MusicBar.svelte';
 
   const parts = $derived(route.path.split('/').filter(Boolean));
 
@@ -24,9 +31,16 @@
       {#if !parts.length}<Home />
       {:else if parts[0] === 'library' && parts[1]}<Library id={parts[1]} />
       {:else if parts[0] === 'item' && parts[1]}<Detail id={parts[1]} />
+      {:else if parts[0] === 'search'}<Search />
+      {:else if parts[0] === 'libraries'}<Libraries />
+      {:else if parts[0] === 'playlists'}<Lists />
+      {:else if (parts[0] === 'playlist' || parts[0] === 'collection') && parts[1]}<List id={parts[1]} kind={parts[0]} />
+      {:else if parts[0] === 'person' && parts[1]}<Person id={parts[1]} />
+      {:else if parts[0] === 'photo' && parts[1]}<Photo id={parts[1]} />
       {:else}<Notice icon="search" title="This page does not exist" action="Go home" href="/web/" />{/if}
     {/key}
   </main>
+  <MusicBar />
 {/if}
 <Toasts />
 

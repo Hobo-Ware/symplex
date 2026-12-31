@@ -160,6 +160,9 @@ audio.addEventListener('pause', () => {
   music.playing = false;
   if (music.queue.length && !audio.ended) tell('paused');
 });
+audio.addEventListener('error', () => {
+  music.playing = false;
+});
 audio.addEventListener('ended', () => {
   if (music.repeat === 'one') void load(music.at);
   else step(1);
