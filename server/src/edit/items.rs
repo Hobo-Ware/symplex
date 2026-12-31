@@ -71,6 +71,9 @@ fn family(lib: &Library, id: Id, out: &mut Vec<Id>) {
 /// Removes an item and its children, then any season, show, album or artist left empty by it.
 pub fn forget(app: &App, lib: &mut Library, id: Id) {
     let Some(item) = lib.items.get(&id).cloned() else { return };
+    if item.kind == kind::COLLECTION {
+        super::collections::release(app, lib, &item);
+    }
     let mut all = Vec::new();
     family(lib, id, &mut all);
     let extras: Vec<Id> = all.iter().flat_map(|i| lib.extras.get(i).cloned().unwrap_or_default()).collect();
@@ -110,6 +113,14 @@ pub async fn delete(app: &Shared, req: &Req, ids: &[Id]) -> R {
     for id in targets {
         forget(app, &mut lib, id);
     }
+    empty()
+}
+
+pub fn delete_collection(app: &Shared, req: &Req, id: Id) -> R {
+    req.admin()?;
+    let mut lib = app.store.lib.write();
+    visible_item(&lib, req, id).ok().filter(|i| i.kind == kind::COLLECTION).ok_or(Fail::MISSING)?;
+    forget(app, &mut lib, id);
     empty()
 }
 

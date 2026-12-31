@@ -38,6 +38,7 @@ pub fn has_children(k: u8) -> bool {
 pub fn key_of(i: &Item) -> String {
     match i.kind {
         kind::PLAYLIST => format!("/playlists/{}/items", i.id),
+        kind::COLLECTION => format!("/library/collections/{}/children", i.id),
         k if has_children(k) => format!("/library/metadata/{}/children", i.id),
         _ => format!("/library/metadata/{}", i.id),
     }
@@ -157,7 +158,13 @@ impl<'a> View<'a> {
             }
         }
         if i.kind == kind::COLLECTION {
-            el = el.a("childCount", self.lib.collection_items(i).len().to_string());
+            el = el.a("childCount", crate::edit::members(self.lib, self.account, i).len().to_string());
+            if crate::edit::is_smart(i) {
+                el = el.opt("content", i.extra.get("pv:uri").map(str::to_owned));
+            }
+            for name in ["collectionMode", "collectionSort", "collectionFilterBasedOnUser", "collectionPublished"] {
+                el = el.opt(name, i.extra.get(&format!("pr:{name}")).map(str::to_owned));
+            }
         }
         if i.added_at != 0 {
             el = el.a("addedAt", i.added_at);
@@ -190,11 +197,10 @@ impl<'a> View<'a> {
     }
 
     fn collection_subtype(&self, i: &Item) -> &'static str {
-        match i.extra.get("pv:collectionSubtype").or(i.extra.get("at:subtype")).and_then(kind::parse) {
+        let stored = i.rating_count.and_then(|n| u8::try_from(n % 100).ok()).filter(|k| *k != 0);
+        match i.extra.get("pv:collectionSubtype").or(i.extra.get("at:subtype")).and_then(kind::parse).or(stored) {
             Some(k) => kind::name(k),
-            None => self
-                .lib
-                .collection_items(i)
+            None => crate::edit::members(self.lib, self.account, i)
                 .first()
                 .map(|x| kind::name(self.lib.items[x].kind))
                 .unwrap_or_else(|| self.lib.section(i.section).map_or("movie", |s| kind::name(s.kind))),
@@ -243,7 +249,10 @@ impl<'a> View<'a> {
             kind::EPISODE => grand.and_then(|g| url(g, "thumb", &g.thumb)),
             _ => None,
         };
-        el = el.opt("thumb", own.or_else(borrowed));
+        let composite = || {
+            (i.kind == kind::COLLECTION).then(|| format!("/library/collections/{}/composite/{}?width=400&height=600", i.id, i.updated_at))
+        };
+        el = el.opt("thumb", own.or_else(borrowed).or_else(composite));
         let art = url(i, "art", &i.art)
             .or_else(|| parent.and_then(|p| url(p, "art", &p.art)))
             .or_else(|| grand.and_then(|g| url(g, "art", &g.art)))

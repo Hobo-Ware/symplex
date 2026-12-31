@@ -39,6 +39,10 @@ pub fn single(name: &str) -> Option<Element> {
     ELEMENTS.iter().find(|e| e.1 == name || e.2 == name).map(|e| Element { folder: e.0, field: e.2 })
 }
 
+pub fn known(name: &str) -> bool {
+    collection(name).is_some() || single(name).is_some()
+}
+
 fn slot<'a>(i: &'a mut Item, field: &str) -> &'a mut Str {
     match field {
         "art" => &mut i.art,
@@ -124,6 +128,10 @@ pub async fn upload(app: &Shared, req: &Req, id: Id, element: Element) -> R {
 pub fn select(app: &Shared, req: &Req, id: Id, element: Element) -> R {
     req.admin()?;
     let url = req.need("url")?;
+    if url == "default://" {
+        choose(app, req, id, element, "")?;
+        return empty();
+    }
     if !web(url) && !stored(url) {
         return Err(Fail::BAD);
     }

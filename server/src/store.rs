@@ -221,14 +221,19 @@ impl Library {
         self.tags_of(i, kind).any(|(_, g)| g.name.eq_ignore_ascii_case(name))
     }
 
-    fn collection_tag(&self, c: &Item) -> Option<Id> {
+    pub fn collection_tag(&self, c: &Item) -> Option<Id> {
+        let indexed = c.index.and_then(|i| self.tags.get(&Id::try_from(i).ok()?)).filter(|t| t.kind == tag::COLLECTION);
+        if let Some(t) = indexed {
+            return Some(t.id);
+        }
         let named = self.tag_index.get(&(tag::COLLECTION, tag_lookup_key(&c.title))).copied();
         named.or_else(|| self.tags.values().find(|t| t.kind == tag::COLLECTION && t.item == Some(c.id)).map(|t| t.id))
     }
 
     pub fn collection_of(&self, t: &Tag, section: Id) -> Option<&Item> {
         let linked = t.item.and_then(|i| self.items.get(&i)).filter(|i| i.section == section);
-        linked.or_else(|| self.of_kind(section, kind::COLLECTION).iter().map(|i| &self.items[i]).find(|i| i.title.eq_ignore_ascii_case(&t.name)))
+        let mine = || self.of_kind(section, kind::COLLECTION).iter().map(|i| &self.items[i]);
+        linked.or_else(|| mine().find(|i| self.collection_tag(i) == Some(t.id)))
     }
 
     pub fn collection_items(&self, collection: &Item) -> Vec<Id> {

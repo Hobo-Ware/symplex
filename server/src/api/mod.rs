@@ -8,7 +8,7 @@ mod server;
 mod web;
 
 pub(crate) use details::{item_definitions, section_definitions};
-pub(crate) use images::{image_reply, load, resolve, sniff, stored_url};
+pub(crate) use images::{image_reply, item_image, load, resolve, sniff, stored_url};
 pub(crate) use library::{section_el, select};
 
 use crate::app::Shared;

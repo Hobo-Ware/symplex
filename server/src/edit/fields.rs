@@ -1,4 +1,4 @@
-use super::{UPDATED, announce, id_list, visible_item};
+use super::{UPDATED, announce, collections, id_list, visible_item};
 use crate::app::{App, Shared};
 use crate::http::{Fail, R, Req, empty};
 use crate::model::*;
@@ -241,6 +241,9 @@ fn apply(app: &App, lib: &mut Library, req: &Req, id: Id, edits: &Edits) {
             set_value(&mut item, field, value, &language);
         }
     }
+    let former_title = item.title.clone();
+    let collected = |lib: &Library, item: &Item| lib.tags_of(item, tag::COLLECTION).map(|(t, _)| t.tag).collect::<Vec<Id>>();
+    let former_collections = collected(lib, &item);
     if let Some(to) = &edits.parent {
         reparent(app, lib, &mut item, to);
     }
@@ -250,7 +253,12 @@ fn apply(app: &App, lib: &mut Library, req: &Req, id: Id, edits: &Edits) {
     for (field, locked) in &edits.locks {
         item.set_lock(field, *locked);
     }
+    if item.kind == kind::COLLECTION && item.title != former_title {
+        collections::rename(app, lib, &mut item);
+    }
     app.store.save(lib, item.clone());
+    let collections = collected(lib, &item);
+    collections::sync(app, lib, item.section, &former_collections, &collections, item.kind);
     if let Some(rating) = rating {
         app.store.set_watch(lib, req.user.id, id, |w| {
             w.rating = rating;

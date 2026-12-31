@@ -158,7 +158,11 @@ pub fn choices(app: &App, i: &Item, what: &str) -> Vec<crate::el::El> {
     let remembered = i.extra.get(&format!("pv:choices.{folder}")).unwrap_or("");
     found.extend(remembered.split('\n').filter(|u| !u.is_empty()).map(str::to_owned));
     found.dedup();
-    found
+    let composite = (folder == "posters" && i.kind == kind::COLLECTION).then(|| {
+        let key = format!("/library/collections/{}/composite/{}?width=400&height=600", i.id, i.updated_at);
+        crate::el::El::new("Photo").a("key", key.clone()).a("ratingKey", "default://").a("thumb", key).a("selected", current.is_empty())
+    });
+    let listed = found
         .into_iter()
         .map(|u| {
             let key = if u.starts_with("http") { u.clone() } else { format!("/library/metadata/{}/file?url={}", i.id, crate::util::url_encode(&u)) };
@@ -169,6 +173,6 @@ pub fn choices(app: &App, i: &Item, what: &str) -> Vec<crate::el::El> {
                 .a("thumb", key)
                 .a("selected", u == current)
                 .opt("provider", provider)
-        })
-        .collect()
+        });
+    composite.into_iter().chain(listed).collect()
 }

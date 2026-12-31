@@ -385,7 +385,7 @@
    }
   ]
  },
- "item": {
+ "item": {"collection": [{"id": "collectionMode", "label": "Collection mode", "type": "text", "default": "-1", "hidden": false, "advanced": false, "enumValues": "-1:Same as the library|1:Hide this collection, show its items|2:Show this collection and its items|0:Show this collection, hide its items"}, {"id": "collectionSort", "label": "Order items by", "type": "text", "default": "0", "hidden": false, "advanced": false, "enumValues": "0:Release date|1:Title|2:Own order"}, {"id": "collectionFilterBasedOnUser", "label": "Filter by", "type": "int", "default": "0", "hidden": false, "advanced": false, "enumValues": "0:The server owner|1:Whoever is watching"}], 
   "movie": [
    {
     "id": "languageOverride",

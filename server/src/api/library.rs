@@ -293,8 +293,10 @@ pub fn meta(s: &Section, req: &Req) -> El {
                 .as_array()
                 .map(|a| {
                     a.iter()
+                        .filter(|x| req.flag("includeAdvanced") || x.get("advanced").is_none())
                         .map(|x| {
-                            let el = json_to_el("Sort", x, s.id);
+                            let mut el = json_to_el("Sort", x, s.id);
+                            el.remove("advanced");
                             let key = x["key"].as_str().unwrap_or("");
                             let chosen = if sort.is_empty() { x.get("default").is_some() } else { sort.trim_end_matches(":desc") == key || x["descKey"] == sort };
                             if on && chosen {
@@ -851,7 +853,7 @@ fn parent_container(lib: &Library, i: &Item, group: u8) -> El {
 fn children(req: &Req, lib: &Library, i: &Item) -> R {
     let view = View { guids: req.flag("includeGuids"), ..View::list(lib, req.user.id) };
     if i.kind == kind::COLLECTION {
-        return paged(req, parent_container(lib, i, i.kind), lib.collection_items(i), &view);
+        return paged(req, parent_container(lib, i, i.kind), crate::edit::members(lib, req.user.id, i), &view);
     }
     let group = kind::child_of(i.kind).unwrap_or(i.kind);
     let mut el = parent_container(lib, i, group);

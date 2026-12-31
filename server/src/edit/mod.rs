@@ -1,8 +1,14 @@
 mod artwork;
+mod collections;
 mod fields;
 mod items;
+mod managed;
 mod sections;
+mod uri;
 mod watch;
+
+pub use collections::{is_smart, members};
+pub use uri::resolve_uri;
 
 use crate::app::{App, LIBRARY_ID, Shared};
 use crate::http::{Fail, R, Req};
@@ -10,7 +16,9 @@ use crate::model::*;
 use http::Method;
 
 #[derive(Default)]
-pub struct State {}
+pub struct State {
+    hubs: parking_lot::Mutex<Option<Vec<managed::Row>>>,
+}
 
 fn number(s: &str) -> Result<Id, Fail> {
     s.parse().map_err(|_| Fail::MISSING)
@@ -75,7 +83,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
             Ok(id) => artwork::file(app, req, id).await,
             Err(f) => Err(f),
         },
-        ["library", "metadata", id, name] if req.method == Method::POST || put => match (artwork::collection(name), artwork::single(name)) {
+        ["library", "metadata", id, name] if (req.method == Method::POST || put) && artwork::known(name) => match (artwork::collection(name), artwork::single(name)) {
             (Some(element), _) => match number(id) {
                 Ok(id) => artwork::upload(app, req, id, element).await,
                 Err(f) => Err(f),
@@ -83,10 +91,48 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
             (None, Some(element)) if put => number(id).and_then(|id| artwork::select(app, req, id, element)),
             _ => return None,
         },
-        ["library", "metadata", id, name] if delete => match artwork::single(name) {
+        ["library", "metadata", id, name] if delete && artwork::single(name).is_some() => match artwork::single(name) {
             Some(element) => number(id).and_then(|id| artwork::clear(app, req, id, element)),
             None => return None,
         },
+        ["library", "collections"] if req.method == Method::POST => collections::create(app, req),
+        ["library", "collections", id] if delete => number(id).and_then(|id| items::delete_collection(app, req, id)),
+        ["library", "collections" | "metadata", id, "items"] if put => number(id).and_then(|id| collections::add_items(app, req, id)),
+        ["library", "collections" | "metadata", id, "items", member] if delete || put => match (number(id), number(member)) {
+            (Ok(id), Ok(member)) if delete => collections::remove_item(app, req, id, member),
+            (Ok(id), Ok(member)) => collections::move_item(app, req, id, member),
+            _ => Err(Fail::MISSING),
+        },
+        ["library", "collections" | "metadata", id, "items", member, "move"] if put => match (number(id), number(member)) {
+            (Ok(id), Ok(member)) => collections::move_item(app, req, id, member),
+            _ => Err(Fail::MISSING),
+        },
+        ["library", "collections", id, "prefs"] if put => items::set_prefs(app, req, &id_list(id)),
+        ["library", "collections", id, "composite", ..] if get => match number(id) {
+            Ok(id) => collections::composite(app, req, id).await,
+            Err(f) => Err(f),
+        },
+        ["library", "sections", section, "collection", tag] if delete => match (number(section), number(tag)) {
+            (Ok(section), Ok(tag)) => collections::delete_by_tag(app, req, section, tag),
+            _ => Err(Fail::MISSING),
+        },
+        ["hubs", "sections", section, "manage"] => match number(section) {
+            Ok(section) if get => managed::list(app, req, section),
+            Ok(section) if req.method == Method::POST => managed::pin(app, req, section),
+            Ok(section) if delete => managed::unpin(app, req, section, None),
+            _ => Err(Fail::MISSING),
+        },
+        ["hubs", "sections", section, "manage", "move"] if put => {
+            number(section).and_then(|s| managed::reorder(app, req, s, req.need("identifier")?))
+        }
+        ["hubs", "sections", section, "manage", identifier] => match number(section) {
+            Ok(section) if put => managed::update(app, req, section, identifier),
+            Ok(section) if delete => managed::unpin(app, req, section, Some(identifier)),
+            _ => Err(Fail::MISSING),
+        },
+        ["hubs", "sections", section, "manage", identifier, "move"] if put => {
+            number(section).and_then(|s| managed::reorder(app, req, s, identifier))
+        }
         [":", "scrobble"] => watch::scrobble(app, req, true),
         [":", "unscrobble"] => watch::scrobble(app, req, false),
         [":", "rate"] => watch::rate(app, req),
