@@ -16,10 +16,18 @@ use futures_util::StreamExt;
 use http::{HeaderValue, StatusCode, header};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::Instant;
 use tokio_util::io::ReaderStream;
 
 const PLAYLIST_TYPE: &str = "application/vnd.apple.mpegurl";
 const CHUNK: usize = 64 * 1024;
+/// From the request arriving: as long as a segment is waited for.
+const FIRST_OUTPUT: Duration = Duration::from_secs(40);
+/// What ffmpeg still gets when preparing the stream used up most of the time, as reading subtitles out of a large file can.
+const LEAST_FIRST_OUTPUT: Duration = Duration::from_secs(12);
+/// A stream that is wanted but gets nothing for this long has a stuck ffmpeg behind it.
+const SILENT_STREAM: Duration = Duration::from_secs(60);
 
 fn protocol(req: &Req, extension: &str) -> Protocol {
     match (extension, req.get("protocol")) {
@@ -215,13 +223,25 @@ fn content_type(container: &str) -> &'static str {
     }
 }
 
-fn continuous(app: &Shared, session: &Arc<Session>, offset: f64) -> R {
+/// Answers only once ffmpeg has produced something, so a conversion that cannot run is an error and not an empty film.
+async fn continuous(app: &Shared, session: &Arc<Session>, offset: f64, deadline: Instant) -> R {
     let stream = engine::progressive(app, session, offset)?;
     let kind = content_type(&session.spec.conversion.container);
-    let chunks = futures_util::stream::unfold((ReaderStream::with_capacity(stream, CHUNK), session.clone()), |(mut reader, session)| async move {
+    let mut reader = ReaderStream::with_capacity(stream, CHUNK);
+    let first = match tokio::time::timeout_at(deadline.max(Instant::now() + LEAST_FIRST_OUTPUT), reader.next()).await {
+        Ok(Some(Ok(chunk))) => chunk,
+        _ => return Err(Fail::BROKEN),
+    };
+    let rest = futures_util::stream::unfold(Some((reader, session.clone())), |state| async move {
+        let (mut reader, session) = state?;
         session.touch();
-        reader.next().await.map(|chunk| (chunk, (reader, session)))
+        match tokio::time::timeout(SILENT_STREAM, reader.next()).await {
+            Ok(chunk) => chunk.map(|c| (c, Some((reader, session)))),
+            // Ending quietly would tell the player the film is over.
+            Err(_) => Some((Err(std::io::ErrorKind::TimedOut.into()), None)),
+        }
     });
+    let chunks = futures_util::stream::iter([Ok(first)]).chain(rest);
     let mut response = Response::new(Body::from_stream(chunks));
     response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
@@ -234,10 +254,11 @@ async fn start(app: &Shared, req: &Req, extension: &str) -> R {
     if req.method == http::Method::HEAD && asked.decision.conversion.as_ref().is_some_and(|c| c.protocol == Protocol::Http) {
         return empty();
     }
+    let deadline = Instant::now() + FIRST_OUTPUT;
     let spec = spec(app, req, &asked).await?;
     let session = engine::open(app, spec, req.user.admin)?;
     if session.spec.conversion.protocol == Protocol::Http {
-        return continuous(app, &session, asked.offset);
+        return continuous(app, &session, asked.offset, deadline).await;
     }
     session.prime(app, session.spec.layout.segment_at(asked.offset))?;
     manifest(req, &session)
