@@ -1616,5 +1616,49 @@
 "category": "",
 "hidden": true,
 "advanced": false
+},
+{
+"id": "SymPlexTraktClientId",
+"label": "Trakt client ID",
+"type": "text",
+"default": "",
+"group": "symplex",
+"hidden": false,
+"advanced": false,
+"summary": "Create an app at trakt.tv/oauth/applications, then paste its client ID here.",
+"enum": null
+},
+{
+"id": "SymPlexTraktClientSecret",
+"label": "Trakt client secret",
+"type": "text",
+"default": "",
+"group": "symplex",
+"hidden": false,
+"advanced": false,
+"summary": "The secret that belongs to the client ID.",
+"enum": null
+},
+{
+"id": "SymPlexTmdbToken",
+"label": "TMDB access token",
+"type": "text",
+"default": "",
+"group": "symplex",
+"hidden": false,
+"advanced": false,
+"summary": "Finds posters and descriptions for films and shows. Free at themoviedb.org/settings/api.",
+"enum": null
+},
+{
+"id": "SymPlexWebhooks",
+"label": "Webhook addresses",
+"type": "text",
+"default": "",
+"group": "symplex",
+"hidden": false,
+"advanced": false,
+"summary": "Told when something plays, is rated or is added. Separate several addresses with commas.",
+"enum": null
 }
 ]

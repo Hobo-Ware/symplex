@@ -158,6 +158,7 @@ export type Setting = {
   advanced: boolean;
   group: string;
   enumValues?: string;
+  saved?: boolean;
 };
 
 export type FieldFilter = { filter: string; filterType: string; key: string; title: string; type: string; advanced?: boolean };

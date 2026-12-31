@@ -29,6 +29,10 @@ pub fn definition(id: &str) -> Option<&'static Definition> {
     DEFINITIONS.iter().find(|d| d.id.eq_ignore_ascii_case(id))
 }
 
+pub fn is_secret(id: &str) -> bool {
+    ["SymPlexTraktClientSecret", "SymPlexTmdbToken", "PlexOnlineToken"].iter().any(|s| s.eq_ignore_ascii_case(id))
+}
+
 pub fn plain(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::String(s) => s.clone(),

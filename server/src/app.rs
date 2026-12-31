@@ -90,6 +90,7 @@ pub struct App {
     pub play: crate::play::State,
     pub scan: crate::scan::State,
     pub edit: crate::edit::State,
+    pub link: crate::link::State,
 }
 
 pub type Shared = Arc<App>;
@@ -109,6 +110,7 @@ impl App {
             tracing::info!("imported {rows} rows from the Plex library in {:?}", started.elapsed());
         }
         let tokens = crate::auth::Tokens::load(&conn)?;
+        let link = crate::link::State::load(&conn)?;
         let store = Store::new(conn)?;
         let configured = prefs.get("TranscoderTempDirectory");
         let transcode = transcode
@@ -134,6 +136,7 @@ impl App {
             play: Default::default(),
             scan: Default::default(),
             edit: Default::default(),
+            link,
         }))
     }
 

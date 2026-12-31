@@ -30,7 +30,7 @@
       {#each options as option (option.value)}<option value={option.value}>{option.name.charAt(0).toUpperCase() + option.name.slice(1)}</option>{/each}
     </select>
   {:else}
-    <input {id} type={setting.type === 'text' ? 'text' : 'number'} value={String(setting.value ?? '')} placeholder={isDefault ? '' : String(setting.default ?? '')} onchange={(event) => save(setting.id, event.currentTarget.value)} />
+    <input {id} type={setting.saved !== undefined ? 'password' : setting.type === 'text' ? 'text' : 'number'} autocomplete="off" value={String(setting.value ?? '')} placeholder={setting.saved ? 'Saved' : isDefault ? '' : String(setting.default ?? '')} onchange={(event) => save(setting.id, event.currentTarget.value)} />
   {/if}
 </div>
 
@@ -91,7 +91,8 @@
     width: 7rem;
   }
 
-  input[type='text'] {
+  input[type='text'],
+  input[type='password'] {
     width: min(20rem, 100%);
   }
 

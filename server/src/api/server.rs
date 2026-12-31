@@ -354,7 +354,10 @@ fn setting_el(app: &App, d: &prefs::Definition) -> El {
         .a("label", d.label.clone())
         .a("summary", d.summary.clone())
         .a("type", d.kind.clone());
-    let el = typed(typed(el, "default", &d.kind, &prefs::plain(&d.default)), "value", &d.kind, &app.prefs.get(&d.id));
+    let value = app.prefs.get(&d.id);
+    let secret = d.id.starts_with("SymPlex") && prefs::is_secret(&d.id);
+    let el = typed(el, "default", &d.kind, &prefs::plain(&d.default));
+    let el = if secret { el.a("value", "").a("saved", !value.trim().is_empty()) } else { typed(el, "value", &d.kind, &value) };
     let el = el.a("hidden", d.hidden).a("advanced", d.advanced).a("group", d.group.clone());
     match &d.choices {
         Some(e) => el.a("enumValues", e.clone()),
@@ -407,7 +410,7 @@ fn preferences(app: &Shared, req: &Req, rest: &[&str]) -> R {
                 changes.push((k.clone(), v.clone()));
             }
             app.prefs.set(&changes)?;
-            let list: Vec<serde_json::Value> = changes.iter().map(|(k, v)| serde_json::json!({"id": k, "value": v})).collect();
+            let list: Vec<serde_json::Value> = changes.iter().map(|(k, v)| serde_json::json!({"id": k, "value": if prefs::is_secret(k) { "" } else { v }})).collect();
             app.emit("preference", serde_json::json!({"NotificationContainer": {"type": "preference", "size": list.len(), "Setting": list}}));
             empty()
         }

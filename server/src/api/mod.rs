@@ -17,6 +17,14 @@ use axum::extract::{ConnectInfo, Request, State};
 use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use std::net::SocketAddr;
 
+/// The file on disk behind an item's picture address, when it is a local one.
+pub fn image_path(app: &crate::app::App, item: &crate::model::Item, url: &str) -> Option<std::path::PathBuf> {
+    match images::resolve(app, item, url)? {
+        images::Source::File(path) => Some(path),
+        images::Source::Remote(_) => None,
+    }
+}
+
 const BODY_LIMIT: usize = 64 * 1024 * 1024;
 
 pub fn service(app: Shared) -> Router {
@@ -113,6 +121,9 @@ async fn route(app: &Shared, req: &Req) -> R {
         return r;
     }
     if let Some(r) = crate::edit::route(app, req, &segments).await {
+        return r;
+    }
+    if let Some(r) = crate::link::route(app, req, &segments).await {
         return r;
     }
     match segments.first().copied() {

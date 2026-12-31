@@ -13,6 +13,7 @@
   import Menu from '../parts/Menu.svelte';
   import Notice from '../parts/Notice.svelte';
   import SettingRow from '../parts/SettingRow.svelte';
+  import Trakt from '../parts/Trakt.svelte';
   import Switch from '../parts/Switch.svelte';
   import LibraryForm from '../parts/panels/LibraryForm.svelte';
   import Users from '../parts/Users.svelte';
@@ -21,7 +22,7 @@
 
   type Page = { id: string; label: string; icon: string; groups?: string[]; admin?: boolean };
   const PAGES: Page[] = [
-    { id: 'device', label: 'This device', icon: 'monitor' },
+    { id: 'you', label: 'You', icon: 'user' },
     { id: 'general', label: 'General', icon: 'server', groups: ['general'], admin: true },
     { id: 'libraries', label: 'Libraries', icon: 'library', groups: ['library'], admin: true },
     { id: 'users', label: 'People', icon: 'users', admin: true },
@@ -70,8 +71,9 @@
     if (!setting) return;
     const old = setting.value;
     setting.value = value;
+    if ('saved' in setting) setting.saved = value !== '';
     try {
-      await send('PUT', '/:/prefs', { [id]: value === '' ? ' ' : value });
+      await send('PUT', '/:/prefs', { [id]: value });
       if (id === 'FriendlyName') session.name = value || session.name;
     } catch (error) {
       setting.value = old;
@@ -144,7 +146,7 @@
       {/if}
     </header>
 
-    {#if shownPage.id === 'device'}
+    {#if shownPage.id === 'you'}
       <section>
         <div class="line">
           <div><b>Look</b><p>Follow your system, or pick one.</p></div>
@@ -158,6 +160,7 @@
           <div><b>{session.me?.name}</b><p>{session.me?.admin ? 'Owner of this server' : 'Signed in on this device'}</p></div>
           {#if identity.token}<Button icon="log-out" label="Sign out" onclick={signOut} />{/if}
         </div>
+        <Trakt />
         <div class="line"><div><b>{session.name}</b><p class="numbers">SymPlex, server version {session.version}</p></div></div>
       </section>
     {:else if shownPage.id === 'users'}
