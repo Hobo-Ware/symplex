@@ -266,8 +266,7 @@ impl<'a> Shared<'a> {
         }
     }
 
-    /// Applies the first sort order a player asks for that is known here.
-    pub fn sort(&self, list: &mut [Object], criteria: &str) {
+    pub fn sort_by_first_known(&self, list: &mut [Object], criteria: &str) {
         let order = criteria.split(',').map(str::trim).find(|c| matches!(c.get(1..), Some("dc:title" | "dc:date" | "upnp:originalTrackNumber")));
         let Some(order) = order else { return };
         let item = |o: &Object| match o {

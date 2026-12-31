@@ -286,7 +286,7 @@ fn browse(app: &Shared, body: &str, base: &str, search: bool) -> Result<Vec<(&'s
             } else {
                 return Err(402);
             };
-            library.sort(&mut found, &argument("SortCriteria"));
+            library.sort_by_first_known(&mut found, &argument("SortCriteria"));
             let asked = number("RequestedCount");
             let count = if asked == 0 { MOST_LISTED } else { asked.min(MOST_LISTED) };
             let page = found.iter().skip(number("StartingIndex")).take(count);
