@@ -21,6 +21,7 @@ use http::Method;
 #[derive(Default)]
 pub struct State {
     hubs: parking_lot::Mutex<Option<Vec<managed::Row>>>,
+    queues: parking_lot::Mutex<queues::Queues>,
 }
 
 fn number(s: &str) -> Result<Id, Fail> {
@@ -175,6 +176,22 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
             Ok(id) => playlists::composite(app, req, id).await,
             Err(f) => Err(f),
         },
+        ["playQueues"] if req.method == Method::POST => queues::create(app, req),
+        ["playQueues", id] => match number(id) {
+            Ok(id) if get => queues::show(app, req, id),
+            Ok(id) if put => queues::add(app, req, id),
+            _ => Err(Fail::MISSING),
+        },
+        ["playQueues", id, "items"] if delete => number(id).and_then(|id| queues::clear(app, req, id)),
+        ["playQueues", id, "items", entry] if delete => match (number(id), number(entry)) {
+            (Ok(id), Ok(entry)) => queues::remove(app, req, id, entry),
+            _ => Err(Fail::MISSING),
+        },
+        ["playQueues", id, "items", entry, "move"] if put => match (number(id), number(entry)) {
+            (Ok(id), Ok(entry)) => queues::shift(app, req, id, entry),
+            _ => Err(Fail::MISSING),
+        },
+        ["playQueues", id, how @ ("shuffle" | "unshuffle" | "reset")] if put => number(id).and_then(|id| queues::reorder(app, req, id, how)),
         [":", "scrobble"] => watch::scrobble(app, req, true),
         [":", "unscrobble"] => watch::scrobble(app, req, false),
         [":", "rate"] => watch::rate(app, req),

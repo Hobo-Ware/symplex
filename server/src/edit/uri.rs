@@ -11,8 +11,8 @@ pub fn address(uri: &str) -> Option<(String, String)> {
         rest[at..].to_owned()
     } else if let Some(rest) = uri.strip_prefix("library://") {
         let (_, rest) = rest.split_once('/')?;
-        let rest = rest.strip_prefix("item/").or_else(|| rest.strip_prefix("directory/"))?;
-        if rest.starts_with('/') { rest.to_owned() } else { util::path_decode(rest) }
+        let rest = rest.strip_prefix("item").or_else(|| rest.strip_prefix("directory"))?.strip_prefix('/')?;
+        if rest.starts_with("library/") || rest.starts_with("playlists/") { format!("/{rest}") } else { util::path_decode(rest) }
     } else {
         uri.to_owned()
     };
@@ -55,8 +55,8 @@ pub fn expand(lib: &Library, account: Id, uri: &str, depth: u8) -> Vec<Id> {
         ["library", "metadata", ids] => known(ids).collect(),
         ["library", "metadata", ids, "children"] => known(ids).flat_map(inside).collect(),
         ["library", "metadata", ids, "allLeaves"] => known(ids).flat_map(|id| lib.leaves(id)).collect(),
-        ["library", "collections", id, "children" | "items"] => known(id).flat_map(inside).collect(),
-        ["playlists", id, "items"] if depth == 0 => {
+        ["library", "collections", id] | ["library", "collections", id, "children" | "items"] => known(id).flat_map(inside).collect(),
+        ["playlists", id] | ["playlists", id, "items"] if depth == 0 => {
             known(id).flat_map(|id| super::playlists::entries(lib, account, id)).map(|(_, item)| item).collect()
         }
         ["library", "sections", section, "all"] => {
@@ -89,6 +89,7 @@ mod tests {
         assert_eq!(pair("server://abc/com.plexapp.plugins.library/library/metadata/1,2"), want);
         assert_eq!(pair("library://xyz/item/%2Flibrary%2Fmetadata%2F1,2"), want);
         assert_eq!(pair("/library/metadata/1,2"), want);
+        assert_eq!(pair("library://xyz/item/library/metadata/1,2"), want);
         let query = Some(("/library/sections/1/all".to_owned(), "type=1&year%3E=2007".to_owned()));
         assert_eq!(pair("library:///directory/%2Flibrary%2Fsections%2F1%2Fall%3Ftype%3D1%26year%253E%3D2007"), query);
         assert_eq!(pair("server://abc/something.else/library/metadata/1"), None);
