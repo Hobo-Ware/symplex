@@ -28,6 +28,10 @@ const LONGEST_END_MUSIC: f64 = 300.0;
 const MUSIC_TAIL: f64 = 10.0;
 /// How many neighbouring episodes each one is compared with, which keeps very long seasons affordable.
 const PARTNERS: usize = 8;
+/// With this many to compare with, a title theme turns up in at least two of them; a replayed scene does not.
+const ENOUGH_TO_ASK_FOR_TWO: usize = 4;
+/// Seconds of pictures that may be missing before the end of a file counts as cut off.
+const CUT_OFF: usize = 10;
 /// Decoding starts this much early, because some files only give clean pictures a while after a seek.
 const RUN_UP: usize = 15;
 
@@ -215,7 +219,7 @@ fn video(app: &Shared, lib: &Library, item: &Item, marker: Marker) -> Option<Vid
         path: app.real_path(&part.file),
         signature: format!("{}:{}", part.size, part.hash),
         seconds: length as f64 / 1000.0,
-        before: parts[..at].iter().filter_map(|p| p.duration).sum(),
+        before: parts[..at].iter().map(|p| p.duration).sum::<Option<i64>>()?,
         height: frame_height(media.width, media.height),
         sound: !media.audio_codec.is_empty(),
         markers: marker_taggings(lib, item, marker).map(times).collect(),
@@ -288,7 +292,8 @@ fn credits_window(seconds: f64) -> (f64, f64) {
 async fn sound(path: PathBuf, (from, length): (f64, f64)) -> Option<audio::Print> {
     let mut args: Vec<OsString> = ["-threads", "1", "-ss"].map(Into::into).into();
     args.extend([format!("{from:.3}").into(), "-t".into(), format!("{length:.3}").into(), "-i".into(), tools::input(&path)]);
-    args.extend(["-vn", "-sn", "-dn", "-map", "0:a:0", "-ac", "1", "-ar"].map(Into::into));
+    // Raw samples carry no times, so a late start or a gap is filled with silence to keep them.
+    args.extend(["-vn", "-sn", "-dn", "-map", "0:a:0", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar"].map(Into::into));
     args.extend([audio::RATE.to_string().into(), "-f".into(), "f32le".into(), "pipe:1".into()]);
     let raw = tools::ffmpeg_in_background(&args, LIMIT).await?;
     tokio::task::spawn_blocking(move || {
@@ -307,12 +312,15 @@ async fn rolls(video: &Video, threads: usize) -> Option<Vec<Span>> {
     args.extend(["-ss".into(), format!("{}", from as usize - early).into(), "-t".into(), format!("{}", length as usize + early + 2).into()]);
     args.extend(["-i".into(), tools::input(&video.path)]);
     args.extend(["-an", "-sn", "-dn", "-map", "0:V:0", "-vf"].map(Into::into));
-    args.push(format!("fps=1,scale={}:{},format=gray", credits::WIDTH, video.height).into());
+    args.push(format!("fps=1:start_time=0,scale={}:{},format=gray", credits::WIDTH, video.height).into());
     args.extend(["-f", "rawvideo", "pipe:1"].map(Into::into));
     let raw = tools::ffmpeg_in_background(&args, LIMIT).await?;
     let (height, before, total) = (video.height, video.before, (video.seconds * 1000.0) as i64);
     tokio::task::spawn_blocking(move || {
         let frames = credits::read(raw.get(early * credits::WIDTH * height..).unwrap_or_default(), height);
+        if frames.len() + CUT_OFF < length as usize {
+            return Vec::new();
+        }
         let at = |frame: usize| before + ((from as usize + frame) as i64 * 1000).min(total);
         let span = |r: credits::Roll| Span { start: at(r.start), end: if r.to_the_end { before + total } else { at(r.end) }, to_the_end: r.to_the_end };
         credits::find(&frames).into_iter().map(span).collect()
@@ -329,7 +337,12 @@ fn partners(videos: &[Video], of: usize) -> Vec<usize> {
     others
 }
 
-/// What each target shares with its neighbours in the given window of each file. None for one that could not be read.
+fn agreement_needed(videos: &[Video], of: usize) -> usize {
+    if partners(videos, of).len() >= ENOUGH_TO_ASK_FOR_TWO { 2 } else { 1 }
+}
+
+/// What each target shares with its neighbours in the given window of each file. None when it, or every neighbour it
+/// has, could not be read: that is not the same as sharing nothing.
 async fn compared(
     videos: &[Video],
     targets: &[usize],
@@ -351,16 +364,20 @@ async fn compared(
         .filter_map(|x| async { x })
         .collect()
         .await;
-    let jobs: Vec<(usize, Option<Arc<audio::Print>>, Vec<(usize, Arc<audio::Print>)>)> = targets
+    let jobs: Vec<(usize, Option<Arc<audio::Print>>, usize, Vec<(usize, Arc<audio::Print>)>)> = targets
         .iter()
         .map(|t| {
-            let others = partners(videos, *t).into_iter().filter_map(|p| Some((p, prints.get(&p)?.clone()))).collect();
-            (*t, prints.get(t).cloned(), others)
+            let near = partners(videos, *t);
+            let others = near.iter().filter_map(|p| Some((*p, prints.get(p)?.clone()))).collect();
+            (*t, prints.get(t).cloned(), near.len(), others)
         })
         .collect();
     futures_util::stream::iter(jobs)
-        .map(|(t, own, others)| async move {
+        .map(|(t, own, near, others)| async move {
             let Some(own) = own else { return (t, (!videos[t].sound).then(Vec::new)) };
+            if near > 0 && others.is_empty() {
+                return (t, None);
+            }
             let found = tokio::task::spawn_blocking(move || {
                 let heard = others.iter().filter_map(|(p, other)| Some((*p, audio::shared(&own, other, longest)?)));
                 heard.flat_map(|(p, list)| list.into_iter().map(move |s| (p, s.a))).collect()
@@ -378,7 +395,7 @@ async fn intros(group: &Group, step: impl Fn(&str)) -> Vec<(usize, Vec<Span>)> {
         .into_iter()
         .filter_map(|(t, heard)| {
             let v = &group.videos[t];
-            let span = audio::agreed(&heard?).map(|(start, end)| {
+            let span = audio::agreed(&heard?, agreement_needed(&group.videos, t)).map(|(start, end)| {
                 let start = if start < 3.0 { 0.0 } else { start };
                 Span { start: v.before + (start * 1000.0) as i64, end: v.before + (end * 1000.0) as i64, to_the_end: false }
             });
@@ -406,10 +423,14 @@ async fn endings(group: &Group, step: impl Fn(&str)) -> Vec<(usize, Vec<Span>)> 
         return out;
     }
     for (t, heard) in compared(videos, &unseen, credits_window, LONGEST_END_MUSIC, step).await {
+        let Some(heard) = heard else {
+            out.retain(|(i, _)| *i != t);
+            continue;
+        };
         let v = &videos[t];
         let (from, length) = credits_window(v.seconds);
-        let to_the_end: Vec<(usize, (f64, f64))> = heard.unwrap_or_default().into_iter().filter(|(_, s)| s.1 >= length - MUSIC_TAIL).collect();
-        let span = audio::agreed(&to_the_end).map(|(start, _)| {
+        let to_the_end: Vec<(usize, (f64, f64))> = heard.into_iter().filter(|(_, s)| s.1 >= length - MUSIC_TAIL).collect();
+        let span = audio::agreed(&to_the_end, agreement_needed(videos, t)).map(|(start, _)| {
             let total = (v.seconds * 1000.0) as i64;
             Span { start: v.before + ((from + start) * 1000.0) as i64, end: v.before + total, to_the_end: true }
         });
@@ -480,23 +501,23 @@ async fn cancelled(task: &Task) {
     }
 }
 
-/// Plans once it is this run's turn, so nothing another run just did is done again.
-async fn run(app: &Shared, marker: Marker, ids: &[Id], cause: Cause, task: Option<&Task>) {
+/// Plans once it is this run's turn, so nothing another run just did is done again. False when it was stopped.
+async fn run(app: &Shared, marker: Marker, ids: &[Id], cause: Cause, task: Option<&Task>) -> bool {
     if !cause.allowed(&app.prefs.get(marker.behavior())) {
-        return;
+        return true;
     }
     let turn = app.scan.markers.busy.lock();
     let _turn = match task {
         // A maintenance task that is stopped while another run holds the turn must not wait for it.
         Some(task) => tokio::select! {
             turn = turn => turn,
-            () = cancelled(task) => return,
+            () = cancelled(task) => return false,
         },
         None => turn.await,
     };
     let groups = plan(app, marker, ids, cause, &records(app).await);
     if groups.is_empty() {
-        return;
+        return true;
     }
     let started = std::time::Instant::now();
     let count: usize = groups.iter().map(|g| g.targets.len()).sum();
@@ -507,18 +528,23 @@ async fn run(app: &Shared, marker: Marker, ids: &[Id], cause: Cause, task: Optio
         };
         Task::start(app, kind, title.to_owned(), None, Arc::new(AtomicBool::new(false)))
     });
-    let Some(task) = task.or(own.as_ref()) else { return };
-    tokio::select! {
-        () = work(app, marker, groups, cause.force(), task) => tracing::info!("looked for {} in {count} videos in {:?}", marker.text(), started.elapsed()),
-        () = cancelled(task) => tracing::info!("stopped looking for {} after {:?}", marker.text(), started.elapsed()),
-    }
+    let Some(task) = task.or(own.as_ref()) else { return true };
+    let finished = tokio::select! {
+        () = work(app, marker, groups, cause.force(), task) => true,
+        () = cancelled(task) => false,
+    };
+    let what = if finished { "looked for" } else { "stopped looking for" };
+    tracing::info!("{what} {} in {count} videos after {:?}", marker.text(), started.elapsed());
+    finished
 }
 
 fn request(app: &Shared, ids: Vec<Id>, markers: &'static [Marker], cause: Cause) {
     let app = app.clone();
     tokio::spawn(async move {
         for marker in markers {
-            run(&app, *marker, &ids, cause, None).await;
+            if !run(&app, *marker, &ids, cause, None).await {
+                break;
+            }
         }
     });
 }

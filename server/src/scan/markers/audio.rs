@@ -260,8 +260,8 @@ fn median(mut values: Vec<f64>) -> f64 {
     (values[(values.len() - 1) / 2] + values[values.len() / 2]) / 2.0
 }
 
-/// The span the most partners agree on; among equals, the longest.
-pub fn agreed(found: &[(usize, (f64, f64))]) -> Option<(f64, f64)> {
+/// The span the most partners agree on, among equals the longest, if at least `needed` of them do.
+pub fn agreed(found: &[(usize, (f64, f64))], needed: usize) -> Option<(f64, f64)> {
     let group = |span: (f64, f64)| found.iter().filter(move |(_, other)| overlap(span, *other) >= 0.5);
     let support = |span: (f64, f64)| {
         let mut partners: Vec<usize> = group(span).map(|(p, _)| *p).collect();
@@ -269,7 +269,7 @@ pub fn agreed(found: &[(usize, (f64, f64))]) -> Option<(f64, f64)> {
         partners.dedup();
         partners.len()
     };
-    let best = found.iter().map(|(_, s)| (support(*s), s.1 - s.0, *s)).max_by(|x, y| x.0.cmp(&y.0).then(x.1.total_cmp(&y.1)))?.2;
+    let (_, _, best) = found.iter().map(|(_, s)| (support(*s), s.1 - s.0, *s)).filter(|c| c.0 >= needed).max_by(|x, y| x.0.cmp(&y.0).then(x.1.total_cmp(&y.1)))?;
     Some((median(group(best).map(|(_, s)| s.0).collect()), median(group(best).map(|(_, s)| s.1).collect())))
 }
 
@@ -348,8 +348,9 @@ pub(super) mod tests {
     #[test]
     fn partners_outvote_a_stray_match() {
         let found = [(1, (10.0, 50.0)), (2, (10.4, 50.2)), (3, (80.0, 160.0))];
-        assert_eq!(agreed(&found), Some((10.2, 50.1)));
-        assert_eq!(agreed(&found[2..]), Some((80.0, 160.0)));
-        assert_eq!(agreed(&[]), None);
+        assert_eq!(agreed(&found, 2), Some((10.2, 50.1)));
+        assert_eq!(agreed(&found[2..], 1), Some((80.0, 160.0)));
+        assert_eq!(agreed(&found[2..], 2), None);
+        assert_eq!(agreed(&[], 1), None);
     }
 }
