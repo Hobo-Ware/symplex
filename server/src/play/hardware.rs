@@ -2,6 +2,7 @@
 
 use super::tools::FFMPEG;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::OnceCell;
 
@@ -31,7 +32,8 @@ impl Accel {
     }
 }
 
-async fn works(accel: Accel, hevc: bool) -> bool {
+/// None when the trial never ended, which says nothing about the chip.
+async fn works(accel: Accel, hevc: bool) -> Option<bool> {
     let mut command = tokio::process::Command::new(&*FFMPEG);
     command.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
     if accel == Accel::Vaapi {
@@ -43,19 +45,26 @@ async fn works(accel: Accel, hevc: bool) -> bool {
     }
     command.args(["-c:v", accel.encoder(hevc), "-b:v", "2000k", "-f", "null", "-"]);
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
-    matches!(tokio::time::timeout(Duration::from_secs(15), command.status()).await, Ok(Ok(status)) if status.success())
+    let ended = tokio::time::timeout(Duration::from_secs(15), command.status()).await.ok()?;
+    Some(ended.is_ok_and(|status| status.success()))
 }
 
-async fn first_working(hevc: bool) -> Accel {
+async fn first_working(hevc: bool) -> Result<Accel, ()> {
     for accel in [Accel::VideoToolbox, Accel::Nvenc, Accel::Qsv, Accel::Vaapi] {
-        if works(accel, hevc).await {
-            tracing::info!("using {} for video conversion", accel.encoder(hevc));
-            return accel;
+        match works(accel, hevc).await {
+            Some(true) => {
+                tracing::info!("using {} for video conversion", accel.encoder(hevc));
+                return Ok(accel);
+            }
+            Some(false) => {}
+            // One more chance for a slow first start, then no more waiting on it.
+            None => return if HUNG.swap(true, Ordering::Relaxed) { Ok(Accel::Software) } else { Err(()) },
         }
     }
-    Accel::Software
+    Ok(Accel::Software)
 }
 
+static HUNG: AtomicBool = AtomicBool::new(false);
 static H264: OnceCell<Accel> = OnceCell::const_new();
 static HEVC: OnceCell<Accel> = OnceCell::const_new();
 
@@ -65,5 +74,5 @@ pub fn is_working() -> bool {
 
 pub async fn detect(hevc: bool) -> Accel {
     let cell = if hevc { &HEVC } else { &H264 };
-    *cell.get_or_init(|| first_working(hevc)).await
+    cell.get_or_try_init(|| first_working(hevc)).await.copied().unwrap_or(Accel::Software)
 }
