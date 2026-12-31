@@ -1,6 +1,6 @@
 mod details;
 mod hubs;
-mod images;
+pub(crate) mod images;
 mod library;
 mod origin;
 pub mod saved;
@@ -23,6 +23,7 @@ use axum::body::Body;
 use axum::extract::{ConnectInfo, Request, State};
 use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use std::net::SocketAddr;
+use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 
 /// The file on disk behind an item's picture address, when it is a local one.
 pub fn image_path(app: &crate::app::App, item: &crate::model::Item, url: &str) -> Option<std::path::PathBuf> {
@@ -36,7 +37,11 @@ const BODY_LIMIT: usize = 64 * 1024 * 1024;
 const STRANGER_BODY_LIMIT: usize = 16 * 1024;
 
 pub fn service(app: Shared) -> Router {
-    let compress = tower_http::compression::CompressionLayer::new().quality(tower_http::CompressionLevel::Fastest);
+    let compressible = DefaultPredicate::new()
+        .and(NotForContentType::new("video/"))
+        .and(NotForContentType::new("audio/"))
+        .and(NotForContentType::new("application/octet-stream"));
+    let compress = tower_http::compression::CompressionLayer::new().quality(tower_http::CompressionLevel::Fastest).compress_when(compressible);
     Router::new().fallback(entry).layer(compress).with_state(app)
 }
 
