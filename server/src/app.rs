@@ -92,6 +92,7 @@ pub struct App {
     pub edit: crate::edit::State,
     pub link: crate::link::State,
     pub tv: crate::tv::State,
+    pub dlna: crate::dlna::State,
     pub answers: crate::api::saved::Answers,
 }
 
@@ -143,6 +144,7 @@ impl App {
             edit: Default::default(),
             answers: Default::default(),
             tv: Default::default(),
+            dlna: Default::default(),
             link,
         }))
     }

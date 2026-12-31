@@ -2,6 +2,7 @@ mod api;
 mod app;
 mod auth;
 mod db;
+mod dlna;
 mod edit;
 mod el;
 mod http;
@@ -41,6 +42,8 @@ struct Args {
     transcode_dir: Option<PathBuf>,
     #[arg(long, env = "SYMPLEX_PATH_MAP", value_delimiter = ',', help = "Where media folders live on this computer, as OLD=NEW pairs")]
     path_map: Vec<String>,
+    #[arg(long, env = "SYMPLEX_DLNA_PORT", default_value_t = 32469, help = "Port of the DLNA server, used while it is switched on")]
+    dlna_port: u16,
 }
 
 fn default_data_dir() -> PathBuf {
@@ -66,11 +69,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     scan::start(&app);
     link::start(&app, args.port);
     tv::start(&app);
+    dlna::start(&app, args.bind, args.dlna_port);
     let service = api::service(app.clone()).into_make_service_with_connect_info::<listen::Peer>();
     let stopping = app.clone();
     let stop = async move {
         stop_signal().await;
         play::shutdown(&stopping);
+        dlna::shutdown(&stopping);
     };
     axum::serve(listen::Doors::new(listener, app.clone()), service).with_graceful_shutdown(stop).await?;
     app.store.db.flush().await;
