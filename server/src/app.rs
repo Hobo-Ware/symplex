@@ -91,6 +91,7 @@ pub struct App {
     pub scan: crate::scan::State,
     pub edit: crate::edit::State,
     pub link: crate::link::State,
+    pub answers: crate::api::saved::Answers,
 }
 
 pub type Shared = Arc<App>;
@@ -139,6 +140,7 @@ impl App {
             play: Default::default(),
             scan: Default::default(),
             edit: Default::default(),
+            answers: Default::default(),
             link,
         }))
     }

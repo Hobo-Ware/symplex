@@ -1,7 +1,8 @@
 use crate::model::*;
+use std::sync::atomic::{AtomicU64, Ordering};
 use rusqlite::{Connection, OpenFlags, Row, Transaction, params};
 use std::path::Path;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
 pub const SCHEMA: &str = include_str!("schema.sql");
@@ -14,7 +15,7 @@ pub enum Command {
 }
 
 #[derive(Clone)]
-pub struct Writer(mpsc::Sender<Command>);
+pub struct Writer(mpsc::Sender<Command>, Arc<AtomicU64>);
 
 impl Writer {
     pub fn spawn(mut conn: Connection) -> Writer {
@@ -48,10 +49,16 @@ impl Writer {
                 }
             })
             .expect("start database writer");
-        Writer(tx)
+        Writer(tx, Arc::default())
+    }
+
+    /// Goes up with every change to stored data.
+    pub fn changes(&self) -> u64 {
+        self.1.load(Ordering::Acquire)
     }
 
     pub fn run(&self, job: impl FnOnce(&Transaction) -> rusqlite::Result<()> + Send + 'static) {
+        self.1.fetch_add(1, Ordering::AcqRel);
         let _ = self.0.send(Command::Write(Box::new(job)));
     }
 
@@ -281,17 +288,11 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
     })?;
     each(conn, "SELECT metadata_item_id,id,tag_id,\"index\",text,time_offset,end_time_offset,thumb_url,created_at,extra_data FROM taggings ORDER BY metadata_item_id,\"index\",id", |mut c| {
         let item = c.id();
-        let t = Tagging {
-            id: c.id(),
-            tag: c.id(),
-            index: c.int() as i32,
-            text: c.text(),
-            start: c.next(),
-            end: c.next(),
-            thumb: c.text(),
-            created_at: c.int(),
-            extra: c.extra(),
-        };
+        let mut t = Tagging { id: c.id(), tag: c.id(), index: c.int() as i32, text: c.text(), ..Default::default() };
+        let mut more = TaggingMore { start: c.next(), end: c.next(), thumb: c.text(), ..Default::default() };
+        t.created_at = c.int();
+        more.extra = c.extra();
+        let t = t.with_more(more);
         if let Some(i) = lib.items.get_mut(&item) {
             i.tags.push(t);
         }
@@ -373,6 +374,7 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
         lib.relations.push(r);
         lib.extras.entry(r.0).or_default().push(r.1);
     })?;
+    lib.items.values_mut().for_each(|i| i.tags.shrink_to_fit());
     lib.reindex();
 
     each(conn, "SELECT account_id,guid,id,rating,last_rated_at,view_offset,view_count,last_viewed_at,skip_count,last_skipped_at,updated_at,extra_data FROM metadata_item_settings", |mut c| {
@@ -466,7 +468,7 @@ pub fn save_item(t: &Transaction, i: &Item) -> rusqlite::Result<()> {
     t.prepare_cached("DELETE FROM taggings WHERE metadata_item_id=?1")?.execute([i.id])?;
     let mut add = t.prepare_cached("INSERT INTO taggings (id,metadata_item_id,tag_id,\"index\",text,time_offset,end_time_offset,thumb_url,created_at,extra_data) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")?;
     for g in &i.tags {
-        add.execute(params![g.id, i.id, g.tag, g.index, null(&g.text), g.start, g.end, null(&g.thumb), g.created_at, g.extra.to_db()])?;
+        add.execute(params![g.id, i.id, g.tag, g.index, null(&g.text), g.more().start, g.more().end, null(&g.more().thumb), g.created_at, g.more().extra.to_db()])?;
     }
     save_media(t, i)
 }

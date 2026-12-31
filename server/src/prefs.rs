@@ -45,6 +45,7 @@ pub fn plain(v: &serde_json::Value) -> String {
 pub struct Prefs {
     path: PathBuf,
     values: RwLock<Vec<(String, String)>>,
+    changes: std::sync::atomic::AtomicU64,
 }
 
 impl Prefs {
@@ -54,7 +55,7 @@ impl Prefs {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(e),
         };
-        Ok(Prefs { path: path.to_owned(), values: RwLock::new(values) })
+        Ok(Prefs { path: path.to_owned(), values: RwLock::new(values), changes: Default::default() })
     }
 
     pub fn raw(&self, id: &str) -> Option<String> {
@@ -96,7 +97,12 @@ impl Prefs {
         self.write()
     }
 
+    pub fn changes(&self) -> u64 {
+        self.changes.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     fn write(&self) -> std::io::Result<()> {
+        self.changes.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         let mut out = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Preferences");
         for (k, v) in self.values.read().iter() {
             out.push(' ');

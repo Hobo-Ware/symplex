@@ -58,6 +58,9 @@ pub fn parse_date(s: &str) -> Option<i64> {
 }
 
 pub fn fold(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
     s.nfkd()
         .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
         .flat_map(|c| c.to_lowercase())

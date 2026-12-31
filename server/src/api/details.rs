@@ -416,7 +416,7 @@ fn tree(lib: &Library, i: &Item, only: Option<&Item>) -> El {
                             .map(|s| {
                                 let mut x = El::new("MediaStream").a("id", s.id).opt("index", s.index).a("type", s.kind).opt("channels", s.channels).a("codec", s.codec.to_string());
                                 x = x.non_empty("language", &s.language);
-                                for (k, v) in &s.extra.0 {
+                                for (k, v) in s.extra.iter() {
                                     if let Some(name) = k.strip_prefix("ma:") {
                                         x.push(name.to_owned(), v.to_string());
                                     }

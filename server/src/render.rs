@@ -61,7 +61,7 @@ fn number(v: f64) -> V {
 }
 
 fn extra_attrs(el: &mut El, extra: &Extra) {
-    for (k, v) in &extra.0 {
+    for (k, v) in extra.iter() {
         let Some(name) = k.strip_prefix("at:").or_else(|| k.strip_prefix("ex:")) else { continue };
         if name == "primaryExtraKey" || el.get(name).is_some() {
             continue;
@@ -377,12 +377,12 @@ impl<'a> View<'a> {
             .lib
             .tags_of(i, tag::COMMON_SENSE)
             .map(|(g, t)| {
-                let n = |k: &str| g.extra.get(k).and_then(|v| v.parse::<i64>().ok());
+                let n = |k: &str| g.more().extra.get(k).and_then(|v| v.parse::<i64>().ok());
                 El::new("CommonSenseMedia").a("id", t.id).a("oneLiner", g.text.to_string()).list(
                     "AgeRating",
                     vec![
                         El::new("AgeRating")
-                            .a("type", g.extra.get("pv:ageRatingType").unwrap_or("").to_owned())
+                            .a("type", g.more().extra.get("pv:ageRatingType").unwrap_or("").to_owned())
                             .opt("rating", n("pv:ageRatingRating"))
                             .opt("age", n("pv:ageRatingAge")),
                     ],
@@ -416,9 +416,9 @@ impl<'a> View<'a> {
                 let mut m = El::new("Marker")
                     .a("id", g.id)
                     .a("type", g.text.to_string())
-                    .a("startTimeOffset", g.start.unwrap_or(0))
-                    .a("endTimeOffset", g.end.unwrap_or(0));
-                if g.extra.get("pv:final") == Some("1") {
+                    .a("startTimeOffset", g.more().start.unwrap_or(0))
+                    .a("endTimeOffset", g.more().end.unwrap_or(0));
+                if g.more().extra.get("pv:final") == Some("1") {
                     m = m.a("final", true);
                 }
                 m.json_object("Attributes", El::new("Attributes").a("id", g.id))
@@ -494,7 +494,7 @@ impl<'a> View<'a> {
             el = el.a("optimizedForStreaming", 1);
         }
         el = el.opt("deletedAt", m.deleted_at);
-        for (k, v) in &m.extra.0 {
+        for (k, v) in m.extra.iter() {
             if let Some(name) = k.strip_prefix("ma:") {
                 el.push(name.to_owned(), media_attr(name, v));
             }
@@ -508,7 +508,7 @@ impl<'a> View<'a> {
         let mut el = El::new("Part").a("id", p.id).a("key", format!("/library/parts/{}/{stamp}/file.{ext}", p.id));
         el = el.opt("duration", p.duration).a("file", p.file.to_string()).a("size", p.size);
         el = el.opt("deletedAt", p.deleted_at);
-        for (k, v) in &p.extra.0 {
+        for (k, v) in p.extra.iter() {
             if let Some(name) = k.strip_prefix("ma:") {
                 el.push(name.to_owned(), media_attr(name, v));
             }
@@ -668,7 +668,7 @@ pub fn stream(s: &Stream, selected: bool) -> El {
     if let Some(l) = lang::find(&s.language) {
         el = el.a("language", l.native).a("languageTag", s.language.to_string()).a("languageCode", l.three);
     }
-    for (k, v) in &s.extra.0 {
+    for (k, v) in s.extra.iter() {
         if let Some(name) = k.strip_prefix("ma:") {
             el.push(name.to_owned(), media_attr(name, v));
         }

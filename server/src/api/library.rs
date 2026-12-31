@@ -802,7 +802,7 @@ fn detail(app: &App, req: &Req, lib: &Library, view: &View, i: &Item) -> El {
         let reviews = lib
             .tags_of(i, tag::REVIEW)
             .map(|(g, t)| {
-                let x = |k: &str| g.extra.get(k).unwrap_or("").to_owned();
+                let x = |k: &str| g.more().extra.get(k).unwrap_or("").to_owned();
                 El::new("Review")
                     .a("id", t.id)
                     .a("filter", format!("={}", t.id))

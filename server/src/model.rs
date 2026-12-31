@@ -103,8 +103,22 @@ pub mod tag {
     pub const SQUARE_ART: u16 = 325;
 }
 
+/// Named values in one piece of text: each name and each value ends with a zero character.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Extra(pub Vec<(Str, Str)>);
+pub struct Extra(Str);
+
+impl<K: AsRef<str>, V: AsRef<str>> FromIterator<(K, V)> for Extra {
+    fn from_iter<I: IntoIterator<Item = (K, V)>>(pairs: I) -> Extra {
+        let mut all = String::new();
+        for (k, v) in pairs {
+            for part in [k.as_ref(), v.as_ref()] {
+                all.extend(part.chars().filter(|c| *c != '\0'));
+                all.push('\0');
+            }
+        }
+        Extra(all.into())
+    }
+}
 
 impl Extra {
     pub fn parse(raw: &str) -> Extra {
@@ -112,35 +126,35 @@ impl Extra {
             return Extra::default();
         }
         if let Ok(serde_json::Value::Object(map)) = serde_json::from_str(raw) {
-            return Extra(
-                map.into_iter()
-                    .filter(|(k, _)| k != "url")
-                    .map(|(k, v)| {
-                        let v = match v {
-                            serde_json::Value::String(s) => s,
-                            other => other.to_string(),
-                        };
-                        (k.into(), v.into())
-                    })
-                    .collect(),
-            );
+            return map
+                .into_iter()
+                .filter(|(k, _)| k != "url")
+                .map(|(k, v)| match v {
+                    serde_json::Value::String(s) => (k, s),
+                    other => (k, other.to_string()),
+                })
+                .collect();
         }
-        Extra(
-            raw.split('&')
-                .filter_map(|kv| kv.split_once('='))
-                .map(|(k, v)| (crate::util::url_decode(k).into(), crate::util::url_decode(v).into()))
-                .collect(),
-        )
+        raw.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (crate::util::url_decode(k), crate::util::url_decode(v))).collect()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        let mut parts = self.0.split_terminator('\0');
+        std::iter::from_fn(move || Some((parts.next()?, parts.next()?)))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     pub fn to_db(&self) -> String {
-        if self.0.is_empty() {
+        if self.is_empty() {
             return String::new();
         }
         let mut map = serde_json::Map::new();
         let mut url = String::new();
-        for (k, v) in &self.0 {
-            map.insert(k.to_string(), v.to_string().into());
+        for (k, v) in self.iter() {
+            map.insert(k.to_owned(), v.into());
             if !url.is_empty() {
                 url.push('&');
             }
@@ -153,22 +167,21 @@ impl Extra {
     }
 
     pub fn get(&self, k: &str) -> Option<&str> {
-        self.0.iter().find(|(n, _)| &**n == k).map(|(_, v)| &**v)
+        self.iter().find(|(n, _)| *n == k).map(|(_, v)| v)
     }
 
     pub fn set(&mut self, k: &str, v: impl Into<Str>) {
         let v = v.into();
-        match self.0.iter_mut().find(|(n, _)| &**n == k) {
-            Some(slot) => slot.1 = v,
-            None => {
-                let at = self.0.partition_point(|(n, _)| &**n < k);
-                self.0.insert(at, (k.into(), v));
-            }
+        let mut all: Vec<(&str, &str)> = self.iter().collect();
+        match all.iter_mut().find(|(n, _)| *n == k) {
+            Some(slot) => slot.1 = &v,
+            None => all.insert(all.partition_point(|(n, _)| *n < k), (k, &v)),
         }
+        *self = all.into_iter().collect();
     }
 
     pub fn remove(&mut self, k: &str) {
-        self.0.retain(|(n, _)| &**n != k);
+        *self = self.iter().filter(|(n, _)| *n != k).collect();
     }
 }
 
@@ -178,11 +191,28 @@ pub struct Tagging {
     pub tag: Id,
     pub index: i32,
     pub text: Str,
+    pub created_at: i64,
+    pub more: Option<Box<TaggingMore>>,
+}
+
+/// What few taggings have, kept apart because a library holds millions of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TaggingMore {
     pub start: Option<i64>,
     pub end: Option<i64>,
     pub thumb: Str,
-    pub created_at: i64,
     pub extra: Extra,
+}
+
+impl Tagging {
+    pub fn more(&self) -> &TaggingMore {
+        static NOTHING: std::sync::LazyLock<TaggingMore> = std::sync::LazyLock::new(TaggingMore::default);
+        self.more.as_deref().unwrap_or(&NOTHING)
+    }
+
+    pub fn with_more(self, more: TaggingMore) -> Tagging {
+        Tagging { more: (more != TaggingMore::default()).then(|| Box::new(more)), ..self }
+    }
 }
 
 #[derive(Clone, Debug, Default)]

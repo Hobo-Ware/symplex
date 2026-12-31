@@ -16,15 +16,14 @@ fn word_score(query: &str, words: &[&str], title: &str) -> f64 {
     if title == query {
         return 0.93;
     }
-    let titles: Vec<&str> = title.split(' ').filter(|w| !w.is_empty()).collect();
+    let titles = || title.split(' ').filter(|w| !w.is_empty());
     let mut total = 0.0;
     for w in words {
-        let best = titles
-            .iter()
+        let best = titles()
             .map(|t| {
-                if t == w {
+                if t == *w {
                     1.0
-                } else if t.starts_with(w) {
+                } else if t.starts_with(*w) {
                     0.6 + 0.3 * w.len() as f64 / t.len() as f64
                 } else if w.len() > 4 && close(w, t) {
                     0.45
@@ -38,14 +37,17 @@ fn word_score(query: &str, words: &[&str], title: &str) -> f64 {
         }
         total += best;
     }
-    let coverage = words.len() as f64 / titles.len().max(1) as f64;
+    let coverage = words.len() as f64 / titles().count().max(1) as f64;
     let start = if title.starts_with(query) { 0.15 } else { 0.0 };
     total / words.len().max(1) as f64 * (0.3 + 0.4 * coverage.min(1.0)) + start
 }
 
 fn close(a: &str, b: &str) -> bool {
+    if a.chars().next() != b.chars().next() || a.len().abs_diff(b.len()) > 4 {
+        return false;
+    }
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    if a.len().abs_diff(b.len()) > 1 || a[0] != b[0] {
+    if a.len().abs_diff(b.len()) > 1 {
         return false;
     }
     let mut row: Vec<usize> = (0..=b.len()).collect();

@@ -491,11 +491,12 @@ pub fn sort(ctx: &Ctx, ids: &mut Vec<Id>, spec: &str) {
         ids.shuffle(&mut rand::rng());
         return;
     }
-    let mut rows: Vec<(Vec<Key>, Id)> =
-        ids.iter().map(|id| (keys.iter().map(|k| sort_value(ctx, &ctx.lib.items[id], k)).collect(), *id)).collect();
+    let found: Vec<&Item> = ids.iter().map(|id| &ctx.lib.items[id]).collect();
+    let values: Vec<Key> = found.iter().flat_map(|i| keys.iter().map(|k| sort_value(ctx, i, k))).collect();
+    let mut rows: Vec<usize> = (0..found.len()).collect();
     rows.sort_by(|a, b| {
         for (n, k) in keys.iter().enumerate() {
-            let (x, y) = (&a.0[n], &b.0[n]);
+            let (x, y) = (&values[a * keys.len() + n], &values[b * keys.len() + n]);
             if k.nulls_last && (*x == Key::Missing) != (*y == Key::Missing) {
                 return if *x == Key::Missing { Ordering::Greater } else { Ordering::Less };
             }
@@ -504,9 +505,9 @@ pub fn sort(ctx: &Ctx, ids: &mut Vec<Id>, spec: &str) {
                 return o;
             }
         }
-        ctx.lib.items[&a.1].sort_key.cmp(&ctx.lib.items[&b.1].sort_key).then(a.1.cmp(&b.1))
+        found[*a].sort_key.cmp(&found[*b].sort_key).then(found[*a].id.cmp(&found[*b].id))
     });
-    *ids = rows.into_iter().map(|(_, id)| id).collect();
+    *ids = rows.into_iter().map(|at| found[at].id).collect();
 }
 
 #[cfg(test)]

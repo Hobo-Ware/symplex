@@ -3,6 +3,7 @@ mod hubs;
 mod images;
 mod library;
 mod origin;
+pub mod saved;
 mod search;
 mod server;
 mod web;
@@ -108,7 +109,14 @@ async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
     let body = axum::body::to_bytes(body, BODY_LIMIT).await.map_err(|_| Fail(StatusCode::PAYLOAD_TOO_LARGE))?;
     let segments = path.split('/').filter(|s| !s.is_empty()).map(util::path_decode).collect();
     let req = Req { method, path, segments, query, headers: parts.headers, body, peer, user, wants_json };
-    route(&app, &req).await
+    let Some(key) = saved::key(&req) else {
+        return route(&app, &req).await;
+    };
+    let version = app.store.db.changes() + app.prefs.changes();
+    if let Some(reply) = app.answers.find(version, &key) {
+        return Ok(reply);
+    }
+    app.answers.keep(version, key, route(&app, &req).await?).await
 }
 
 async fn route(app: &Shared, req: &Req) -> R {
