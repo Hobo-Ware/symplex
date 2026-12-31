@@ -40,7 +40,7 @@
 {:else if session.stage === 'ready'}
   <Side />
   <main>
-    {#key route.visit}
+    {#key route.opened}
       {#if !parts.length}<Home />
       {:else if parts[0] === 'library' && parts[1]}<Library id={parts[1]} />
       {:else if parts[0] === 'item' && parts[1]}<Detail id={parts[1]} />

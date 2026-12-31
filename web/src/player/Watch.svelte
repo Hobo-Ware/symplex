@@ -53,6 +53,7 @@
   let sleep: ReturnType<typeof setTimeout> | undefined;
   let lastReport = 0;
   let retried = false;
+  let changing = false;
   let started = $state(false);
 
   const media = $derived(item?.Media?.[mediaIndex]);
@@ -76,7 +77,7 @@
   const portion = (seconds: number) => (duration ? Math.min(1, Math.max(0, seconds / duration)) * 100 : 0);
 
   function tell(state: 'playing' | 'paused' | 'stopped' | 'buffering', final = false) {
-    if (!item) return;
+    if (!item || changing) return;
     lastReport = Date.now();
     const url = withToken('/:/timeline', { ratingKey: item.ratingKey, key: item.key, state, time: Math.round(time * 1000), duration: Math.round((duration || (item.duration ?? 0) / 1000) * 1000), 'X-Plex-Session-Identifier': session, 'X-Plex-Product': 'SymPlex Web', 'X-Plex-Platform': identity.browser, 'X-Plex-Device-Name': `SymPlex Web (${identity.browser})` });
     void fetch(url, { method: 'POST', headers: headers(), keepalive: final }).catch(() => {});
@@ -135,6 +136,7 @@
     try {
       const found = await loadItem(id, { includeChapters: 1, includeMarkers: 1 });
       item = found;
+      changing = false;
       const asked = route.query.get('from');
       await open((asked !== null ? Number(asked) : (found.viewOffset ?? 0)) / 1000);
       started = true;
@@ -205,10 +207,18 @@
     wake();
   }
 
-  function change(target: Item) {
+  async function change(target: Item) {
+    if (changing) return;
     const list = route.query.get('list');
     tell('stopped', true);
-    go(`/watch/${target.ratingKey}${list ? `?list=${list}` : ''}`, { replace: true });
+    changing = waiting = true;
+    close();
+    video?.pause();
+    cues = [];
+    mediaIndex = shift = time = duration = 0;
+    stayed = retried = false;
+    go(`/watch/${target.ratingKey}${list ? `?list=${list}` : ''}`, { replace: true, keepScroll: true });
+    await start();
   }
 
   async function pick(kind: 'audioStreamID' | 'subtitleStreamID', stream: Stream | null) {

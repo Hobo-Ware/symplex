@@ -6,7 +6,7 @@ function read() {
 }
 
 const first = read();
-export const route = $state({ path: first.path, query: first.query, visit: 0 });
+export const route = $state({ path: first.path, query: first.query, opened: 0 });
 
 const scrolls = new Map<number, number>();
 let visit = (history.state?.visit as number | undefined) ?? 0;
@@ -28,7 +28,7 @@ function apply(top: number) {
   const change = () => {
     route.path = now.path;
     route.query = now.query;
-    route.visit = visit;
+    route.opened++;
   };
   change();
   settle(top);
