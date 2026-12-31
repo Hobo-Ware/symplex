@@ -35,7 +35,7 @@ def run(args, mode):
         PLEXAPI_AUTH_MYPLEX_PASSWORD="",
         PLEXAPI_TIMEOUT="15",
     )
-    command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", "-rfEs", "--tb=short", "tests"]
+    command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", "-o", "faulthandler_timeout=40", "-rfEs", "--tb=short", "tests"]
     command += [f"--junitxml={args.out.resolve() / f'{mode}.xml'}"]
     command += [f"--ignore=tests/{name}" for name in SKIPPED_FILES]
     if mode == "auth":

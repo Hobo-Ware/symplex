@@ -8,6 +8,7 @@ mod http;
 mod lang;
 mod link;
 mod listen;
+mod logs;
 mod model;
 mod play;
 mod prefs;
@@ -50,10 +51,9 @@ fn default_data_dir() -> PathBuf {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let filter = tracing_subscriber::EnvFilter::try_from_env("SYMPLEX_LOG").unwrap_or_else(|_| "symplex=info,warn".into());
-    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
     let args = Args::parse();
     let data = args.data_dir.unwrap_or_else(default_data_dir);
+    logs::start(&data);
     let app = app::App::open(&data, args.transcode_dir, &args.path_map)?;
     let address = SocketAddr::new(args.bind, args.port);
     let listener = tokio::net::TcpListener::bind(address).await?;

@@ -1,5 +1,6 @@
 mod artwork;
 mod collections;
+mod diagnostics;
 mod fields;
 mod items;
 mod managed;
@@ -7,6 +8,7 @@ mod misc;
 mod playlists;
 mod queues;
 mod sections;
+pub mod stations;
 mod uri;
 mod users;
 mod watch;
@@ -203,6 +205,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ["library", "metadata", id, "marker", marker] if delete => number(id).and_then(|id| misc::remove_marker(app, req, id, marker)),
         ["library", "caches"] if delete => misc::clear_caches(app, req).await,
         ["log"] if put || post => misc::log(req),
+        ["diagnostics", what] if get => diagnostics::download(app, req, what).await,
         [":", "settings"] if req.method == Method::PATCH => misc::patch_settings(app, req),
         ["playQueues"] if req.method == Method::POST => queues::create(app, req),
         ["playQueues", id] => match number(id) {

@@ -11,6 +11,7 @@ axum = { version = "0.8", features = ["ws", "http2"] }
 bytes = "1"
 mimalloc = { version = "0.1", default-features = false }
 clap = { version = "4", features = ["derive", "env"] }
+flate2 = "1"
 futures-util = "0.3"
 hex = "0.4"
 http = "1"

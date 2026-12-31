@@ -21,11 +21,12 @@ pub struct Hub {
     pub context: &'static str,
     pub ids: Vec<Id>,
     pub random: bool,
+    stations: Vec<El>,
 }
 
 impl Hub {
     fn new(identifier: impl Into<String>, context: &'static str, kind: &'static str, title: impl Into<String>, key: impl Into<String>, ids: Vec<Id>) -> Hub {
-        Hub { key: key.into(), title: title.into(), kind, identifier: identifier.into(), context, ids, random: false }
+        Hub { key: key.into(), title: title.into(), kind, identifier: identifier.into(), context, ids, random: false, stations: Vec::new() }
     }
 
     fn shuffled(mut self) -> Hub {
@@ -41,13 +42,15 @@ impl Hub {
             let ids: Vec<String> = shown.iter().map(Id::to_string).collect();
             el = el.a("hubKey", format!("/library/metadata/{}", ids.join(",")));
         }
+        if self.stations.is_empty() {
+            el = el.a("key", self.key.clone());
+        }
         el = el
-            .a("key", self.key.clone())
             .a("title", self.title.clone())
             .a("type", self.kind)
             .a("hubIdentifier", self.identifier.clone())
             .a("context", format!("hub.{}", self.context))
-            .a("size", shown.len())
+            .a("size", shown.len() + self.stations.len())
             .a("more", self.ids.len() > shown.len());
         if self.random {
             el = el.a("random", true);
@@ -61,6 +64,7 @@ impl Hub {
                 el.set("addedAt", freshness(&ctx, id));
             }
         }
+        items.extend(self.stations.iter().cloned());
         el.list("Metadata", items)
     }
 }
@@ -87,7 +91,11 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             let id: Id = id.parse().map_err(|_| Fail::BAD)?;
             let s = lib.section(id).filter(|s| req.user.can_see(s.id)).ok_or(Fail::MISSING)?;
             let el = library::with_section_id(media_container(), s);
-            reply(req, &ctx, el, section_hubs(app, &ctx, s))
+            let mut hubs = section_hubs(app, &ctx, s);
+            if s.kind == kind::ARTIST && req.flag("includeStations") {
+                hubs.insert(hubs.len().min(2), stations(s));
+            }
+            reply(req, &ctx, el, hubs)
         }
         ["sections", id, "continueWatching", "items"] => {
             let id: Id = id.parse().map_err(|_| Fail::BAD)?;
@@ -148,7 +156,7 @@ fn reply(req: &Req, ctx: &Ctx, el: El, hubs: Vec<Hub>) -> R {
     let list = hubs
         .iter()
         .filter(|h| !only_transient || matches!(h.context, "home.continue" | "home.ondeck" | "continueWatching" | "movie.inprogress" | "tv.inprogress"))
-        .filter(|h| !hide_empty || !h.ids.is_empty())
+        .filter(|h| !hide_empty || !h.ids.is_empty() || !h.stations.is_empty())
         .filter(|h| !excluded.contains(&h.identifier.as_str()))
         .map(|h| h.el(&view, count))
         .collect();
@@ -304,6 +312,10 @@ fn busiest_tag<'a>(ctx: &Ctx<'a>, s: &Section, kind: u16, least: usize) -> Optio
     common.truncate(12);
     let pick = common.get(day_seed(ctx, s.id) % common.len().max(1))?;
     ctx.lib.tags.get(&pick.1)
+}
+
+fn stations(s: &Section) -> Hub {
+    Hub { stations: crate::edit::stations::list(s), ..Hub::new(format!("music.stations.{}", s.id), "music.stations", "station", "Stations", "", Vec::new()) }
 }
 
 fn section_hubs(app: &App, ctx: &Ctx, s: &Section) -> Vec<Hub> {

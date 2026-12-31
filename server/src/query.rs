@@ -330,6 +330,9 @@ fn test_at_level(t: &Test, ctx: &Ctx, i: &Item) -> bool {
     false
 }
 
+/// Stored times are whole seconds. This puts something changed in the current second before "now".
+const PART_OF_A_SECOND: f64 = 0.5;
+
 pub fn parse_when(v: &str, now: i64) -> Option<f64> {
     if v.len() == 10 && v.as_bytes()[4] == b'-' {
         return util::parse_date(v).map(|d| d as f64);
@@ -346,7 +349,8 @@ pub fn parse_when(v: &str, now: i64) -> Option<f64> {
     };
     let digits: String = v.trim_start_matches(['-', '+']).chars().take_while(char::is_ascii_digit).collect();
     let n: i64 = digits.parse().ok()?;
-    Some((if v.starts_with('+') { now + n * unit } else { now - n * unit }) as f64)
+    let whole = if v.starts_with('+') { now + n * unit } else { now - n * unit };
+    Some(whole as f64 + PART_OF_A_SECOND)
 }
 
 fn run(t: &Test, ctx: &Ctx, i: &Item) -> bool {
@@ -580,7 +584,7 @@ mod tests {
 
     #[test]
     fn relative_dates() {
-        assert_eq!(parse_when("-30d", 100 * 86400), Some((70 * 86400) as f64));
+        assert_eq!(parse_when("-30d", 100 * 86400), Some((70 * 86400) as f64 + 0.5));
         assert_eq!(parse_when("1970-01-02", 0), Some(86400.0));
     }
 }

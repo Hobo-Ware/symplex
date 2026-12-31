@@ -11,7 +11,7 @@ pub fn address(uri: &str) -> Option<(String, String)> {
         rest[at..].to_owned()
     } else if let Some(rest) = uri.strip_prefix("library://") {
         let (_, rest) = rest.split_once('/')?;
-        let rest = rest.strip_prefix("item").or_else(|| rest.strip_prefix("directory"))?.strip_prefix('/')?;
+        let rest = ["item", "directory", "station"].iter().find_map(|kind| rest.strip_prefix(kind))?.strip_prefix('/')?;
         if rest.starts_with("library/") || rest.starts_with("playlists/") { format!("/{rest}") } else { util::path_decode(rest) }
     } else {
         uri.to_owned()
@@ -63,6 +63,7 @@ pub fn expand(lib: &Library, account: Id, uri: &str, depth: u8) -> Vec<Id> {
             let Some(section) = section.parse().ok().and_then(|s: Id| lib.section(s)) else { return Vec::new() };
             crate::api::select(lib, &request(account, &path, &query), section.id, section.kind)
         }
+        ["library", "sections", section, "stations", number] => section.parse().map(|s| super::stations::tracks(lib, account, s, number)).unwrap_or_default(),
         _ => Vec::new(),
     }
 }

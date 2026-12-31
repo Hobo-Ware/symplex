@@ -220,9 +220,6 @@ pub async fn upload(app: &Shared, req: &Req, id: &str) -> R {
         Some(f) => Format::parse(f).ok_or(Fail::BAD)?,
         None => named.map_or(Format::Srt, |(_, f)| f),
     };
-    if subs::parse(&subs::decode(&req.body)).is_empty() {
-        return Err(Fail::BAD);
-    }
     let title = named.map_or(title, |(stem, _)| stem).to_owned();
     let language = req.get("language").and_then(crate::lang::find).map_or("", |l| if l.two.is_empty() { l.three } else { l.two });
     let wanted_media = req.num::<Id>("mediaItemID");
