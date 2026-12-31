@@ -78,10 +78,15 @@ pub fn item_id(path: &str) -> Option<Id> {
     rest.split(['/', '?', ',']).next()?.parse().ok()
 }
 
+/// The part of a player's session id that sessions are filed under.
+pub fn tidy_session(named: &str) -> String {
+    named.chars().filter(|c| !c.is_control() && !matches!(c, '/' | '\\')).take(128).collect()
+}
+
 fn session_key(req: &Req) -> String {
     let named = text(req, &["transcodeSessionId", "session", "X-Plex-Session-Identifier"]).map(str::to_owned);
     let key = named.or_else(|| req.plex("Session-Identifier")).unwrap_or_else(|| req.client());
-    let key: String = key.chars().filter(|c| !c.is_control() && !matches!(c, '/' | '\\')).take(128).collect();
+    let key = tidy_session(&key);
     if key.is_empty() || key.starts_with('.') { crate::util::random_token(24) } else { key }
 }
 

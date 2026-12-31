@@ -274,8 +274,9 @@ fn owned(app: &Shared, req: &Req, key: &str) -> Result<Arc<Session>, Fail> {
 
 pub fn stop(app: &Shared, req: &Req, key: Option<&str>) -> R {
     let key = key.or_else(|| req.get("transcodeSessionId")).or_else(|| req.get("session")).ok_or(Fail::BAD)?;
-    owned(app, req, key)?;
-    engine::stop(app, key);
+    let key = super::ask::tidy_session(key);
+    owned(app, req, &key)?;
+    engine::stop(app, &key);
     empty()
 }
 
@@ -332,7 +333,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
         ["start" | "start.mkv" | "start.mp4" | "start.mp3" | "start.ts"] => start(app, req, "").await,
         ["ping"] => {
             if let Some(key) = req.get("transcodeSessionId").or_else(|| req.get("session")) {
-                if let Ok(session) = owned(app, req, key) {
+                if let Ok(session) = owned(app, req, &ask::tidy_session(key)) {
                     session.touch();
                 }
             }
