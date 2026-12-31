@@ -413,8 +413,18 @@ impl Session {
                 live.touched = Instant::now();
                 live.requested = n;
                 self.collect(&mut live);
-                if let Some(path) = live.done.get(&(output, n)).filter(|p| p.is_file()) {
-                    return Ok(path.clone());
+                if let Some(path) = live.done.get(&(output, n)) {
+                    match std::fs::metadata(path) {
+                        Ok(found) if found.len() > 0 => return Ok(path.clone()),
+                        // A full disk leaves segments that are listed and empty, so the run is given up and the next request tries again.
+                        Ok(_) => {
+                            live.kill();
+                            live.run = None;
+                            live.done.retain(|_, p| std::fs::metadata(p).is_ok_and(|m| m.len() > 0));
+                            return Err(Fail::BROKEN);
+                        }
+                        Err(_) => {}
+                    }
                 }
                 live.done.remove(&(output, n));
                 let covered = live.run.as_ref().is_some_and(|r| n >= r.first && n <= r.head + REACH && r.exited.is_none());
@@ -424,6 +434,7 @@ impl Session {
                     waiting_for = Some(run.generation);
                 } else {
                     let ended = live.run.as_ref().filter(|r| Some(r.generation) == waiting_for).map(|r| r.exited);
+                    let given_up = waiting_for.is_some() && live.run.is_none();
                     match ended {
                         Some(Some(false)) if live.accel != Accel::Software => {
                             tracing::warn!("hardware conversion failed, using software");
@@ -432,6 +443,7 @@ impl Session {
                         }
                         Some(Some(false)) => return Err(Fail::BROKEN),
                         Some(Some(true)) => return Err(Fail::MISSING),
+                        _ if given_up => return Err(Fail(http::StatusCode::SERVICE_UNAVAILABLE)),
                         _ if waiting_for.is_some() => return Err(Fail::MISSING),
                         _ => self.start(app, &mut live, n)?,
                     }
