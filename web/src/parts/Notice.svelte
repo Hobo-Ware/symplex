@@ -31,6 +31,7 @@
 
   p {
     max-width: 28rem;
+    text-wrap: balance;
     margin-bottom: 0.5rem;
     color: var(--soft);
   }

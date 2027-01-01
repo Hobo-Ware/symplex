@@ -4,6 +4,7 @@
   import { setPageGlow } from '../lib/look.svelte';
   import Icon from '../parts/Icon.svelte';
   import Notice from '../parts/Notice.svelte';
+  import Picture from '../parts/Picture.svelte';
 
   setPageGlow(undefined);
 </script>
@@ -13,9 +14,16 @@
 <h1>Libraries</h1>
 {#if session.sections.length || session.tv.length}
   <ul>
-    {#if session.tv.length}<li><a href={href('/live')}><Icon name="radio-tower" size={24} /><span class="clip">Live TV</span><Icon name="chevron-right" /></a></li>{/if}
+    {#if session.tv.length}
+      <li><a href={href('/live')}><span class="cover"><Icon name="radio-tower" size={40} /></span><b class="clip"><Icon name="radio-tower" size={18} />Live TV</b></a></li>
+    {/if}
     {#each session.sections as section (section.key)}
-      <li><a href={href(`/library/${section.key}`)}><Icon name={sectionIcon(section.type)} size={24} /><span class="clip">{section.title}</span><Icon name="chevron-right" /></a></li>
+      <li>
+        <a href={href(`/library/${section.key}`)}>
+          <span class="cover"><Picture url={section.composite} width={320} height={320} icon={sectionIcon(section.type)} /></span>
+          <b class="clip"><Icon name={sectionIcon(section.type)} size={18} />{section.title}</b>
+        </a>
+      </li>
     {/each}
   </ul>
 {:else}
@@ -29,37 +37,45 @@
   }
 
   ul {
-    padding: 0 var(--gutter);
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.25rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+    gap: 1.5rem 1rem;
+    max-width: 76rem;
+    padding: 0 var(--gutter);
   }
 
   a {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.625rem;
+  }
+
+  .cover {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    border-radius: var(--round-l);
+    background: var(--wash);
+    box-shadow: var(--shade);
+    color: var(--faint);
+    overflow: hidden;
+    transition: scale var(--calm) var(--ease);
+  }
+
+  a:hover .cover {
+    scale: 1.02;
+  }
+
+  b {
     display: flex;
     align-items: center;
-    gap: 1rem;
-    height: 3.75rem;
-    padding: 0 1rem;
-    margin: 0 -1rem;
-    border-radius: var(--round-l);
-    font-size: var(--text-l);
-    font-weight: 540;
+    gap: 0.5rem;
+    font-weight: 560;
   }
 
-  a:hover {
-    background: var(--wash);
-  }
-
-  span {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  a :global(svg) {
+  b :global(svg) {
+    flex: none;
     color: var(--faint);
   }
 </style>

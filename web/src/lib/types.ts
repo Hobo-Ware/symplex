@@ -139,6 +139,7 @@ export type Section = {
   key: string;
   type: 'movie' | 'show' | 'artist' | 'photo';
   title: string;
+  composite: string;
   agent: string;
   scanner: string;
   language: string;

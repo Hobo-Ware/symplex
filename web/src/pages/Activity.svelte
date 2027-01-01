@@ -162,7 +162,7 @@
       <ul>
         {#each past as item (item.historyKey)}
           <li>
-            <a href={href(item.ratingKey ? pageOf(item) : '/activity')}><b class="clip">{item.type === 'track' ? item.title : (item.grandparentTitle ?? item.title)}</b><span class="clip soft numbers">{item.type === 'episode' ? `${episodeCode(item)} · ${item.title}` : item.type === 'track' ? (item.grandparentTitle ?? '') : ''}</span></a>
+            <a href={href(item.ratingKey ? pageOf(item) : '/activity')}><b class="clip">{item.type === 'track' ? item.title : (item.grandparentTitle ?? item.title)}</b><span class="clip soft numbers">{item.type === 'episode' ? `${episodeCode(item)} · ${item.title}` : item.type === 'track' ? (item.grandparentTitle ?? '') : (item.originallyAvailableAt?.slice(0, 4) ?? item.year ?? '')}</span></a>
             <span class="who">{accounts.get(item.accountID) || session.me?.name}</span>
             <time class="faint" datetime={new Date(item.viewedAt * 1000).toISOString()} title={new Date(item.viewedAt * 1000).toLocaleString('en-GB')}>{ago(item.viewedAt)}</time>
           </li>
