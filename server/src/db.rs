@@ -81,6 +81,11 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
+/// Moves what is still in the journal into the database file, so that a copy of that one file holds everything.
+pub fn empty_journal(path: &Path) -> rusqlite::Result<()> {
+    Connection::open(path)?.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+}
+
 fn columns(conn: &Connection, db: &str, table: &str) -> rusqlite::Result<Vec<String>> {
     conn.prepare(&format!("PRAGMA {db}.table_info(\"{table}\")"))?.query_map([], |r| r.get::<_, String>(1))?.collect()
 }

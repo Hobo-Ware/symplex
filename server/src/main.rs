@@ -79,6 +79,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     axum::serve(listen::Doors::new(listener, app.clone()), service).with_graceful_shutdown(stop).await?;
     app.store.db.flush().await;
+    if let Err(e) = db::empty_journal(&data.join("symplex.db")) {
+        tracing::warn!("the database journal was not emptied: {e}");
+    }
     Ok(())
 }
 
