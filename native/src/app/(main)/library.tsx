@@ -78,7 +78,7 @@ export default function Library() {
       title: 'Show only',
       entries: [
         { label: 'Not watched yet', on: !!picked[unwatched], run: () => setPicked(({ [unwatched]: known, ...rest }) => (known ? rest : { ...rest, [unwatched]: { value: '1', name: 'Not watched yet' } })) },
-        ...FIELDS.map((entry) => ({ label: entry.label, note: picked[entry.key]?.name, more: true, run: () => void chooseValue(entry) })),
+        ...FIELDS.map((entry) => ({ label: entry.label, note: picked[entry.key]?.name, more: true, run: () => chooseValue(entry) })),
         ...(Object.keys(picked).length ? [{ label: 'Show everything', run: () => setPicked({}) }] : []),
       ],
     });
@@ -92,8 +92,8 @@ export default function Library() {
   const names = Object.values(picked).map((entry) => entry.name);
   const inset = gutter + rail;
   const header = (
-    <View style={{ marginLeft: -inset + size(6, 18), marginRight: -gutter, paddingTop: edge.top + size(12, 56), paddingBottom: size(16, 36), gap: size(14, 28) }}>
-      <TVFocusGuideView autoFocus style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: inset, paddingRight: gutter + size(0, 60), gap: 12 }}>
+    <View style={{ marginLeft: -inset + size(6, 18), marginRight: -gutter, paddingTop: edge.top + size(12, 56), paddingBottom: size(16, 56), gap: size(14, 28) }}>
+      <TVFocusGuideView autoFocus style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: inset, paddingRight: gutter + size(0, 18), gap: 12 }}>
         <View style={{ flex: 1 }}>
           <Words size="title" weight="title" numberOfLines={1} accessibilityRole="header" style={{ fontSize: size(30, 60), lineHeight: size(36, 70) }}>{section.title}</Words>
           <Words size="s" tone="faint" numbers numberOfLines={1}>{[total ? count(total, type === 2 ? 'show' : 'film') : ' ', ...names].join(' · ')}</Words>

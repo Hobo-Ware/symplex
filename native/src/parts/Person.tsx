@@ -20,17 +20,17 @@ export function Face({ name, thumb, width = PERSON }: { name: string; thumb?: st
   return <Picture url={thumb} width={width} height={width} radius={width / 2} empty={letters} position="top" />;
 }
 
-export function Person({ person, onFocus }: { person: Tag; onFocus?: () => void }) {
+export function Person({ person, width = PERSON, onFocus }: { person: Tag; width?: number; onFocus?: () => void }) {
   return (
-    <Target role="link" label={[person.tag, person.role].filter(Boolean).join(', ')} lift={tv ? 1.08 : 1} onFocus={onFocus} onPress={() => router.push({ pathname: '/person/[id]', params: { id: String(person.id), name: person.tag, ...(person.thumb ? { thumb: person.thumb } : {}) } })} style={{ width: PERSON }}>
+    <Target role="link" label={[person.tag, person.role].filter(Boolean).join(', ')} lift={tv ? 1.08 : 1} onFocus={onFocus} onPress={() => router.push({ pathname: '/person/[id]', params: { id: String(person.id), name: person.tag, ...(person.thumb ? { thumb: person.thumb } : {}) } })} style={{ width }}>
       {(reach) => (
         <View style={{ gap: size(8, 18), alignItems: 'center' }}>
           <View>
-            <Face name={person.tag} thumb={person.thumb} />
-            {tv ? <Ring reach={reach} radius={PERSON / 2} /> : null}
+            <Face name={person.tag} thumb={person.thumb} width={width} />
+            {tv ? <Ring reach={reach} radius={width / 2} /> : null}
           </View>
-          <View style={{ alignSelf: 'stretch', marginHorizontal: size(-4, -10) }}>
-            <Words size="xs" weight="medium" align="center" numberOfLines={1} adjustsFontSizeToFit={tv} minimumFontScale={0.78}>{person.tag}</Words>
+          <View style={{ alignSelf: 'stretch', marginHorizontal: size(-4, -10), minHeight: tv ? 3 * Math.round(text.xs * 1.45) : undefined }}>
+            <Words size="xs" weight="medium" align="center" numberOfLines={tv ? 2 : 1}>{person.tag}</Words>
             <Words size="xs" tone="faint" align="center" numberOfLines={1}>{person.role || ' '}</Words>
           </View>
         </View>

@@ -27,7 +27,7 @@ export function Backdrop({ url, colors, share = wide ? 1 : 0.62, quiet }: Scene 
   }
   count.current = top.key;
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <View nativeID="scenery" pointerEvents="none" style={StyleSheet.absoluteFill}>
       {layers.map((layer, at) => (
         <Sheet key={layer.key} layer={layer} share={share} quiet={quiet} instant={at === 0 && layer.key === 0} onThere={() => setLayers((now) => now.filter((other) => other.key >= layer.key))} />
       ))}

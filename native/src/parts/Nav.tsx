@@ -1,6 +1,6 @@
 import { BlurView } from 'expo-blur';
 import { useFocusEffect } from 'expo-router';
-import { type ComponentRef, type ReactNode, useCallback, useRef, useState } from 'react';
+import { type ComponentRef, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, TVFocusGuideView, View } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -66,21 +66,47 @@ function Place({ name, on, onPress, style }: { name: string; on: boolean; onPres
   );
 }
 
-const page = store<{ view: ComponentRef<typeof TVFocusGuideView> | null }>({ view: null });
+type Page = { view: ComponentRef<typeof TVFocusGuideView> | null; name: string };
+
+const page = store<Page>({ view: null, name: '' });
+const focusOn = (view: Page['view']) => (view as unknown as { requestTVFocus?: () => void } | null)?.requestTVFocus?.();
 
 /** Keeps the last focused thing on a television page, so that leaving the rail returns to it. */
-export function FarPage({ children }: { children: ReactNode }) {
+export function FarPage({ name, children }: { name: string; children: ReactNode }) {
   const view = useRef<ComponentRef<typeof TVFocusGuideView>>(null);
-  useFocusEffect(useCallback(() => page.set({ view: view.current }), []));
+  useFocusEffect(useCallback(() => page.set({ view: view.current, name }), [name]));
   return <TVFocusGuideView ref={view} autoFocus style={{ flex: 1 }}>{children}</TVFocusGuideView>;
 }
 
 const OPEN = far(330);
 const DRIFT = far(18);
 
+// Solid to 420 of the 1920, past the labels, then eased (smoothstep) down to the dimming of the rest of the page.
+const SOLID = 420;
+const SOFT = 640;
+const REST = 0.6;
+const STEPS = 8;
+const SHADE = `linear-gradient(to right, ${Array.from({ length: STEPS + 1 }, (_, n) => {
+  const t = n / STEPS;
+  return `rgba(6, 9, 10, ${(1 - (1 - REST) * t * t * (3 - 2 * t)).toFixed(3)}) ${(((SOLID + SOFT * t) / 1920) * 100).toFixed(2)}%`;
+}).join(', ')})`;
+
 function FarRail({ at, names, go }: Props) {
   const [open, setOpen] = useState(false);
   const beside = useStore(page, (now) => now.view);
+  const shown = useStore(page, (now) => now.name);
+  const entering = useRef('');
+  useEffect(() => {
+    if (!beside || entering.current !== shown) return;
+    entering.current = '';
+    const frame = requestAnimationFrame(() => focusOn(beside));
+    return () => cancelAnimationFrame(frame);
+  }, [beside, shown]);
+  const enter = (name: string) => {
+    if (name === names[at]) return focusOn(beside);
+    entering.current = name;
+    go(name);
+  };
   const wide = useSharedValue(0);
   const slide = (to: boolean) => {
     setOpen(to);
@@ -90,11 +116,11 @@ function FarRail({ at, names, go }: Props) {
   const words = useAnimatedStyle(() => ({ opacity: wide.value, transform: [{ translateX: (wide.value - 1) * DRIFT }] }));
   return (
     <>
-      <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, bottom: 0, width: far(900), experimental_backgroundImage: 'linear-gradient(to right, rgba(6, 9, 10, 0.98) 0%, rgba(6, 9, 10, 0.97) 38%, rgba(6, 9, 10, 0.6) 66%, rgba(6, 9, 10, 0) 100%)' }, shade]} />
-      <TVFocusGuideView autoFocus trapFocusUp trapFocusDown trapFocusLeft onFocusEnter={() => slide(true)} onFocusLeave={() => slide(false)} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: open ? OPEN + far(40) : rail, justifyContent: 'center', paddingLeft: far(40), gap: far(10) }}>
+      <Animated.View nativeID="rail" pointerEvents="none" style={[StyleSheet.absoluteFill, { experimental_backgroundImage: SHADE }, shade]} />
+      <TVFocusGuideView nativeID="rail" autoFocus trapFocusUp trapFocusDown trapFocusLeft onFocusEnter={() => slide(true)} onFocusLeave={() => slide(false)} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: open ? OPEN + far(40) : rail, justifyContent: 'center', paddingLeft: far(40), gap: far(10) }}>
         <View style={{ position: 'absolute', top: far(64), left: far(54) }}><Mark size={far(56)} /></View>
         {names.map((name, n) => (
-          <Target key={name} reachable={open || n === at} role="tab" label={PLACES[name]!.label} state={{ selected: n === at }} lift={1} onPress={() => go(name)}>
+          <Target key={name} reachable={open || n === at} role="tab" label={PLACES[name]!.label} state={{ selected: n === at }} lift={1} onPress={() => enter(name)}>
             {(reach) => <FarPlace name={name} on={n === at} reach={reach} words={words} />}
           </Target>
         ))}

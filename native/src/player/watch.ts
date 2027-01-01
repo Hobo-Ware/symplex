@@ -8,8 +8,9 @@ import { AppState } from 'react-native';
 import { nameOf, stillOf } from '../lib/facts';
 import { picture } from '../lib/items';
 import { prefs, setPrefs } from '../lib/prefs';
-import { expire, get, link, session as server, tellServer } from '../lib/server';
+import { expire, get, link, load as fetchPage, session as server, tellServer } from '../lib/server';
 import { useStore } from '../lib/store';
+import { tv } from '../look/sizes';
 import { chooseStream, languageEntries, streamsOf } from '../lib/title';
 import { type Entry, openSheet } from '../parts/Sheet';
 import { toast } from '../parts/Toasts';
@@ -22,10 +23,15 @@ const TICK = 0.25;
 const REPORT_EVERY = 9500;
 const CLOSE_ENOUGH = 3;
 const END_ZONE = 15;
+const LAST_MOMENT = 0.3;
+const DARK = 600;
+const HOME_WAITS = 1000;
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 // LG's player has no other speed than normal for an app.
 const SPEED_CHOICE = maker !== 'lg';
 const QUALITY_LABEL = SPEED_CHOICE ? 'Quality and speed' : 'Quality';
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 const newSession = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
 
@@ -45,10 +51,11 @@ export function useWatch(first: string, from?: string) {
   const [cues, setCues] = useState<Cue[]>([]);
   const [shift, setShift] = useState(0);
   const [stayed, setStayed] = useState(false);
+  const [over, setOver] = useState(false);
   const { quality: wantedQuality, subtitleSize, autoplay } = useStore(prefs, (now) => now);
   const quality = QUALITIES.find((entry) => entry.label === wantedQuality);
 
-  const run = useRef({ session: newSession(), streamed: false, aim: 0, aimed: false, lastReport: 0, time: 0, length: 0, playing: false, item: undefined as Item | undefined, over: false, open: false, start: from === undefined ? undefined : Number(from) / 1000 });
+  const run = useRef({ session: newSession(), streamed: false, aim: 0, aimed: false, lastReport: 0, time: 0, length: 0, playing: false, item: undefined as Item | undefined, over: false, left: false, open: false, start: from === undefined ? undefined : Number(from) / 1000 });
   const now = run.current;
 
   const player = useVideoPlayer(null, (made) => {
@@ -67,7 +74,7 @@ export function useWatch(first: string, from?: string) {
     if (!now.open || !now.item || !now.length) return;
     now.lastReport = Date.now();
     const about = now.session;
-    void tellServer(report(now.item, state)).then((reason) => {
+    return tellServer(report(now.item, state)).then((reason) => {
       if (!reason || about !== now.session) return;
       player.pause();
       endStream();
@@ -77,8 +84,9 @@ export function useWatch(first: string, from?: string) {
 
   /** The last word about a session. A late pause or beat would list it as playing again. */
   function close() {
-    tell('stopped');
+    const told = tell('stopped');
     now.open = false;
+    return told;
   }
 
   function endStream() {
@@ -99,6 +107,7 @@ export function useWatch(first: string, from?: string) {
     now.aim = at;
     now.aimed = at < 1;
     now.over = false;
+    setOver(false);
     setItem(target);
     setLength(now.length);
     setTime(at);
@@ -150,6 +159,17 @@ export function useWatch(first: string, from?: string) {
     now.over = true;
     now.time = now.length;
     if (next && !stayed && autoplay) return change(next);
+    if (!tv) return leave();
+    void goDark();
+  }
+
+  async function goDark() {
+    setOver(true);
+    const told = Promise.resolve(close()).then(() => fetchPage('/hubs/promoted', { count: 24, includeMeta: 0 }));
+    await Promise.all([pause(DARK), Promise.race([told, pause(HOME_WAITS)])]);
+    if (now.left) return;
+    // The page change keeps a film's last picture, which would come back over the dark.
+    void player.replaceAsync(null);
     leave();
   }
 
@@ -172,6 +192,8 @@ export function useWatch(first: string, from?: string) {
         if (currentTime > 0) setShown(true);
       }),
       player.addListener('playingChange', ({ isPlaying }) => {
+        // A file that ran out says it paused before it says it ended.
+        if (tv && !isPlaying && player.duration > 0 && player.currentTime >= player.duration - LAST_MOMENT) return;
         now.playing = isPlaying;
         setPlaying(isPlaying);
         steps.current.tell(isPlaying ? 'playing' : 'paused');
@@ -201,6 +223,7 @@ export function useWatch(first: string, from?: string) {
       return [link('/:/timeline', report(now.item, 'stopped')), ...(now.streamed ? [stopAddress(now.session)] : [])];
     });
     return () => {
+      now.left = true;
       closed();
       for (const one of watching) one.remove();
       clearInterval(beat);
@@ -226,6 +249,7 @@ export function useWatch(first: string, from?: string) {
   }, [subtitle?.id]);
 
   function seek(seconds: number) {
+    if (now.over) return;
     const target = Math.min(Math.max(0, seconds), Math.max(0, now.length - 1));
     now.time = target;
     setTime(target);
@@ -314,6 +338,7 @@ export function useWatch(first: string, from?: string) {
     length,
     buffered,
     playing,
+    over,
     waiting: waiting && !failure,
     shown,
     lines,
@@ -324,7 +349,7 @@ export function useWatch(first: string, from?: string) {
     ending: !!next && autoplay && !stayed && length > 30 && time >= endingAt,
     left: Math.max(0, length - time),
     stay: () => setStayed(true),
-    toggle: () => (player.playing ? player.pause() : player.play()),
+    toggle: () => (now.over ? undefined : player.playing ? player.pause() : player.play()),
     seek,
     jump: (by: number) => seek(now.time + by),
     change,

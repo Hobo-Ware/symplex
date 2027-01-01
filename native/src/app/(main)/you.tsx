@@ -26,6 +26,15 @@ export default function You() {
       note: 'Lower it when you watch over a slow connection',
       entries: [{ label: 'Original', note: 'The file as it is', on: !quality, run: () => setPrefs({ quality: '' }) }, ...QUALITIES.map((entry) => ({ label: entry.label, note: entry.note, on: quality === entry.label, run: () => setPrefs({ quality: entry.label }) }))],
     });
+  const askSignOut = () =>
+    openSheet({
+      title: 'Sign out?',
+      note: 'This TV will have to sign in again.',
+      entries: [
+        { label: 'Cancel', icon: 'close', run: () => {} },
+        { label: 'Sign out', icon: 'leave', run: signOut },
+      ],
+    });
   const chooseSize = () => openSheet({ title: 'Subtitle size', entries: SIZES.map(([label, value]) => ({ label, on: label === sizeName, run: () => setPrefs({ subtitleSize: value }) })) });
 
   return (
@@ -41,7 +50,7 @@ export default function You() {
           </Group>
           <Group title="Server">
             <Row icon="server" label={name} value="Change" onPress={leaveServer} />
-            {token ? <Row icon="leave" label={`Sign out${me ? `, ${me.name}` : ''}`} onPress={signOut} last /> : <Row icon="user" label="Sign in as someone else" onPress={signOut} last />}
+            {token ? <Row icon="leave" label={`Sign out${me ? `, ${me.name}` : ''}`} onPress={tv ? askSignOut : signOut} last /> : <Row icon="user" label="Sign in as someone else" onPress={signOut} last />}
           </Group>
           <Words size="xs" tone="faint">SymPlex app 0.1.0 · Server {version}</Words>
         </View>

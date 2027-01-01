@@ -69,7 +69,7 @@ export default function Search() {
   ) : hubs ? (
     hubs.map((hub) =>
       PEOPLE.includes(hub.type) ? (
-        <Shelf key={hub.type} title={NAMES[hub.type]} items={[...new Map((hub.Directory ?? []).map((entry) => [entry.tag, entry])).values()]} width={PERSON} keyOf={(entry) => String(entry.id)} draw={(entry, _, onFocus) => <Person person={{ id: entry.id, tag: entry.tag ?? '', thumb: entry.thumb }} onFocus={onFocus} />} />
+        <Shelf key={hub.type} title={NAMES[hub.type]} items={[...new Map((hub.Directory ?? []).map((entry) => [entry.tag, entry])).values()]} width={PERSON} keyOf={(entry) => String(entry.id)} draw={(entry, _, onFocus, width) => <Person person={{ id: entry.id, tag: entry.tag ?? '', thumb: entry.thumb }} width={width} onFocus={onFocus} />} />
       ) : (
         <HubShelf key={hub.type} caption hub={{ ...hub, title: NAMES[hub.type]!, Metadata: [...new Map((hub.Metadata ?? []).filter(showable).map((item) => [item.ratingKey, item])).values()] }} />
       ),

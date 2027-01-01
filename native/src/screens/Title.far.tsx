@@ -44,7 +44,7 @@ export function FarTitle({ title }: { title: Title }) {
           {item.type === 'episode' ? <Words size="l" weight="medium" numberOfLines={1} style={{ width: far(1000) }}>{item.title}</Words> : null}
           <Facts item={item} extra={ends} />
           <Words tone="soft" numberOfLines={4} style={{ width: far(860) }}>{item.summary || item.tagline}</Words>
-          <View style={{ marginTop: far(12) }}><Actions title={title} item={item} /></View>
+          <View style={{ marginTop: far(32) }}><Actions title={title} item={item} /></View>
         </View>
       ),
     },
@@ -55,7 +55,7 @@ export function FarTitle({ title }: { title: Title }) {
       body: (
         <View style={{ gap: far(24), minHeight: far(500) }}>
           <Pills items={seasonPills(title.seasons)} chosen={title.season ?? ''} onChoose={title.setSeason} />
-          {title.episodes ? <Shelf key={title.season} items={title.episodes} width={card.still} keyOf={(episode) => episode.ratingKey} start={at} draw={(episode, _, onFocus) => <EpisodeCard item={episode} onFocus={onFocus} />} /> : null}
+          {title.episodes ? <Shelf key={title.season} items={title.episodes} width={card.still} keyOf={(episode) => episode.ratingKey} start={at} draw={(episode, _, onFocus, width) => <EpisodeCard item={episode} width={width} onFocus={onFocus} />} /> : null}
         </View>
       ),
     });

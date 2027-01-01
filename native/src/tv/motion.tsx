@@ -168,7 +168,8 @@ function depart(node: HTMLElement, { time, wait, drop }: Fade) {
   const copy = node.cloneNode(true) as HTMLElement;
   copy.setAttribute('data-exiting', '');
   copy.setAttribute('data-abs', '');
-  Object.assign(copy.style, { position: 'absolute', left: `${node.offsetLeft}px`, top: `${node.offsetTop}px`, right: 'auto', bottom: 'auto', width: `${node.offsetWidth}px`, height: `${node.offsetHeight}px`, margin: '0', pointerEvents: 'none' });
+  // offsetWidth is rounded to whole pixels, and a hair less than a label needs wraps it.
+  Object.assign(copy.style, { position: 'absolute', left: `${node.offsetLeft}px`, top: `${node.offsetTop}px`, right: 'auto', bottom: 'auto', width: `${node.offsetWidth + 1}px`, height: `${node.offsetHeight}px`, margin: '0', pointerEvents: 'none' });
   parent.insertBefore(copy, node);
   const base = node.style.transform;
   copy.animate([{ opacity: node.style.opacity || '1', transform: base || (drop ? 'translateY(0px)' : 'none') }, { opacity: 0, transform: lowered(drop, base) || 'none' }], { duration: time, delay: wait, easing: IN_OUT, fill: 'forwards' });

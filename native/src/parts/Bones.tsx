@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { palette } from '../look/palette';
 import { card, gutter, rail, round, size, text, tv } from '../look/sizes';
+import { fitted } from './Shelf';
 
 export function Bone({ width, height, radius = round.s }: { width: number | `${number}%`; height: number; radius?: number }) {
   return <View style={{ width, height, borderRadius: radius, backgroundColor: palette.washStrong }} />;
@@ -16,7 +17,9 @@ export function Breathing({ children, style }: { children: React.ReactNode; styl
   return <Animated.View accessibilityLabel="Loading" style={[breathing, style]}>{children}</Animated.View>;
 }
 
-export function ShelfBones({ look = 'poster', width = card[look] }: { look?: 'poster' | 'still'; width?: number }) {
+export function ShelfBones({ look = 'poster', width: given }: { look?: 'poster' | 'still'; width?: number }) {
+  const window = useWindowDimensions();
+  const width = given ?? (tv ? fitted(window.width - gutter - rail, card[look], card.gap) : card[look]);
   const height = Math.round(look === 'poster' ? width * 1.5 : (width * 9) / 16);
   return (
     <Breathing style={{ gap: size(12, 24), paddingLeft: gutter + rail, overflow: 'hidden' }}>

@@ -11,21 +11,43 @@ import { Icon, type IconName } from './Icon';
 import { GLIDE, type Reach, Target } from './Target';
 import { Words } from './Words';
 
-export type Entry = { heading: string } | { label: string; note?: string; icon?: IconName; on?: boolean; more?: boolean; danger?: boolean; run: () => void };
+export type Entry = { heading: string } | { label: string; note?: string; icon?: IconName; on?: boolean; more?: boolean; danger?: boolean; run: () => unknown };
 type Open = { title: string; note?: string; body?: ReactNode; entries: Entry[] };
+type Level = { open: Open; row: number };
 
-const sheet = store<{ open: Open | null; leaving: boolean }>({ open: null, leaving: false });
+const sheet = store<{ open: Open | null; leaving: boolean; under: Level[]; row?: number }>({ open: null, leaving: false, under: [] });
 const COMES = 300;
 const GOES = 200;
 const WIDE = size(440, 680);
 
-export const openSheet = (open: Open) => sheet.set({ open, leaving: false });
+let deeper: Level | null = null;
+
+export function openSheet(open: Open) {
+  const from = deeper;
+  deeper = null;
+  if (!from) return sheet.set({ open, leaving: false, under: [], row: undefined });
+  const now = sheet.get();
+  if (now.open === from.open && !now.leaving) sheet.set({ open, under: [...now.under, from], row: undefined });
+}
 export const closeSheet = () => sheet.set({ leaving: true });
 export const sheetOpen = () => !!sheet.get().open;
 
+async function goDeeper(from: Level, run: () => unknown) {
+  deeper = from;
+  await run();
+  if (deeper === from) deeper = null;
+}
+
+function back() {
+  const { under } = sheet.get();
+  const last = under[under.length - 1];
+  if (last) sheet.set({ open: last.open, row: last.row, under: under.slice(0, -1) });
+  else closeSheet();
+}
+
 /** One list of choices. It rises from the bottom in the hand and slides in from the right on a television. */
 export function Sheet() {
-  const { open, leaving } = useStore(sheet, (now) => now);
+  const { open, leaving, under, row } = useStore(sheet, (now) => now);
   const window = useWindowDimensions();
   const edge = useSafeAreaInsets();
   const shown = useSharedValue(0);
@@ -40,14 +62,14 @@ export function Sheet() {
       return;
     }
     shown.set(withTiming(0, { duration: GOES, easing: GLIDE }));
-    const timer = setTimeout(() => sheet.set({ open: null, leaving: false }), GOES);
+    const timer = setTimeout(() => sheet.set({ open: null, leaving: false, under: [], row: undefined }), GOES);
     return () => clearTimeout(timer);
   }, [open, leaving]);
 
   useEffect(() => {
     if (!open) return;
     const held = BackHandler.addEventListener('hardwareBackPress', () => {
-      closeSheet();
+      back();
       return true;
     });
     return () => held.remove();
@@ -66,11 +88,11 @@ export function Sheet() {
     });
 
   if (!open) return null;
-  const chosen = open.entries.findIndex((entry) => 'run' in entry && entry.on);
+  const chosen = row ?? open.entries.findIndex((entry) => 'run' in entry && entry.on);
   const first = chosen >= 0 ? chosen : open.entries.findIndex((entry) => 'run' in entry);
   const centred = !side && (tablet || window.width > 600);
   return (
-    <Modal transparent visible animationType="none" onRequestClose={closeSheet} statusBarTranslucent navigationBarTranslucent supportedOrientations={['portrait', 'landscape']}>
+    <Modal transparent visible animationType="none" onRequestClose={back} statusBarTranslucent navigationBarTranslucent supportedOrientations={['portrait', 'landscape']}>
       <GestureHandlerRootView style={{ flex: 1, flexDirection: side ? 'row' : 'column', justifyContent: 'flex-end', alignItems: centred ? 'center' : undefined }}>
         <Animated.View style={[{ position: 'absolute', inset: 0, backgroundColor: 'rgba(4, 7, 8, 0.6)' }, veil]}>{tv ? null : <View style={{ flex: 1 }} onTouchEnd={closeSheet} accessibilityRole="button" accessibilityLabel="Close" />}</Animated.View>
         <Animated.View
@@ -87,17 +109,21 @@ export function Sheet() {
             <View collapsable={false} style={{ paddingHorizontal: size(20, 24), paddingTop: size(8, 0), paddingBottom: size(10, 24), gap: 2 }}>
               {tv ? null : <View style={{ alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: palette.lineStrong, marginBottom: 12 }} />}
               <Words size={size(1, 2) === 1 ? 'l' : 'xl'} weight="heading" numberOfLines={2} style={{ color: palette.text }}>{open.title}</Words>
-              {open.note ? <Words size="s" numberOfLines={1} style={{ color: palette.faint }}>{open.note}</Words> : null}
+              {open.note ? <Words size="s" numberOfLines={tv ? 3 : 1} style={{ color: palette.faint }}>{open.note}</Words> : null}
             </View>
           </GestureDetector>
           <TVFocusGuideView autoFocus trapFocusUp trapFocusDown trapFocusLeft trapFocusRight style={{ flexShrink: 1 }}>
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: size(8, 0), paddingBottom: size(8, 90) }}>
+            <ScrollView key={under.length} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: size(8, 0), paddingBottom: size(8, 90) }}>
               {open.body ? <View style={{ paddingHorizontal: size(12, 24), paddingBottom: size(16, 36) }}>{open.body}</View> : null}
               {open.entries.map((entry, at) =>
                 'heading' in entry ? (
                   <Words key={`h${entry.heading}`} size="xs" weight="medium" style={{ color: palette.faint, paddingHorizontal: size(12, 24), paddingTop: size(14, 28), paddingBottom: size(4, 10) }}>{entry.heading}</Words>
                 ) : (
-                  <Target key={`${at}${entry.label}`} role="menuitem" label={[entry.label, entry.note].filter(Boolean).join(', ')} state={{ selected: entry.on }} lift={1} first={at === first} onPress={() => { closeSheet(); setTimeout(entry.run, tv ? GOES : 60); }}>
+                  <Target key={`${at}${entry.label}`} role="menuitem" label={[entry.label, entry.note].filter(Boolean).join(', ')} state={{ selected: entry.on }} lift={1} first={at === first} onPress={() => {
+                    if (tv && entry.more) return void (deeper || goDeeper({ open, row: at }, entry.run));
+                    closeSheet();
+                    setTimeout(entry.run, tv ? GOES : 60);
+                  }}>
                     {(reach) => <Line entry={entry} reach={reach} />}
                   </Target>
                 ),
@@ -118,8 +144,8 @@ function Line({ entry, reach }: { entry: Exclude<Entry, { heading: string }>; re
     <Animated.View style={[{ minHeight: size(50, 80), borderRadius: round.m, flexDirection: 'row', alignItems: 'center', gap: size(14, 22), paddingHorizontal: size(12, 24), paddingVertical: size(8, 12) }, tv && box]}>
       {entry.icon ? <Icon name={entry.icon} color={ink} size={size(20, 32)} /> : null}
       <View style={{ flex: 1 }}>
-        <Words numberOfLines={1} weight={entry.on ? 'medium' : 'text'} style={{ color: ink }}>{entry.label}</Words>
-        {entry.note ? <Words size="xs" numberOfLines={1} style={{ color: reach.focused && tv ? palette.bg : palette.faint }}>{entry.note}</Words> : null}
+        <Words numberOfLines={tv ? 2 : 1} weight={entry.on ? 'medium' : 'text'} style={{ color: ink }}>{entry.label}</Words>
+        {entry.note ? <Words size="xs" numberOfLines={tv ? 2 : 1} style={{ color: reach.focused && tv ? palette.bg : palette.faint }}>{entry.note}</Words> : null}
       </View>
       {entry.more ? <Icon name="right" color={reach.focused && tv ? ink : palette.faint} size={size(18, 30)} /> : null}
       {entry.on ? <Icon name="check" color={reach.focused && tv ? ink : palette.accent} size={size(18, 30)} stroke={2.4} /> : null}

@@ -1,10 +1,10 @@
 import { timeLeft } from '@web/lib/format';
 import type { Item } from '@web/lib/types';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { palette } from '../look/palette';
-import { card, round, size, tv } from '../look/sizes';
+import { card, round, size, text, tv } from '../look/sizes';
 import { artOf, captionOf, isWatched, posterOf, progressOf, stillOf, unwatchedIn } from '../lib/facts';
 import { open, play } from '../lib/items';
 import { Icon } from './Icon';
@@ -32,14 +32,23 @@ export function Card({ item, look = 'poster', width = card[look], caption = !tv,
             {tv ? <Ring reach={reach} radius={round.m} /> : null}
           </View>
           {caption ? (
-            <View>
-              <Words size={tv ? 'xs' : 's'} weight="medium" numberOfLines={1}>{name}</Words>
+            <Opening height={tv ? 2 * Math.round(text.xs * 1.45) : undefined} open={tv && reach.focused} name={<Words size={tv ? 'xs' : 's'} weight="medium" numberOfLines={tv && reach.focused ? 2 : 1}>{name}</Words>}>
               <Words size="xs" tone="faint" numberOfLines={1} numbers>{more || ' '}</Words>
-            </View>
+            </Opening>
           ) : null}
         </View>
       )}
     </Target>
+  );
+}
+
+/** A name with a line under it. Opened, a long name takes both lines, and nothing around it moves. */
+export function Opening({ name, children, height, gap, open }: { name: ReactNode; children: ReactNode; height?: number; gap?: number; open: boolean }) {
+  return (
+    <View style={{ height, gap, overflow: open ? 'hidden' : undefined }}>
+      <View>{name}</View>
+      {children}
+    </View>
   );
 }
 

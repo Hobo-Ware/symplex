@@ -37,10 +37,10 @@ export function Keys({ text, onText }: { text: string; onText: (next: string) =>
 }
 
 function Key({ reach, letter, icon, width }: { reach: Reach; letter?: string; icon?: IconName; width: number }) {
-  const box = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(reach.focus.value, [0, 1], ['rgba(240, 244, 244, 0)', palette.text]), borderColor: interpolateColor(reach.focus.value, [0, 1], [palette.line, palette.text]) }));
+  const box = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(reach.focus.value, [0, 1], [palette.wash, palette.text]) }));
   const ink = reach.focused ? palette.bg : palette.text;
   return (
-    <Animated.View style={[{ width, height: far(74), borderRadius: round.s, borderWidth: far(2), alignItems: 'center', justifyContent: 'center' }, box]}>
+    <Animated.View style={[{ width, height: far(74), borderRadius: round.s, alignItems: 'center', justifyContent: 'center' }, box]}>
       {icon ? <Icon name={icon} color={ink} /> : <Words weight="medium" style={{ color: ink }}>{letter}</Words>}
     </Animated.View>
   );

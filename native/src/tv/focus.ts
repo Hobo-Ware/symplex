@@ -151,6 +151,11 @@ function resolve(node: HTMLElement | null | undefined): HTMLElement | undefined 
   return firstIn(node);
 }
 
+export function into(node: HTMLElement) {
+  const target = resolve(node);
+  if (target) focus(target);
+}
+
 function enter(target: HTMLElement) {
   for (const one of around(target, guides).reverse()) {
     if (held.includes(one)) continue;

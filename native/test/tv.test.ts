@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Media, Stream } from '@web/lib/types';
 import { piecesFor, playsAsIs } from '../src/player/plays';
+import { scrubSpeed } from '../src/player/scrub';
 import { describe as set } from '../src/tv/device';
 import * as storage from '../src/tv/modules/secure-store';
 import { avplayEngine } from '../src/tv/video/avplay';
@@ -229,4 +230,18 @@ test('packing makes one folder for each maker, with one version number', () => {
   expect(read('samsung/config.xml')).toMatch(/<widget [^>]*version="0\.1\.0"/);
   expect(JSON.parse(read('lg/appinfo.json')).version).toBe('0.1.0');
   expect(() => pack(join(out, 'web'), join(out, 'web', 'apps'))).toThrow('cannot go inside');
+});
+
+test('a held key crosses a short film in about 8 s and a long one in about 15 s', () => {
+  const across = (length: number) => {
+    let at = 10;
+    let held = 0;
+    for (; at < length - 10; held += 0.11) at += scrubSpeed(held, length) * 0.11;
+    return 0.45 + held;
+  };
+  expect(across(900)).toBeCloseTo(8, 0);
+  expect(across(7200)).toBeCloseTo(15, 0);
+  expect(across(150)).toBeLessThan(4);
+  expect(scrubSpeed(0, 7200)).toBeLessThan(scrubSpeed(2, 7200));
+  expect(scrubSpeed(2, 7200)).toBeLessThan(scrubSpeed(4, 7200));
 });

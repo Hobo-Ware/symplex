@@ -3,8 +3,8 @@ import type { Item } from '@web/lib/types';
 import { View } from 'react-native';
 import { artOf, isWatched } from '../lib/facts';
 import { play } from '../lib/items';
-import { card, far, gutter, rail, round, size, tablet, tv } from '../look/sizes';
-import { Ring, Marks } from './Card';
+import { card, far, gutter, rail, round, size, tablet, text, tv } from '../look/sizes';
+import { Marks, Opening, Ring } from './Card';
 import { openMenu } from './ItemMenu';
 import { Picture } from './Picture';
 import { Target } from './Target';
@@ -35,8 +35,7 @@ export function EpisodeLine({ item }: { item: Item }) {
   );
 }
 
-export function EpisodeCard({ item, onFocus }: { item: Item; onFocus?: () => void }) {
-  const width = card.still;
+export function EpisodeCard({ item, width = card.still, onFocus }: { item: Item; width?: number; onFocus?: () => void }) {
   return (
     <Target label={spoken(item)} onPress={() => play(item)} onLongPress={() => openMenu(item)} onFocus={onFocus} lift={tv ? 1.06 : 1} style={{ width }}>
       {(reach) => (
@@ -47,8 +46,9 @@ export function EpisodeCard({ item, onFocus }: { item: Item; onFocus?: () => voi
             <Ring reach={reach} radius={round.m} />
           </View>
           <View style={{ gap: far(2) }}>
-            <Words size="s" weight="medium" numberOfLines={1}>{item.index}. {item.title}</Words>
-            <Words size="xs" tone="faint" numbers numberOfLines={1}>{facts(item)}</Words>
+            <Opening height={2 * Math.round(text.s * 1.45)} gap={far(2)} open={reach.focused} name={<Words size="s" weight="medium" numberOfLines={reach.focused ? 2 : 1}>{item.index}. {item.title}</Words>}>
+              <Words size="xs" tone="faint" numbers numberOfLines={1}>{facts(item)}</Words>
+            </Opening>
             <Words size="xs" tone="soft" numberOfLines={3} style={{ height: size(0, 96) }}>{item.summary || ' '}</Words>
           </View>
         </View>

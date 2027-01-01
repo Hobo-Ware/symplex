@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, use, useEffect, useState } from 'react';
-import { ScrollView, type StyleProp, TVFocusGuideView, View, type ViewStyle } from 'react-native';
+import { Platform, ScrollView, type StyleProp, TVFocusGuideView, View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { pointing } from '../lib/pointer';
 import { tv } from '../look/sizes';
@@ -7,8 +7,8 @@ import { GLIDE } from './Target';
 
 export type DeckRow = { key: string; body: ReactNode };
 
-/** Hidden, and yet still a place the remote can move back to. */
-export const GHOST = 0.011;
+/** Hidden, and yet still a place the remote can move back to. tvOS skips anything fainter than 0.01, a browser does not. */
+export const GHOST = Platform.OS === 'web' ? 0 : 0.011;
 const MOVES = 420;
 const AHEAD = 3;
 

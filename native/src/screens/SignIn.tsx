@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { BackHandler, TVEventControl, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { usePairing } from '../lib/pair';
 import { createOwner, leaveServer, needsOwner, type ServerError, session, signIn } from '../lib/server';
@@ -26,6 +26,18 @@ export function SignInScreen() {
   const pairing = usePairing(!typing);
 
   useEffect(() => void needsOwner().then(setOwner), []);
+  useEffect(() => {
+    if (!tv || !typing || pairing.unsupported) return;
+    TVEventControl.enableTVMenuKey();
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setTyping(false);
+      return true;
+    });
+    return () => {
+      back.remove();
+      TVEventControl.disableTVMenuKey();
+    };
+  }, [typing, pairing.unsupported]);
 
   async function submit() {
     if (!name.trim() || !password || (owner.code && !code.trim())) return setProblem('Fill in every field.');
@@ -56,8 +68,8 @@ export function SignInScreen() {
           <Words weight="title" accessibilityLabel={pairing.code.split('').join(' ')} accessibilityLiveRegion="polite" style={{ fontSize: far(132), lineHeight: far(156), letterSpacing: far(20), height: far(156) }}>{pairing.code}</Words>
           <Waiting trouble={pairing.trouble} />
         </View>
-        <Button label="Use a name and password instead" first onPress={() => setTyping(true)} />
-        <Button label="Use another server" onPress={leaveServer} />
+        <Button label="Use a name and password instead" quiet first onPress={() => setTyping(true)} />
+        <Button label="Use another server" quiet onPress={leaveServer} />
       </Entrance>
     );
 

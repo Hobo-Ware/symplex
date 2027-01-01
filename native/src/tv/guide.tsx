@@ -1,6 +1,5 @@
 import { useRef } from 'react';
-import type { Guide } from './focus';
-import { guides } from './focus';
+import { type Guide, guides, into } from './focus';
 import { useNode } from './refs';
 import { type Props as ViewProps, View } from './View';
 
@@ -21,6 +20,7 @@ export function TVFocusGuideView({ autoFocus, destinations, trapFocusUp, trapFoc
   Object.assign(guide, { autoFocus, destinations: destinations as Guide['destinations'], trap: { up: trapFocusUp, down: trapFocusDown, left: trapFocusLeft, right: trapFocusRight }, enter: onFocusEnter, leave: onFocusLeave, focusable });
   const [, set] = useNode(ref, (node) => {
     guides.set(node, guide);
+    Object.assign(node, { requestTVFocus: () => into(node) });
     return () => void guides.delete(node);
   });
   return <View {...rest} ref={set} dataSet={{ tvg: '', tvb: destinations?.length ? '' : undefined }} />;

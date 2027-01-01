@@ -79,9 +79,9 @@ export function Credits({ item }: { item: Item }) {
   );
 }
 
-export const PeopleShelf = ({ people }: { people: Tag[] }) => <Shelf title="Cast and crew" items={people} width={PERSON} keyOf={(person) => `${person.id}${person.tag}`} draw={(person, _, onFocus) => <Person person={person} onFocus={onFocus} />} />;
+export const PeopleShelf = ({ people }: { people: Tag[] }) => <Shelf title="Cast and crew" items={people} width={PERSON} keyOf={(person) => `${person.id}${person.tag}`} draw={(person, _, onFocus, width) => <Person person={person} width={width} onFocus={onFocus} />} />;
 
-export const ExtrasShelf = ({ extras }: { extras: Item[] }) => <Shelf title="Trailers and extras" items={extras} width={card.still} keyOf={(extra) => extra.ratingKey} draw={(extra, _, onFocus) => <Card item={extra} look="still" caption onFocus={onFocus} />} />;
+export const ExtrasShelf = ({ extras }: { extras: Item[] }) => <Shelf title="Trailers and extras" items={extras} width={card.still} keyOf={(extra) => extra.ratingKey} draw={(extra, _, onFocus, width) => <Card item={extra} look="still" width={width} caption onFocus={onFocus} />} />;
 
 export const RelatedShelf = ({ hub }: { hub: Hub }) => <HubShelf hub={hub} caption={!tv} />;
 

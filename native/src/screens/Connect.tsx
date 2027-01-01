@@ -4,9 +4,9 @@ import { ActivityIndicator, View } from 'react-native';
 import Animated, { FadeIn, interpolateColor, useAnimatedStyle } from 'react-native-reanimated';
 import { type Found, findServers } from '../lib/find';
 import { tidyAddress } from '../lib/address';
-import { connect, forgetServer, knownServers, meet } from '../lib/server';
+import { connect, forgetServer, knownServers, meet, session } from '../lib/server';
 import { palette } from '../look/palette';
-import { round, size } from '../look/sizes';
+import { round, size, tv } from '../look/sizes';
 import { Button } from '../parts/Button';
 import { Field } from '../parts/Field';
 import { Icon } from '../parts/Icon';
@@ -19,7 +19,7 @@ export function ConnectScreen() {
   const [known, setKnown] = useState(knownServers);
   const [found, setFound] = useState<Found[]>([]);
   const [looking, setLooking] = useState(true);
-  const [typed, setTyped] = useState('');
+  const [typed, setTyped] = useState(() => (tv ? session.get().address.replace(/^http:\/\//, '') : ''));
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
   const gone = useRef(false);
@@ -79,11 +79,11 @@ export function ConnectScreen() {
         ) : list.length ? null : (
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: size(64, 104), gap: 12 }}>
             <Words tone="faint" style={{ flex: 1 }}>No server found on this network</Words>
-            <Button label="Look again" short icon="rewind" first={!typed} onPress={look} />
+            <Button label="Look again" short={!tv} icon="rewind" onPress={look} />
           </View>
         )}
       </View>
-      <Field label="Address" value={typed} onChangeText={setTyped} placeholder="192.168.1.20" keyboardType="url" textContentType="URL" returnKeyType="go" onSubmitEditing={() => choose(tidyAddress(typed))} />
+      <Field label="Address" first={tv && !list.length && !followed} value={typed} onChangeText={(next) => { setTyped(next); if (tv) setProblem(''); }} placeholder="192.168.1.20" keyboardType="url" textContentType="URL" returnKeyType="go" onSubmitEditing={() => choose(tidyAddress(typed))} />
       <Button label="Connect" main first={!!followed && !!typed} busy={!!busy && busy === tidyAddress(typed)} onPress={() => choose(tidyAddress(typed))} />
       <Words size="s" tone="danger" accessibilityLiveRegion="polite" numberOfLines={3} style={{ minHeight: size(40, 76) }}>{problem}</Words>
     </Entrance>

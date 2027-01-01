@@ -37,7 +37,7 @@ export function Heading({ item }: { item?: Item }) {
 }
 
 const THICK = size(4, 8);
-const THICKER = size(7, 14);
+const THICKER = size(7, 20);
 
 /** The line of the film, cut at its chapters. `aim` is where the finger or the remote points before letting go. */
 export function Line({ watch, aim, active, width }: { watch: Watch; aim: number | null; active: boolean; width: number }) {
@@ -48,7 +48,7 @@ export function Line({ watch, aim, active, width }: { watch: Watch; aim: number 
   const knob = useAnimatedStyle(() => ({ transform: [{ scale: thick.value / THICKER }] }));
   const share = (seconds: number) => (length ? Math.min(1, Math.max(0, seconds / length)) * width : 0);
   const cuts = chapters.filter((chapter) => chapter.startTimeOffset > 1000 && share(chapter.startTimeOffset / 1000) < width - 4);
-  const dot = size(15, 30);
+  const dot = size(15, 44);
   return (
     <View style={{ height: size(24, 40), width, justifyContent: 'center' }}>
       <Animated.View style={[{ width, overflow: 'hidden', backgroundColor: 'rgba(240, 244, 244, 0.24)' }, bar]}>
@@ -61,12 +61,16 @@ export function Line({ watch, aim, active, width }: { watch: Watch; aim: number 
   );
 }
 
+const PICTURE = size(176, 380);
+const previewWidth = (watch: Watch) => (watch.previewAt ? PICTURE : size(110, 260));
+export const previewLeft = (watch: Watch, aim: number, width: number) => Math.min(width - previewWidth(watch), Math.max(0, (watch.length ? aim / watch.length : 0) * width - previewWidth(watch) / 2));
+
 export function Preview({ watch, aim, width }: { watch: Watch; aim: number; width: number }) {
-  const wide = size(176, 380);
+  const wide = PICTURE;
   const tall = Math.round((wide * 9) / 16);
   const source = watch.previewAt?.(aim);
-  const box = source ? wide : size(110, 260);
-  const x = Math.min(width - box, Math.max(0, (watch.length ? aim / watch.length : 0) * width - box / 2));
+  const box = previewWidth(watch);
+  const x = previewLeft(watch, aim, width);
   const chapter = watch.chapterAt(aim);
   return (
     <Animated.View pointerEvents="none" entering={FadeIn.duration(120)} exiting={FadeOut.duration(120)} style={{ position: 'absolute', bottom: size(34, 60), left: x, width: box, alignItems: 'center', gap: size(5, 10) }}>
