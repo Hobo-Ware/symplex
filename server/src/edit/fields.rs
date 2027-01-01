@@ -117,7 +117,7 @@ fn check(field: &str, value: &str) -> Result<(), Fail> {
     if ok { Ok(()) } else { Err(Fail::BAD) }
 }
 
-fn set_value(i: &mut Item, field: &str, value: &str, language: &str) {
+fn set_value(i: &mut Full, field: &str, value: &str, language: &str) {
     let text: Str = value.into();
     match field {
         "title" => {
@@ -130,28 +130,28 @@ fn set_value(i: &mut Item, field: &str, value: &str, language: &str) {
         "titleSort" => i.title_sort = text,
         "originalTitle" => i.original_title = text,
         "editionTitle" => i.edition = text,
-        "studio" => i.studio = text,
+        "studio" => i.studio = value.into(),
         "tagline" => i.tagline = text,
         "summary" => i.summary = text,
-        "contentRating" => i.content_rating = text,
-        "year" => i.year = value.parse().ok(),
+        "contentRating" => i.content_rating = value.into(),
+        "year" => i.year = value.parse().ok().into(),
         "originallyAvailableAt" => {
-            i.released = util::parse_date(value);
+            i.released = util::parse_date(value).into();
             if let Some(year) = i.released.and_then(|d| util::date_string(d).get(..4)?.parse().ok()) {
-                i.year = Some(year);
+                i.year = Some(year).into();
             }
         }
-        "rating" => i.rating = value.parse().ok(),
-        "audienceRating" => i.audience_rating = value.parse().ok(),
+        "rating" => i.rating = value.parse().ok().into(),
+        "audienceRating" => i.audience_rating = value.parse().ok().into(),
         "addedAt" => i.added_at = util::parse_date(value).unwrap_or(i.added_at),
-        "index" => i.index = value.parse().ok(),
-        "parentIndex" => i.absolute_index = value.parse().ok(),
+        "index" => i.index = value.parse().ok().into(),
+        "parentIndex" => i.absolute_index = value.parse().ok().into(),
         _ => {}
     }
 }
 
 /// Supplied names move to the front in their order, the others keep following them.
-fn edit_tags(app: &App, lib: &mut Library, item: &mut Item, kind: u16, edit: &TagEdit) {
+fn edit_tags(app: &App, lib: &mut Library, item: &mut Full, kind: u16, edit: &TagEdit) {
     let (mut mine, others): (Vec<Tagging>, Vec<Tagging>) = std::mem::take(&mut item.tags).into_iter().partition(|t| lib.tags.get(&t.tag).is_some_and(|g| g.kind == kind));
     let mut chosen: Vec<Tagging> = Vec::new();
     for (name, role) in edit.set.values() {
@@ -190,7 +190,7 @@ fn edit_tags(app: &App, lib: &mut Library, item: &mut Item, kind: u16, edit: &Ta
 }
 
 /// Moves an album to another artist or a track to another album, making the named one if needed.
-fn reparent(app: &App, lib: &mut Library, item: &mut Item, to: &NewParent) {
+fn reparent(app: &App, lib: &mut Library, item: &mut Full, to: &NewParent) {
     let wanted = match item.kind {
         kind::ALBUM => kind::ARTIST,
         kind::TRACK => kind::ALBUM,
@@ -207,17 +207,20 @@ fn reparent(app: &App, lib: &mut Library, item: &mut Item, to: &NewParent) {
             let language = lib.section(item.section).map(|s| s.language.to_string()).unwrap_or_default();
             let id = next(&app.store.ids.item);
             let now = util::now();
-            let made = Item {
-                id,
-                section: item.section,
-                parent: lib.parent(item).filter(|p| p.kind == wanted).map_or(0, |p| p.parent),
-                kind: wanted,
-                guid: format!("local://{id}").into(),
-                title: title.as_str().into(),
+            let made = Full {
+                item: Item {
+                    id,
+                    section: item.section,
+                    parent: lib.parent(item).filter(|p| p.kind == wanted).map_or(0, |p| p.parent),
+                    kind: wanted,
+                    guid: format!("local://{id}").into(),
+                    title: title.as_str().into(),
+                    added_at: now,
+                    created_at: now,
+                    updated_at: now,
+                    ..Default::default()
+                },
                 title_sort: util::default_title_sort(title, &language).into(),
-                added_at: now,
-                created_at: now,
-                updated_at: now,
                 ..Default::default()
             };
             app.store.save(lib, made);
@@ -228,7 +231,7 @@ fn reparent(app: &App, lib: &mut Library, item: &mut Item, to: &NewParent) {
 }
 
 fn apply(app: &App, lib: &mut Library, req: &Req, id: Id, edits: &Edits) {
-    let Some(mut item) = lib.items.get(&id).cloned() else { return };
+    let Some(mut item) = lib.full(id) else { return };
     let language = lib.section(item.section).map(|s| s.language.to_string()).unwrap_or_default();
     let mut rating = None;
     for (field, value) in &edits.values {
@@ -239,7 +242,7 @@ fn apply(app: &App, lib: &mut Library, req: &Req, id: Id, edits: &Edits) {
         }
     }
     let former_title = item.title.clone();
-    let collected = |lib: &Library, item: &Item| lib.tags_of(item, tag::COLLECTION).map(|(t, _)| t.tag).collect::<Vec<Id>>();
+    let collected = |lib: &Library, item: &Full| lib.tags_of(item, tag::COLLECTION).map(|(t, _)| t.tag).collect::<Vec<Id>>();
     let former_collections = collected(lib, &item);
     if let Some(to) = &edits.parent {
         reparent(app, lib, &mut item, to);

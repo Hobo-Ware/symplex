@@ -201,7 +201,7 @@ pub fn select(app: &Shared, req: &Req, id: &str) -> R {
     if req.flag("allParts") {
         let others: Vec<Part> = {
             let lib = app.store.lib.read();
-            let media = lib.items.get(&source.item).and_then(|i| i.media.get(source.media_index));
+            let media = lib.items.get(&source.item).and_then(|i| i.media().into_iter().nth(source.media_index));
             media.map(|m| m.parts.iter().filter(|p| p.id != id).cloned().collect()).unwrap_or_default()
         };
         for other in others {

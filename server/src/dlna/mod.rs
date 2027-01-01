@@ -350,7 +350,7 @@ async fn download(app: &Shared, peer: IpAddr, path: &[&str], query: Option<&str>
             let Some(mut file) = shared_item(item).and_then(|e| e.file) else { return plain(StatusCode::NOT_FOUND) };
             if file.part != part {
                 let lib = app.store.lib.read();
-                let other = lib.items.get(&item).and_then(|i| i.parts().find(|p| p.id == part && p.deleted_at.is_none()));
+                let other = lib.items.get(&item).and_then(|i| i.media().into_iter().flat_map(|m| m.parts).find(|p| p.id == part && p.deleted_at.is_none()));
                 let Some(other) = other else { return plain(StatusCode::NOT_FOUND) };
                 (file.part, file.path) = (part, other.file.to_string());
             }

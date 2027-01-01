@@ -3,6 +3,7 @@ use crate::app::{App, LIBRARY_ID};
 use crate::el::El;
 use crate::http::{Fail, R, Req};
 use crate::model::*;
+use crate::names::LONGEST_EXACT;
 use crate::query::Ctx;
 use crate::render::View;
 use crate::util;
@@ -26,7 +27,7 @@ fn word_score(query: &str, words: &[&str], title: &str) -> f64 {
                     1.0
                 } else if t.starts_with(*w) {
                     0.6 + 0.3 * w.len() as f64 / t.len() as f64
-                } else if w.len() > 4 && close(w, t) {
+                } else if w.len() > LONGEST_EXACT && close(w, t) {
                     0.45
                 } else {
                     0.0
@@ -112,10 +113,10 @@ fn people<'a>(ctx: &Ctx<'a>, req: &Req, kind: u16, query: &str, section: Option<
     if words.is_empty() {
         return Vec::new();
     }
-    for t in lib.tags.values().filter(|t| t.kind == kind) {
-        let score = word_score(&query, &words, &normal(&t.name));
+    for (id, name) in lib.searched.get(&kind).map(|names| names.candidates(&words)).unwrap_or_default() {
+        let score = word_score(&query, &words, name);
         if score > 0.0 {
-            hits.insert(t.id, score);
+            hits.insert(id, score);
         }
     }
     if hits.is_empty() {
@@ -126,9 +127,9 @@ fn people<'a>(ctx: &Ctx<'a>, req: &Req, kind: u16, query: &str, section: Option<
     let mut counts: rustc_hash::FxHashMap<(Id, Id), usize> = Default::default();
     for s in lib.sections.iter().filter(|s| req.user.can_see(s.id) && section.is_none_or(|x| x == s.id)) {
         for id in lib.of_kind(s.id, s.kind) {
-            for t in &lib.items[id].tags {
-                if wanted.get(t.tag as usize).is_some_and(|w| *w) {
-                    *counts.entry((t.tag, s.id)).or_default() += 1;
+            for t in lib.items[id].tag_ids() {
+                if wanted.get(t as usize).is_some_and(|w| *w) {
+                    *counts.entry((t, s.id)).or_default() += 1;
                 }
             }
         }
@@ -140,6 +141,7 @@ fn people<'a>(ctx: &Ctx<'a>, req: &Req, kind: u16, query: &str, section: Option<
 }
 
 fn person_el(p: &Person, field: &str) -> El {
+    let card = p.tag.card();
     El::new("Directory")
         .a("key", format!("/library/sections/{}/all?{field}={}", p.section.id, p.tag.id))
         .a("librarySectionID", p.section.id)
@@ -155,8 +157,8 @@ fn person_el(p: &Person, field: &str) -> El {
         .a("filter", format!("{field}={}", p.tag.id))
         .a("tag", p.tag.name.to_string())
         .a("tagType", p.tag.kind)
-        .non_empty("tagKey", &p.tag.key)
-        .non_empty("thumb", &p.tag.thumb)
+        .non_empty("tagKey", &card.key)
+        .non_empty("thumb", &card.thumb)
         .a("count", p.count)
 }
 
@@ -240,7 +242,7 @@ fn by_person(ctx: &Ctx, cast: [&[Person]; 2], kind: u8, limit: usize, view: &Vie
                 return;
             }
             let i = &ctx.lib.items[id];
-            if i.tags.iter().any(|t| t.tag == p.tag.id) && seen.insert(*id) {
+            if i.has_tag_id(p.tag.id) && seen.insert(*id) {
                 let el = view.section_attrs(view.item(i), i);
                 list.push(el.a("score", format!("{:.5}", p.score * 0.51)).a("reason", reason).a("reasonID", p.tag.id).a("reasonTitle", p.tag.name.to_string()));
             }

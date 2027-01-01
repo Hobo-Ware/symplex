@@ -56,7 +56,7 @@ impl Hub {
             el = el.a("random", true);
         }
         let rich = view.rich || matches!(self.context, "home.television.recent" | "tv.recentlyadded");
-        let view = View { rich, senses: view.senses || rich, ..*view };
+        let view = View { rich, senses: view.senses || rich, ..view.clone() };
         let mut items = view.many(shown.iter().copied());
         if rich {
             let ctx = Ctx { lib: view.lib, account: view.account, now: 0 };
@@ -198,7 +198,7 @@ fn home(app: &App, req: &Req, ctx: &Ctx) -> Vec<Hub> {
 
 fn playlists(ctx: &Ctx) -> Hub {
     let mut ids: Vec<Id> = ctx.lib.of_kind(0, kind::PLAYLIST).to_vec();
-    ids.retain(|id| crate::edit::playlist_owner(&ctx.lib.items[id]) == ctx.account);
+    ids.retain(|id| crate::edit::playlist_owner(&ctx.lib.items[id].full()) == ctx.account);
     query::sort(ctx, &mut ids, "lastViewedAt:desc");
     Hub::new("home.playlists", "home.playlists", "playlist", "Recent Playlists", "/playlists/all?type=15&sort=lastViewedAt:desc&playlistType=video,audio", ids)
 }
@@ -296,18 +296,26 @@ fn day_seed(ctx: &Ctx, section: Id) -> usize {
     (ctx.now / 86400) as usize + section as usize
 }
 
+/// Tag numbers below this are counted in a plain list, which takes 2 MB for a moment.
+const LOW_TAGS: usize = 1 << 19;
+
 fn busiest_tag<'a>(ctx: &Ctx<'a>, s: &Section, kind: u16, least: usize) -> Option<&'a Tag> {
-    let mut counts: rustc_hash::FxHashMap<Id, usize> = Default::default();
-    for id in ctx.lib.of_kind(s.id, s.kind) {
-        for (_, t) in ctx.lib.tags_of(&ctx.lib.items[id], kind) {
-            *counts.entry(t.id).or_default() += 1;
+    let items = ctx.lib.of_kind(s.id, s.kind);
+    let mut low = vec![0u32; LOW_TAGS];
+    let mut high: rustc_hash::FxHashMap<Id, u32> = Default::default();
+    for id in items {
+        for tag in ctx.lib.items[id].tag_ids() {
+            match low.get_mut(tag as usize) {
+                Some(count) => *count += 1,
+                None => *high.entry(tag).or_default() += 1,
+            }
         }
     }
-    let mut common: Vec<(usize, Id)> = counts.into_iter().filter(|(_, n)| *n >= least).map(|(t, n)| (n, t)).collect();
-    common.sort_by(|a, b| b.cmp(a));
-    common.truncate(12);
-    let pick = common.get(day_seed(ctx, s.id) % common.len().max(1))?;
-    ctx.lib.tags.get(&pick.1)
+    let low = low.into_iter().enumerate().map(|(tag, count)| (count, tag as Id));
+    let mut common: Vec<(u32, Id)> = low.chain(high.into_iter().map(|(tag, count)| (count, tag))).filter(|(count, _)| *count as usize >= least).collect();
+    common.sort_unstable_by(|a, b| b.cmp(a));
+    let common: Vec<&Tag> = common.iter().filter_map(|(_, t)| ctx.lib.tags.get(t)).filter(|t| t.kind == kind).take(12).collect();
+    common.get(day_seed(ctx, s.id) % common.len().max(1)).copied()
 }
 
 fn stations(s: &Section) -> Hub {
@@ -374,7 +382,7 @@ fn section_hubs(app: &App, ctx: &Ctx, s: &Section) -> Vec<Hub> {
             ),
         ],
         kind::PHOTO => {
-            let mut years: Vec<i32> = ctx.lib.of_kind(id, kind::PHOTO).iter().filter_map(|i| ctx.lib.items[i].year).collect();
+            let mut years: Vec<i32> = ctx.lib.of_kind(id, kind::PHOTO).iter().filter_map(|i| ctx.lib.items[i].year.get()).collect();
             years.sort_unstable();
             years.dedup();
             let mut out = vec![
@@ -461,7 +469,7 @@ fn artist_hubs(ctx: &Ctx, i: &Item) -> Vec<Hub> {
     let mut played: Vec<Id> = tracks.iter().copied().filter(|t| ctx.view_count(&ctx.lib.items[t]) >= 10).collect();
     query::sort(ctx, &mut played, "viewCount:desc");
     let mut popular: Vec<Id> = tracks.into_iter().filter(|t| ctx.lib.items[t].rating_count.is_some()).collect();
-    popular.sort_by_key(|t| std::cmp::Reverse(ctx.lib.items[t].rating_count));
+    popular.sort_by_key(|t| std::cmp::Reverse(ctx.lib.items[t].rating_count.get()));
     query::sort(ctx, &mut albums, "year:desc");
     vec![
         Hub::new("artist.mostplayedtracks", "artist.mostplayedtracks", "track", "Most Played", format!("{base}&type=10&sort=viewCount:desc&viewCount>=10"), played),
@@ -482,7 +490,7 @@ pub fn similar(ctx: &Ctx, i: &Item) -> Vec<Id> {
     const WEIGHTS: &[(u16, f64)] = &[(tag::COLLECTION, 6.0), (tag::DIRECTOR, 3.0), (tag::SIMILAR, 3.0), (tag::STYLE, 1.5), (tag::WRITER, 2.0), (tag::ROLE, 1.5), (tag::GENRE, 1.0)];
     let mut wanted: rustc_hash::FxHashMap<Id, f64> = Default::default();
     for (kind, weight) in WEIGHTS {
-        for (_, t) in ctx.lib.tags_of(i, *kind) {
+        for t in ctx.lib.tagged(i, *kind) {
             wanted.insert(t.id, *weight);
         }
     }
@@ -494,7 +502,7 @@ pub fn similar(ctx: &Ctx, i: &Item) -> Vec<Id> {
         .filter(|id| **id != i.id)
         .filter_map(|id| {
             let other = &ctx.lib.items[id];
-            let score: f64 = other.tags.iter().filter_map(|t| wanted.get(&t.tag)).sum();
+            let score: f64 = other.tag_ids().filter_map(|t| wanted.get(&t)).sum();
             let near = 1.0 / (1.0 + (other.year.unwrap_or(0) - year).abs() as f64 / 10.0);
             (score >= 2.0).then_some((score + near, *id))
         })
@@ -517,7 +525,7 @@ pub fn related(ctx: &Ctx, i: &Item) -> Vec<Hub> {
         out.push(Hub::new(name, context, kind::name(i.kind), title, format!("/library/metadata/{}/similar", i.id), ids));
     }
     let mut seen: FxHashSet<Id> = Default::default();
-    for (_, t) in ctx.lib.tags_of(i, tag::COLLECTION) {
+    for t in ctx.lib.tagged(i, tag::COLLECTION) {
         let Some(c) = ctx.lib.collection_of(t, i.section).filter(|c| seen.insert(c.id)) else { continue };
         let ids: Vec<Id> = ctx.lib.collection_items(c).into_iter().filter(|x| *x != i.id).collect();
         if !ids.is_empty() {

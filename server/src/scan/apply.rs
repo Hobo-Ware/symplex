@@ -90,7 +90,7 @@ pub fn known_files(lib: &Library, section: Id) -> Known {
     let mut known = Known::default();
     for id in section_items(lib, section) {
         let Some(item) = lib.items.get(&id) else { continue };
-        for m in &item.media {
+        for m in &item.media() {
             for p in m.parts.iter().filter(|p| !p.file.is_empty()) {
                 let sidecars = p.streams.iter().filter_map(|s| s.url.strip_prefix("file://")).map(str::to_owned).collect();
                 known.entry(p.file.to_string()).or_default().push(Ref { item: id, part: p.id, size: p.size, stamp: p.updated_at, gone: p.deleted_at.is_some(), sidecars });
@@ -188,7 +188,8 @@ impl Lookup {
         }
         for id in section_items(lib, section.id) {
             let item = &lib.items[&id];
-            let file = item.parts().next().map(|p| &*p.file);
+            let file = item.media().into_iter().flat_map(|m| m.parts).next().map(|p| p.file);
+            let file = file.as_deref();
             match item.kind {
                 kind::MOVIE => {
                     if let Some(t) = file.and_then(|f| movie_of(section, f)) {
@@ -196,7 +197,7 @@ impl Lookup {
                     }
                 }
                 kind::SHOW => {
-                    out.shows.entry((util::words(&item.title).join(" "), item.year)).or_insert(id);
+                    out.shows.entry((util::words(&item.title).join(" "), item.year.get())).or_insert(id);
                 }
                 kind::EPISODE => {
                     let show = lib.grandparent(item).map(|g| g.id);
@@ -249,18 +250,24 @@ impl<'a> Builder<'a> {
     fn breathe(&mut self) {
         self.steps += 1;
         if self.steps.is_multiple_of(100) {
+            let db = &self.app.store.db;
+            RwLockWriteGuard::unlocked(&mut self.lib, || {
+                while db.is_busy() {
+                    std::thread::sleep(crate::db::PAUSE);
+                }
+            });
             RwLockWriteGuard::bump(&mut self.lib);
         }
     }
 
-    fn save(&mut self, item: Item) {
+    fn save(&mut self, item: Full) {
         let id = item.id;
         self.app.store.save(&mut self.lib, item);
         self.out.changed.insert(id);
     }
 
-    fn modify(&mut self, id: Id, f: impl FnOnce(&mut Item)) {
-        let Some(mut item) = self.lib.items.get(&id).cloned() else { return };
+    fn modify(&mut self, id: Id, f: impl FnOnce(&mut Full)) {
+        let Some(mut item) = self.lib.full(id) else { return };
         f(&mut item);
         item.updated_at = self.now;
         self.save(item);
@@ -289,7 +296,7 @@ impl<'a> Builder<'a> {
         &*self.section.agent == PERSONAL_AGENT
     }
 
-    fn item(&mut self, kind: u8, parent: Id, title: &str, seed: &str) -> Item {
+    fn item(&mut self, kind: u8, parent: Id, title: &str, seed: &str) -> Full {
         let id = next(&self.app.store.ids.item);
         let guid = if self.personal() || matches!(kind, crate::model::kind::PHOTO | crate::model::kind::PHOTO_ALBUM) {
             format!("local://{id}")
@@ -297,17 +304,20 @@ impl<'a> Builder<'a> {
             format!("symplex://{}/{}", crate::model::kind::name(kind), util::sha1_hex(seed))
         };
         let sorted = util::default_title_sort(title, &self.section.language);
-        Item {
-            id,
-            section: self.section.id,
-            parent,
-            kind,
-            guid: guid.into(),
-            title: title.into(),
+        Full {
+            item: Item {
+                id,
+                section: self.section.id,
+                parent,
+                kind,
+                guid: guid.into(),
+                title: title.into(),
+                added_at: self.now,
+                created_at: self.now,
+                updated_at: self.now,
+                ..Default::default()
+            },
             title_sort: sorted.into(),
-            added_at: self.now,
-            created_at: self.now,
-            updated_at: self.now,
             ..Default::default()
         }
     }
@@ -333,14 +343,14 @@ impl<'a> Builder<'a> {
         media
     }
 
-    fn attach(&mut self, existing: Option<Id>, files: &[&Fresh], make: impl FnOnce(&mut Self) -> Item) -> Id {
+    fn attach(&mut self, existing: Option<Id>, files: &[&Fresh], make: impl FnOnce(&mut Self) -> Full) -> Id {
         let media = self.media(files);
-        let (mut item, new) = match existing.and_then(|id| self.lib.items.get(&id)) {
-            Some(i) => (i.clone(), false),
+        let (mut item, new) = match existing.and_then(|id| self.lib.full(id)) {
+            Some(i) => (i, false),
             None => (make(self), true),
         };
         item.media.push(media);
-        item.deleted_at = None;
+        item.deleted_at = Maybe::default();
         item.updated_at = self.now;
         let (id, mut above) = (item.id, item.parent);
         if new {
@@ -350,7 +360,7 @@ impl<'a> Builder<'a> {
         while let Some(parent) = self.lib.items.get(&above) {
             let (next, gone) = (parent.parent, parent.deleted_at.is_some());
             if gone {
-                self.modify(above, |p| p.deleted_at = None);
+                self.modify(above, |p| p.deleted_at = Maybe::default());
             }
             above = next;
         }
@@ -364,9 +374,9 @@ impl<'a> Builder<'a> {
         let title = if self.personal() { files[0].stem().to_owned() } else { t.title.clone() };
         let id = self.attach(existing, files, |b| {
             let mut item = b.item(kind::MOVIE, 0, &title, &format!("movie|{key}"));
-            item.year = t.year;
+            item.year = t.year.into();
             item.edition = t.hints.edition.as_str().into();
-            item.index = Some(1);
+            item.index = Some(1).into();
             if let Some(guid) = &t.hints.guid {
                 b.app.store.add_tag(&mut b.lib, &mut item, NewTag::named(tag::GUID, guid));
             }
@@ -375,7 +385,7 @@ impl<'a> Builder<'a> {
         self.lookup.movies.insert(key, id);
     }
 
-    fn container(&mut self, mut item: Item, hint: Option<&str>) -> Id {
+    fn container(&mut self, mut item: Full, hint: Option<&str>) -> Id {
         if let Some(guid) = hint {
             self.app.store.add_tag(&mut self.lib, &mut item, NewTag::named(tag::GUID, guid));
         }
@@ -396,8 +406,8 @@ impl<'a> Builder<'a> {
             Some(id) => id,
             None => {
                 let mut item = self.item(kind::SHOW, 0, &e.show.title, &seed);
-                item.year = e.show.year;
-                item.index = Some(1);
+                item.year = e.show.year.into();
+                item.index = Some(1).into();
                 self.container(item, e.show.hints.guid.as_deref())
             }
         };
@@ -406,7 +416,7 @@ impl<'a> Builder<'a> {
             Some(id) => id,
             None => {
                 let mut item = self.item(kind::SEASON, show, "", &format!("{seed}|{}", e.season));
-                item.index = Some(e.season);
+                item.index = Some(e.season).into();
                 self.container(item, None)
             }
         };
@@ -424,10 +434,10 @@ impl<'a> Builder<'a> {
             };
             self.attach(existing, &[file], |b| {
                 let mut item = b.item(kind::EPISODE, season, &title, &format!("{seed}|{}|{number:?}|{released:?}", e.season));
-                item.index = *number;
-                item.absolute_index = number.filter(|_| e.absolute);
-                item.released = released;
-                item.year = e.date.map(|d| i32::from(d.0));
+                item.index = (*number).into();
+                item.absolute_index = number.filter(|_| e.absolute).into();
+                item.released = released.into();
+                item.year = e.date.map(|d| i32::from(d.0)).into();
                 item
             });
         }
@@ -439,7 +449,7 @@ impl<'a> Builder<'a> {
             Some(id) => id,
             None => {
                 let mut item = self.item(kind::ARTIST, 0, album_artist, &format!("artist|{artist_key}"));
-                item.index = Some(1);
+                item.index = Some(1).into();
                 let id = self.container(item, None);
                 self.lookup.artists.insert(artist_key.clone(), id);
                 id
@@ -451,9 +461,9 @@ impl<'a> Builder<'a> {
             Some(id) => id,
             None => {
                 let mut item = self.item(kind::ALBUM, artist, album_title, &format!("album|{artist_key}|{}", fold(album_title)));
-                item.index = Some(1);
-                item.year = a.year;
-                item.released = a.year.and_then(|y| util::parse_date(&format!("{y:04}-01-01")));
+                item.index = Some(1).into();
+                item.year = a.year.into();
+                item.released = a.year.and_then(|y| util::parse_date(&format!("{y:04}-01-01"))).into();
                 item.studio = a.label.as_str().into();
                 for g in &a.genres {
                     self.app.store.add_tag(&mut self.lib, &mut item, NewTag::named(tag::GENRE, g));
@@ -475,8 +485,8 @@ impl<'a> Builder<'a> {
         let guest = if a.artist.is_empty() || fold(&a.artist) == artist_key { "" } else { &a.artist };
         self.attach(existing, &[file], |b| {
             let mut item = b.item(kind::TRACK, album, title, &format!("track|{artist_key}|{}|{disc}|{number:?}|{}", fold(album_title), fold(title)));
-            item.index = number;
-            item.absolute_index = Some(disc);
+            item.index = number.into();
+            item.absolute_index = Some(disc).into();
             item.original_title = guest.into();
             item
         });
@@ -492,7 +502,7 @@ impl<'a> Builder<'a> {
                 Some(id) => *id,
                 None => {
                     let mut item = self.item(kind::PHOTO_ALBUM, parent, name, &dir);
-                    item.index = Some(1);
+                    item.index = Some(1).into();
                     let id = self.container(item, None);
                     self.lookup.albums.insert(dir.clone(), id);
                     id
@@ -509,9 +519,9 @@ impl<'a> Builder<'a> {
         let offset = if info.taken.is_some() { info.utc_offset } else { tags::local_offset(file.mtime) };
         let id = self.attach(None, &[file], |b| {
             let mut item = b.item(if video { kind::CLIP } else { kind::PHOTO }, album, file.stem(), "");
-            item.index = Some(1);
-            item.released = Some(taken);
-            item.year = jiff::Timestamp::from_second(taken + offset).ok().map(|t| i32::from(t.to_zoned(jiff::tz::TimeZone::UTC).year()));
+            item.index = Some(1).into();
+            item.released = Some(taken).into();
+            item.year = jiff::Timestamp::from_second(taken + offset).ok().map(|t| i32::from(t.to_zoned(jiff::tz::TimeZone::UTC).year())).into();
             item.extra.set("at:createdAtAccuracy", "local");
             item.extra.set("at:createdAtTZOffset", offset.to_string());
             item
@@ -585,7 +595,7 @@ impl<'a> Builder<'a> {
             if !matches!(item.kind, kind::MOVIE | kind::EPISODE) {
                 continue;
             }
-            for p in item.parts() {
+            for p in item.media().iter().flat_map(|m| &m.parts) {
                 if !walk::within(&p.file, folder) {
                     continue;
                 }
@@ -702,7 +712,7 @@ impl<'a> Builder<'a> {
             let same = |old: &String| {
                 let r = &known[old][0];
                 let named = old.rsplit('/').next() == Some(&f.name) || parent_of(old) == f.dir;
-                named && self.lib.items.get(&r.item).is_some_and(|i| i.parts().any(|p| p.id == r.part && *p.hash == *found))
+                named && self.lib.full(r.item).is_some_and(|i| i.parts().any(|p| p.id == r.part && *p.hash == *found))
             };
             let Some(at) = candidates.iter().position(same) else { return true };
             let old = candidates.remove(at);
@@ -758,7 +768,7 @@ impl<'a> Builder<'a> {
                 }
                 m.deleted_at = m.parts.iter().all(|p| p.deleted_at.is_some()).then(|| gone.unwrap_or(0)).filter(|_| gone.is_some());
             }
-            item.deleted_at = gone.filter(|_| item.media.iter().all(|m| m.deleted_at.is_some()));
+            item.deleted_at = gone.filter(|_| item.media.iter().all(|m| m.deleted_at.is_some())).into();
         });
         let mut up = self.lib.items.get(&id).map_or(0, |i| i.parent);
         while let Some(parent) = self.lib.items.get(&up) {
@@ -766,7 +776,7 @@ impl<'a> Builder<'a> {
             let (next_up, was) = (parent.parent, parent.deleted_at.is_some());
             if all != was {
                 let now = self.now;
-                self.modify(up, |p| p.deleted_at = all.then_some(now));
+                self.modify(up, |p| p.deleted_at = all.then_some(now).into());
             }
             up = next_up;
         }
@@ -784,11 +794,11 @@ impl<'a> Builder<'a> {
         let mut emptied: FxHashSet<Id> = Default::default();
         for id in ids {
             let Some(item) = self.lib.items.get(&id) else { continue };
-            if kind::is_playable(item.kind) || !item.media.is_empty() {
-                if !item.media.iter().any(|m| m.parts.iter().any(doomed)) {
+            if kind::is_playable(item.kind) || item.has_media() {
+                if !item.media().iter().any(|m| m.parts.iter().any(doomed)) {
                     continue;
                 }
-                let mut item = item.clone();
+                let mut item = item.full();
                 for m in &mut item.media {
                     m.parts.retain(|p| !doomed(p));
                 }

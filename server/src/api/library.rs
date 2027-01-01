@@ -59,6 +59,9 @@ pub fn with_section_id(el: El, s: &Section) -> El {
     el.a("librarySectionID", s.id).a("librarySectionTitle", s.name.to_string()).a("librarySectionUUID", s.uuid.to_string())
 }
 
+/// Longer answers are printed item by item.
+const LONG_LIST: usize = 200;
+
 pub fn paged(req: &Req, mut el: El, ids: Vec<Id>, view: &View) -> R {
     let total = ids.len();
     let page: Vec<Id> = match req.page() {
@@ -69,9 +72,22 @@ pub fn paged(req: &Req, mut el: El, ids: Vec<Id>, view: &View) -> R {
         }
         None => ids,
     };
-    let items = view.many(page);
-    el.set("size", items.len());
-    el.add_list("Metadata", items);
+    if page.len() > LONG_LIST {
+        let size = page.iter().filter(|id| view.lib.items.contains_key(id)).count();
+        el.set("size", size);
+        let items = page.iter().filter_map(|id| view.lib.items.get(id)).map(|i| {
+            let mut shown = view.item(i);
+            if !req.shows_files {
+                shown.hide_files();
+            }
+            shown
+        });
+        el.add_printed("Metadata", items, req.wants_json);
+    } else {
+        let items = view.many(page);
+        el.set("size", items.len());
+        el.add_list("Metadata", items);
+    }
     let mut r = req.reply(el)?;
     if let Some((start, _)) = req.page() {
         r.headers_mut().insert("X-Plex-Container-Start", start.into());
@@ -465,7 +481,7 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
             paged(req, not_for_sync(section_container(s, Some("By Album"), "album")).a("mixedParents", true), ids, &super::hubs::full_view(&ctx))
         }
         ["arts"] => {
-            let mut list: Vec<&Item> = lib.of_kind(s.id, s.kind).iter().map(|i| &lib.items[i]).filter(|i| s.kind == kind::PHOTO || !i.art.is_empty()).collect();
+            let mut list: Vec<&Item> = lib.of_kind(s.id, s.kind).iter().map(|i| &lib.items[i]).filter(|i| s.kind == kind::PHOTO || !i.without_cast().art.is_empty()).collect();
             if s.kind != kind::MOVIE {
                 list.sort_by_cached_key(|i| util::fold(&i.title));
             }
@@ -598,20 +614,20 @@ fn facets(req: &Req, ctx: &Ctx, s: &Section, field: &str) -> R {
         let mut seen: rustc_hash::FxHashSet<Id> = Default::default();
         let limit = if tag_kind == tag::ROLE { 3 } else { usize::MAX };
         for i in items {
-            seen.extend(lib.tags_of(i, tag_kind).take(limit).map(|(_, t)| t.id));
+            seen.extend(lib.tagged(i, tag_kind).take(limit).map(|t| t.id));
         }
         let mut tags: Vec<&Tag> = seen.iter().filter_map(|t| lib.tags.get(t)).collect();
         tags.sort_by_cached_key(|t| util::fold(&t.name));
         tags.into_iter()
             .map(|t| {
-                let el = facet(s, field, t.id.to_string(), t.name.to_string(), (!t.thumb.is_empty()).then(|| crate::play::shown(&t.thumb)));
+                let el = facet(s, field, t.id.to_string(), t.name.to_string(), Some(t.card().thumb).filter(|a| !a.is_empty()).map(|a| crate::play::shown(&a)));
                 if field == "genre" { el.a("type", "genre") } else { el }
             })
             .collect()
     } else {
         match field {
             "year" | "decade" => {
-                let mut years: Vec<i32> = items.filter_map(|i| i.year).map(|y| if field == "decade" { y - y.rem_euclid(10) } else { y }).collect();
+                let mut years: Vec<i32> = items.filter_map(|i| i.year.get()).map(|y| if field == "decade" { y - y.rem_euclid(10) } else { y }).collect();
                 years.sort_unstable_by(|a, b| b.cmp(a));
                 years.dedup();
                 let suffix = if field == "decade" { "s" } else { "" };
@@ -641,9 +657,9 @@ fn facets(req: &Req, ctx: &Ctx, s: &Section, field: &str) -> R {
                 let mut values: Vec<String> = items
                     .flat_map(|i| {
                         if field == "resolution" {
-                            i.media.iter().filter_map(|m| Some(query::resolution_of(m.height?, m.width?).to_owned())).collect()
+                            i.facts.resolutions.iter().map(|r| (*r).to_owned()).collect::<Vec<String>>()
                         } else {
-                            query::stream_values(i, field)
+                            query::file_values(i, field).iter().map(Str::to_string).collect()
                         }
                     })
                     .collect();
@@ -736,7 +752,7 @@ async fn metadata(app: &Shared, req: &Req, ids: &str, rest: &[&str]) -> R {
     }
 }
 
-fn reviews(lib: &Library, i: &Item) -> Vec<El> {
+fn reviews(lib: &Library, i: &Full) -> Vec<El> {
     let reviews = lib.tags_of(i, tag::REVIEW).map(|(g, t)| {
         let x = |k: &str| g.more().extra.get(k).unwrap_or("").to_owned();
         El::new("Review")
@@ -752,7 +768,8 @@ fn reviews(lib: &Library, i: &Item) -> Vec<El> {
 }
 
 fn detail(app: &App, req: &Req, lib: &Library, view: &View, i: &Item) -> El {
-    let mut el = view.item(i);
+    let i = &i.full();
+    let mut el = view.whole(i);
     if req.flag("checkFiles") {
         for m in el.children_mut("Media").into_iter().flatten() {
             for p in m.children_mut("Part").into_iter().flatten() {
@@ -782,7 +799,7 @@ fn detail(app: &App, req: &Req, lib: &Library, view: &View, i: &Item) -> El {
                 let mut hub = h.el(&inner, count);
                 if req.flag("includeReviews") {
                     for (shown, id) in hub.children_mut("Metadata").into_iter().flatten().zip(&h.ids) {
-                        shown.add_list("Review", reviews(lib, &lib.items[id]));
+                        shown.add_list("Review", reviews(lib, &lib.items[id].full()));
                     }
                 }
                 hub
@@ -831,9 +848,10 @@ fn leaf_kind(k: u8) -> u8 {
 }
 
 fn parent_container(lib: &Library, i: &Item, group: u8) -> El {
-    let grand = lib.parent(i);
+    let (i, grand) = (&i.full(), lib.parent(i).map(Item::full));
+    let grand = grand.as_ref();
     let mut el = media_container();
-    let art = |x: &Item, what: &str, has: &Str| (!has.is_empty()).then(|| render::art_url(x, what));
+    let art = |x: &Full, what: &str, has: &Str| (!has.is_empty()).then(|| render::art_url(x, what));
     el = el.opt(
         "art",
         art(i, "art", &i.art)
@@ -853,12 +871,12 @@ fn parent_container(lib: &Library, i: &Item, group: u8) -> El {
     if let Some(s) = lib.section(i.section) {
         el = with_section_id(el, s);
     }
-    el = el.a("nocache", true).opt("parentIndex", i.index.or(Some(1)));
-    el = el.a("parentTitle", if i.kind == kind::SEASON { String::new() } else { i.title.to_string() }).opt("parentYear", i.year);
+    el = el.a("nocache", true).opt("parentIndex", i.index.get().or(Some(1)));
+    el = el.a("parentTitle", if i.kind == kind::SEASON { String::new() } else { i.title.to_string() }).opt("parentYear", i.year.get());
     el = el.non_empty("summary", &i.summary);
     let theme = art(i, "theme", &i.theme).or_else(|| grand.and_then(|g| art(g, "theme", &g.theme)));
     el = el.opt("theme", theme).opt("thumb", art(i, "thumb", &i.thumb));
-    let title1 = grand.map(render::title_of).or_else(|| lib.section(i.section).map(|s| s.name.to_string())).unwrap_or_default();
+    let title1 = grand.map(|g| render::title_of(g)).or_else(|| lib.section(i.section).map(|s| s.name.to_string())).unwrap_or_default();
     el.a("title1", title1).a("title2", render::title_of(i)).a("viewGroup", kind::name(group)).a("viewMode", view_mode(group))
 }
 
@@ -877,7 +895,7 @@ fn children(req: &Req, lib: &Library, i: &Item) -> R {
     if i.kind == kind::SHOW && i.children.len() > 1 && !req.flag("excludeAllLeaves") {
         let (all, seen) = lib.leaf_counts(req.user.id, i.id);
         let mut d = El::new("Directory").a("leafCount", all);
-        if !i.thumb.is_empty() {
+        if !i.full().thumb.is_empty() {
             d = d.a("thumb", render::art_url(i, "thumb"));
         }
         d = d.a("viewedLeafCount", seen).a("key", format!("/library/metadata/{}/allLeaves", i.id)).a("title", "All episodes");

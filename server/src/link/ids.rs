@@ -26,7 +26,7 @@ impl Ids {
         if !(is_part_of_show && i.guid.starts_with("com.plexapp.agents.")) {
             ids.take(&i.guid);
         }
-        lib.tags_of(i, tag::GUID).for_each(|(_, t)| ids.take(&t.name));
+        lib.tagged(i, tag::GUID).for_each(|t| ids.take(&t.name));
         ids
     }
 
@@ -63,11 +63,11 @@ pub fn reference(lib: &Library, i: &Item) -> Option<Reference> {
         kind::MOVIE | kind::SHOW => (!own.is_empty()).then_some(Reference { kind: i.kind, ids: own, show: None }),
         kind::SEASON => {
             let show = Ids::of(lib, lib.parent(i)?);
-            (!show.is_empty()).then_some(Reference { kind: i.kind, ids: Ids::default(), show: Some((show, i.index?, 0)) })
+            (!show.is_empty()).then_some(Reference { kind: i.kind, ids: Ids::default(), show: Some((show, i.index.get()?, 0)) })
         }
         kind::EPISODE => {
             let show = lib.grandparent(i).map(|s| Ids::of(lib, s)).filter(|s| !s.is_empty());
-            let place = show.and_then(|s| Some((s, lib.parent(i)?.index?, i.index?)));
+            let place = show.and_then(|s| Some((s, lib.parent(i)?.index.get()?, i.index.get()?)));
             (!own.is_empty() || place.is_some()).then_some(Reference { kind: i.kind, ids: own, show: place })
         }
         _ => None,

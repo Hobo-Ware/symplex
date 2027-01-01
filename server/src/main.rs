@@ -11,12 +11,16 @@ mod link;
 mod listen;
 mod logs;
 mod model;
+mod names;
+mod packed;
 mod play;
 mod prefs;
 mod query;
 mod render;
 mod scan;
 mod seed;
+mod shelf;
+mod small;
 mod store;
 mod tls;
 mod tv;
@@ -54,15 +58,25 @@ fn default_data_dir() -> PathBuf {
     if cfg!(target_os = "macos") { home.join("Library/Application Support/SymPlex") } else { home.join(".local/share/symplex") }
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn give_back_memory() {
+    // SAFETY: it only returns free pages of the calling thread to the system.
+    unsafe { libmimalloc_sys::mi_collect(true) }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_multi_thread().enable_all().on_thread_park(give_back_memory).build()?.block_on(serve())
+}
+
+async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
     let data = args.data_dir.unwrap_or_else(default_data_dir);
     logs::start(&data);
+    std::fs::create_dir_all(&data)?;
+    shelf::start(&data);
     let app = app::App::open(&data, args.transcode_dir, &args.path_map)?;
     app.obey_settings();
     let address = SocketAddr::new(args.bind, args.port);
-    let listener = tokio::net::TcpListener::bind(address).await?;
+    let listener = tokio::net::TcpListener::bind(address).await.map_err(|e| cannot_listen(&e, address))?;
     tracing::info!("SymPlex {} is ready on http://localhost:{}", app::PRODUCT_VERSION, args.port);
     edit::announce_setup(&app);
     play::start(&app);
@@ -83,6 +97,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("the database journal was not emptied: {e}");
     }
     Ok(())
+}
+
+fn cannot_listen(e: &std::io::Error, address: SocketAddr) -> String {
+    let port = address.port();
+    match e.kind() {
+        std::io::ErrorKind::AddrInUse => format!("port {port} is in use, most likely by Plex. Stop Plex, or choose another port with --port"),
+        _ => format!("cannot listen on {address}: {e}"),
+    }
 }
 
 async fn stop_signal() {

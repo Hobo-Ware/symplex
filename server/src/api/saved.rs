@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 const LONGEST_KEPT: Duration = Duration::from_secs(60);
 const MOST_KEPT: usize = 256;
 const LARGEST_KEPT: usize = 2 * 1024 * 1024;
+const MOST_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct Answers(Mutex<Kept>);
@@ -18,6 +19,7 @@ pub struct Answers(Mutex<Kept>);
 #[derive(Default)]
 struct Kept {
     version: u64,
+    bytes: usize,
     answers: FxHashMap<String, Answer>,
 }
 
@@ -57,12 +59,15 @@ impl Answers {
         let plain = parts.status == StatusCode::OK && parts.headers.len() == 1;
         if let Some(kind) = parts.headers.get(header::CONTENT_TYPE).filter(|_| plain && body.len() <= LARGEST_KEPT) {
             let mut kept = self.0.lock();
-            if version > kept.version || kept.answers.len() >= MOST_KEPT {
+            if version > kept.version || kept.answers.len() >= MOST_KEPT || kept.bytes + body.len() > MOST_BYTES {
                 kept.answers.clear();
+                kept.bytes = 0;
                 kept.version = kept.version.max(version);
             }
             if version == kept.version {
-                kept.answers.insert(key, Answer { at: Instant::now(), kind: kind.clone(), body: body.clone() });
+                kept.bytes += body.len();
+                let old = kept.answers.insert(key, Answer { at: Instant::now(), kind: kind.clone(), body: body.clone() });
+                kept.bytes -= old.map_or(0, |o| o.body.len());
             }
         }
         Ok(Response::from_parts(parts, body.into()))
@@ -83,6 +88,17 @@ mod tests {
         answers.keep(1, "a".into(), bytes_reply(StatusCode::OK, "application/json", "old")).await.unwrap();
         assert!(answers.find(2, "a").is_none());
         assert!(answers.find(2, "b").is_some());
+    }
+
+    #[tokio::test]
+    async fn answers_stay_within_their_room() {
+        let answers = Answers::default();
+        for n in 0..40 {
+            answers.keep(1, n.to_string(), bytes_reply(StatusCode::OK, "application/json", vec![b' '; 1 << 20])).await.unwrap();
+            answers.keep(1, n.to_string(), bytes_reply(StatusCode::OK, "application/json", vec![b' '; 1 << 20])).await.unwrap();
+        }
+        let kept = answers.0.lock();
+        assert!(kept.bytes <= MOST_BYTES && kept.bytes == kept.answers.values().map(|a| a.body.len()).sum::<usize>());
     }
 
     #[tokio::test]

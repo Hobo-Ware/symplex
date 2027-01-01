@@ -404,8 +404,8 @@ fn poster(lib: &Library, id: Id) -> Option<Id> {
         kind::TRACK => lib.parent(item),
         _ => None,
     };
-    let shown = upper.filter(|u| !u.thumb.is_empty()).unwrap_or(item);
-    (!shown.thumb.is_empty()).then_some(shown.id)
+    let shown = upper.filter(|u| !u.full().thumb.is_empty()).unwrap_or(item);
+    (!shown.full().thumb.is_empty()).then_some(shown.id)
 }
 
 pub async fn composite(app: &Shared, req: &Req, owner: &str, id: &str) -> R {

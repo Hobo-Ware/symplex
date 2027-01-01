@@ -320,7 +320,7 @@ pub async fn convert(app: &Shared, running: &Running, player: IpAddr, file: &Fil
 pub async fn picture(app: &Shared, item: u32, own: Option<&Path>, method: &Method) -> Response {
     let source = {
         let lib = app.store.lib.read();
-        lib.items.get(&item).and_then(|i| crate::api::resolve(app, i, crate::api::stored_url(i, "thumb")))
+        lib.full(item).and_then(|i| crate::api::resolve(app, &i, crate::api::stored_url(&i, "thumb")))
     };
     let Ok(_turn) = DECODING.acquire().await else { return empty(StatusCode::SERVICE_UNAVAILABLE) };
     let large = own.is_some();

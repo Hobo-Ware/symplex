@@ -43,7 +43,7 @@ pub fn known(name: &str) -> bool {
     collection(name).is_some() || single(name).is_some()
 }
 
-fn slot<'a>(i: &'a mut Item, field: &str) -> &'a mut Str {
+fn slot<'a>(i: &'a mut Full, field: &str) -> &'a mut Str {
     match field {
         "art" => &mut i.art,
         "banner" => &mut i.banner,
@@ -96,7 +96,7 @@ async fn download(app: &App, url: &str) -> Result<Vec<u8>, Fail> {
 
 fn choose(app: &App, req: &Req, id: Id, element: Element, url: &str) -> Result<(), Fail> {
     let mut lib = app.store.lib.write();
-    let mut item = editable(&lib, req, id)?.clone();
+    let mut item = editable(&lib, req, id)?.full();
     *slot(&mut item, element.field) = url.into();
     item.updated_at = util::now();
     if !url.is_empty() {
@@ -159,7 +159,8 @@ pub async fn file(app: &Shared, req: &Req, id: Id) -> R {
     let source = {
         let lib = app.store.lib.read();
         let item = visible_item(&lib, req, id)?;
-        let listed = || ELEMENTS.iter().any(|e| *crate::api::stored_url(item, e.2) == *url);
+        let full = item.full();
+        let listed = || ELEMENTS.iter().any(|e| *crate::api::stored_url(&full, e.2) == *url);
         if !(stored(url) || (web(url) && (req.user.admin || listed()))) {
             return Err(Fail::BAD);
         }

@@ -1,4 +1,4 @@
-use crate::db::{self, Writer};
+use crate::db::{self, Changed, Writer};
 use crate::model::*;
 use crate::util;
 use parking_lot::RwLock;
@@ -8,9 +8,8 @@ pub fn tag_lookup_key(name: &str) -> Str {
     name.to_lowercase().into()
 }
 
-pub fn sort_key(i: &Item) -> Str {
-    let base = if i.title_sort.is_empty() { &i.title } else { &i.title_sort };
-    util::fold(base).trim_start_matches(|c: char| !c.is_alphanumeric()).to_owned().into()
+pub fn sort_key(i: &Full) -> Str {
+    util::fold(i.sort_title()).trim_start_matches(|c: char| !c.is_alphanumeric()).to_owned().into()
 }
 
 pub fn search_key(i: &Item) -> Str {
@@ -19,6 +18,9 @@ pub fn search_key(i: &Item) -> Str {
 
 /// More levels than any library has; it only bounds the search for loops.
 const DEEPEST: usize = 64;
+
+/// Written to the scratch file in one go, about 500 KB.
+pub const TAGS_AT_ONCE: usize = 4096;
 
 impl Library {
     pub fn reindex(&mut self) {
@@ -37,7 +39,6 @@ impl Library {
         }
         for i in self.items.values_mut() {
             i.children.clear();
-            i.search_key = search_key(i);
         }
         for id in ids {
             self.index(id);
@@ -68,7 +69,7 @@ impl Library {
         kids.sort_by_key(|k| {
             let i = &self.items[k];
             let disc = i.absolute_index.unwrap_or(0);
-            (i.kind, if i.kind == kind::TRACK { disc } else { 0 }, i.index.unwrap_or(i32::MAX), i.released, *k)
+            (i.kind, if i.kind == kind::TRACK { disc } else { 0 }, i.index.unwrap_or(i32::MAX), i.released.get(), *k)
         });
         if let Some(p) = self.items.get_mut(&parent) {
             p.children = kids;
@@ -77,8 +78,8 @@ impl Library {
 
     fn index(&mut self, id: Id) {
         let Some(i) = self.items.get(&id) else { return };
-        let (section, kind, parent, guid) = (i.section, i.kind, i.parent, i.guid.clone());
-        for m in &i.media {
+        let (section, kind, parent, key, files) = (i.section, i.kind, i.parent, i.guid_key, i.media());
+        for m in &files {
             self.media_owner.insert(m.id, id);
             for p in &m.parts {
                 self.part_owner.insert(p.id, id);
@@ -87,19 +88,15 @@ impl Library {
                 }
             }
         }
-        let collections: Vec<Id> = self.tags_of(i, tag::COLLECTION).map(|(t, _)| t.tag).collect();
+        let collections: Vec<Id> = self.tagged(i, tag::COLLECTION).map(|t| t.id).collect();
         for t in collections {
             self.collected.entry(t).or_default().push(id);
         }
         if section != 0 || kind == kind::PLAYLIST {
             self.by_section.entry((section, kind)).or_default().push(id);
         }
-        if !guid.is_empty() {
-            self.by_guid.entry(guid.clone()).or_default().push(id);
-        }
-        let key = self.guid_key(&guid);
-        if let Some(i) = self.items.get_mut(&id) {
-            i.guid_key = key;
+        if !i.guid.is_empty() {
+            self.by_guid.entry(key).or_default().push(id);
         }
         if parent != 0 {
             if let Some(p) = self.items.get_mut(&parent) {
@@ -110,8 +107,8 @@ impl Library {
 
     fn unindex(&mut self, id: Id) {
         let Some(i) = self.items.get(&id) else { return };
-        let (section, kind, parent, guid) = (i.section, i.kind, i.parent, i.guid.clone());
-        for m in &i.media {
+        let (section, kind, parent, key, files) = (i.section, i.kind, i.parent, i.guid_key, i.media());
+        for m in &files {
             self.media_owner.remove(&m.id);
             for p in &m.parts {
                 self.part_owner.remove(&p.id);
@@ -120,7 +117,7 @@ impl Library {
                 }
             }
         }
-        let tagged: Vec<Id> = i.tags.iter().map(|t| t.tag).collect();
+        let tagged: Vec<Id> = i.tag_ids().collect();
         for t in tagged {
             if let Some(list) = self.collected.get_mut(&t) {
                 list.retain(|x| *x != id);
@@ -129,7 +126,7 @@ impl Library {
         if let Some(list) = self.by_section.get_mut(&(section, kind)) {
             list.retain(|x| *x != id);
         }
-        if let Some(list) = self.by_guid.get_mut(&guid) {
+        if let Some(list) = self.by_guid.get_mut(&key) {
             list.retain(|x| *x != id);
         }
         if let Some(p) = self.items.get_mut(&parent) {
@@ -137,16 +134,24 @@ impl Library {
         }
     }
 
-    pub fn put(&mut self, mut item: Item) {
-        let id = item.id;
-        item.sort_key = sort_key(&item);
-        item.search_key = search_key(&item);
+    pub fn put(&mut self, full: &mut Full) -> Changed {
+        let id = full.id;
+        full.sort_key = sort_key(full);
+        full.search_key = search_key(full);
         self.change += 1;
-        item.changed_at = self.change;
+        full.changed_at = self.change;
+        let mut item = full.pack();
         self.unindex(id);
-        item.children = self.items.get(&id).map(|old| old.children.clone()).unwrap_or_default();
+        item.children.clear();
+        let mut changed = Changed { cast: true, files: true };
+        if let Some(old) = self.items.get_mut(&id) {
+            changed = item.packed.changed_from(&old.packed);
+            changed.files |= item.section != old.section;
+            old.packed.count_as_waste();
+            item.children = std::mem::take(&mut old.children);
+        }
         let (section, kind, parent) = (item.section, item.kind, item.parent);
-        self.items.insert(id, item);
+        self.items.insert(item);
         self.index(id);
         if let Some(mut list) = self.by_section.remove(&(section, kind)) {
             if let Some(at) = list.iter().position(|x| *x == id) {
@@ -159,6 +164,23 @@ impl Library {
         if parent != 0 {
             self.sort_children(parent);
         }
+        if crate::shelf::is_mostly_waste() {
+            self.clean_shelf();
+        }
+        changed
+    }
+
+    pub fn insert_tag(&mut self, tag: Tag) {
+        let id = tag.id;
+        if matches!(tag.kind, tag::ROLE | tag::DIRECTOR | tag::GENRE | tag::PHOTO_TAG) {
+            self.searched.entry(tag.kind).or_default().add(id, &util::words(&tag.name));
+        }
+        self.tags.insert(tag);
+        self.tag_names.add(&self.tags, id);
+    }
+
+    fn clean_shelf(&mut self) {
+        crate::shelf::clean_up(self.items.values_mut().map(|i| i.packed.bulk()).collect());
     }
 
     pub fn remove(&mut self, id: Id) -> Option<Item> {
@@ -166,16 +188,11 @@ impl Library {
         self.change += 1;
         self.extras.remove(&id);
         self.generators.remove(&id);
-        self.items.remove(&id)
+        self.items.remove(&id).inspect(|i| i.packed.count_as_waste())
     }
 
-    pub fn guid_key(&mut self, guid: &str) -> u32 {
-        if let Some(k) = self.guid_keys.get(guid) {
-            return *k;
-        }
-        let k = self.guid_keys.len() as u32 + 1;
-        self.guid_keys.insert(guid.into(), k);
-        k
+    pub fn full(&self, id: Id) -> Option<Full> {
+        self.items.get(&id).map(Item::full)
     }
 
     pub fn section(&self, id: Id) -> Option<&Section> {
@@ -227,12 +244,17 @@ impl Library {
         self.parent(i).and_then(|p| self.items.get(&p.parent))
     }
 
-    pub fn tags_of<'a>(&'a self, i: &'a Item, kind: u16) -> impl Iterator<Item = (&'a Tagging, &'a Tag)> {
+    /// Tags of one kind without what the item says about them, which `tags_of` has.
+    pub fn tagged<'a>(&'a self, i: &'a Item, kind: u16) -> impl Iterator<Item = &'a Tag> {
+        i.tag_ids().filter_map(move |t| self.tags.get(&t).filter(|g| g.kind == kind))
+    }
+
+    pub fn tags_of<'a>(&'a self, i: &'a Full, kind: u16) -> impl Iterator<Item = (&'a Tagging, &'a Tag)> {
         i.tags.iter().filter_map(move |t| self.tags.get(&t.tag).filter(|g| g.kind == kind).map(|g| (t, g)))
     }
 
     pub fn has_tag(&self, i: &Item, kind: u16, name: &str) -> bool {
-        self.tags_of(i, kind).any(|(_, g)| g.name.eq_ignore_ascii_case(name))
+        self.tagged(i, kind).any(|g| g.name.eq_ignore_ascii_case(name))
     }
 
     pub fn collection_tag(&self, c: &Item) -> Option<Id> {
@@ -240,7 +262,7 @@ impl Library {
         if let Some(t) = indexed {
             return Some(t.id);
         }
-        let named = self.tag_index.get(&(tag::COLLECTION, tag_lookup_key(&c.title))).copied();
+        let named = self.tag_names.find(&self.tags, tag::COLLECTION, &c.title);
         named.or_else(|| self.tags.values().find(|t| t.kind == tag::COLLECTION && t.item == Some(c.id)).map(|t| t.id))
     }
 
@@ -254,19 +276,20 @@ impl Library {
         let Some(tag) = self.collection_tag(collection) else { return Vec::new() };
         let mut out: Vec<Id> = self.collected.get(&tag).into_iter().flatten().copied().collect();
         out.retain(|i| self.items.get(i).is_some_and(|i| i.section == collection.section));
-        let custom = collection.extra.get("pr:collectionSort") == Some("2");
-        let by_date = collection.extra.get("pr:collectionSort").unwrap_or("0") == "0";
-        let place = |id: Id| self.items[&id].tags.iter().find(|t| t.tag == tag).map_or(0, |t| t.index);
+        let extra = collection.full().extra;
+        let order = extra.get("pr:collectionSort").unwrap_or("0");
+        if order == "2" {
+            out.sort_by_cached_key(|id| self.hand_sorted_place(&self.items[id], tag));
+            return out;
+        }
         out.sort_by(|a, b| {
-            if custom {
-                place(*a).cmp(&place(*b))
-            } else if by_date {
-                self.items[a].released.cmp(&self.items[b].released).then_with(|| self.compare_titles(*a, *b))
-            } else {
-                self.compare_titles(*a, *b)
-            }
+            if order == "0" { self.items[a].released.get().cmp(&self.items[b].released.get()).then_with(|| self.compare_titles(*a, *b)) } else { self.compare_titles(*a, *b) }
         });
         out
+    }
+
+    pub fn hand_sorted_place(&self, i: &Item, collection: Id) -> i32 {
+        i.full().tags.iter().find(|t| t.tag == collection).map_or(0, |t| t.index)
     }
 
     pub fn sections_for_home(&self) -> impl Iterator<Item = &Section> {
@@ -332,28 +355,26 @@ impl Store {
     }
 
     pub fn tag_id(&self, lib: &mut Library, new: &NewTag) -> Id {
-        let key = (new.kind, tag_lookup_key(new.name));
-        if let Some(id) = lib.tag_index.get(&key).copied() {
-            let stale = lib.tags.get(&id).is_some_and(|t| t.thumb.is_empty() && !new.thumb.is_empty());
+        if let Some(id) = lib.tag_names.find(&lib.tags, new.kind, new.name) {
+            let stale = !new.thumb.is_empty() && lib.tags.get(&id).is_some_and(|t| t.card().thumb.is_empty());
             if stale {
                 let tag = lib.tags.get_mut(&id).expect("indexed tag exists");
-                tag.thumb = new.thumb.into();
+                tag.set_card(&TagCard { thumb: new.thumb.into(), ..tag.card() });
                 let copy = tag.clone();
                 self.db.run(move |t| db::save_tag(t, &copy));
             }
             return id;
         }
-        let tag =
-            Tag { id: next(&self.ids.tag), kind: new.kind, name: new.name.into(), thumb: new.thumb.into(), key: new.key.into(), created_at: util::now(), ..Default::default() };
-        let id = tag.id;
-        lib.tag_index.insert(key, id);
+        let id = next(&self.ids.tag);
+        let mut tag = Tag { id, kind: new.kind, name: new.name.into(), ..Default::default() };
+        tag.set_card(&TagCard { thumb: new.thumb.into(), key: new.key.into(), created_at: util::now(), ..Default::default() });
         let copy = tag.clone();
-        lib.tags.insert(id, tag);
+        lib.insert_tag(tag);
         self.db.run(move |t| db::save_tag(t, &copy));
         id
     }
 
-    pub fn add_tag(&self, lib: &mut Library, item: &mut Item, new: NewTag) {
+    pub fn add_tag(&self, lib: &mut Library, item: &mut Full, new: NewTag) {
         let tag = self.tag_id(lib, &new);
         if item.tags.iter().any(|t| t.tag == tag && *t.text == *new.text) {
             return;
@@ -362,20 +383,27 @@ impl Store {
         item.tags.push(Tagging { id: next(&self.ids.tagging), tag, index, text: new.text.into(), created_at: util::now(), ..Default::default() });
     }
 
-    pub fn clear_tags(&self, lib: &Library, item: &mut Item, kind: u16) {
+    pub fn clear_tags(&self, lib: &Library, item: &mut Full, kind: u16) {
         item.tags.retain(|t| lib.tags.get(&t.tag).is_none_or(|g| g.kind != kind));
     }
 
-    pub fn save(&self, lib: &mut Library, item: Item) {
-        let id = item.id;
-        lib.put(item);
-        let copy = lib.items[&id].clone();
-        self.db.run(move |t| db::save_item(t, &copy));
+    pub fn save(&self, lib: &mut Library, mut item: Full) {
+        let mut changed = lib.put(&mut item);
+        if self.db.lost_a_write() {
+            changed = Changed { cast: true, files: true };
+        }
+        if !changed.cast {
+            item.tags = Vec::new();
+        }
+        if !changed.files {
+            item.media = Vec::new();
+        }
+        self.db.run(move |t| db::save_item(t, &item, changed));
     }
 
-    pub fn update<R>(&self, id: Id, f: impl FnOnce(&mut Library, &mut Item) -> R) -> Option<R> {
+    pub fn update<R>(&self, id: Id, f: impl FnOnce(&mut Library, &mut Full) -> R) -> Option<R> {
         let mut lib = self.lib.write();
-        let mut item = lib.items.get(&id)?.clone();
+        let mut item = lib.full(id)?;
         let out = f(&mut lib, &mut item);
         self.save(&mut lib, item);
         Some(out)
@@ -431,14 +459,14 @@ impl Store {
             kind: i.kind,
             section: (i.section != 0).then_some(i.section),
             grandparent_title: g.map(|g| g.title.clone()).unwrap_or_default(),
-            parent_index: p.and_then(|p| p.index),
+            parent_index: p.and_then(|p| p.index.get()),
             parent_title: p.map(|p| p.title.clone()).unwrap_or_default(),
-            index: i.index,
+            index: i.index.get(),
             title: i.title.clone(),
-            thumb: i.thumb.clone(),
+            thumb: i.full().thumb,
             viewed_at: at,
             grandparent_guid: g.map(|g| g.guid.clone()).unwrap_or_default(),
-            released: i.released,
+            released: i.released.get(),
             device,
             view_type,
         };
@@ -455,10 +483,74 @@ mod tests {
     fn items_inside_themselves_are_set_free() {
         let mut lib = Library::default();
         for (id, parent) in [(1, 3), (2, 1), (3, 2), (4, 1), (5, 5), (6, 0), (7, 6)] {
-            lib.items.insert(id, Item { id, parent, section: 1, kind: kind::PHOTO_ALBUM, ..Default::default() });
+            lib.items.insert(Item { id, parent, section: 1, kind: kind::PHOTO_ALBUM, ..Default::default() });
         }
         lib.reindex();
         assert!(lib.items.keys().all(|id| !lib.is_own_ancestor(*id)));
         assert_eq!((lib.items[&7].parent, lib.items[&4].parent, lib.items[&5].parent), (6, 1, 0));
+    }
+
+    fn film() -> Full {
+        let stream = Stream { id: 1, kind: 1, codec: "hevc".into(), ..Default::default() };
+        let part = Part { id: 1, file: "/films/a.mkv".into(), size: 5, streams: vec![stream], ..Default::default() };
+        Full {
+            item: Item { id: 1, kind: kind::MOVIE, section: 1, title: "Alien".into(), guid: "plex://movie/1".into(), ..Default::default() },
+            tags: vec![Tagging { id: 1, tag: 7, text: "Ripley".into(), created_at: 1, ..Default::default() }],
+            media: vec![Media { id: 1, parts: vec![part], ..Default::default() }],
+            ..Default::default()
+        }
+    }
+
+    fn told(full: &Full) -> String {
+        format!("{} {:?} {:?} {:?}", full.title, full.summary, full.tags, full.media)
+    }
+
+    async fn stored(store: &Store, file: &std::path::Path) -> String {
+        store.db.flush().await;
+        told(&db::load(&db::open(file).unwrap()).unwrap().full(1).unwrap())
+    }
+
+    #[tokio::test]
+    async fn the_database_follows_every_kind_of_change() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("library.db");
+        let store = Store::new(db::open(&file).unwrap()).unwrap();
+        store.lib.write().insert_tag(Tag::with_cards(vec![(Tag { id: 7, kind: tag::ROLE, name: "Sigourney Weaver".into(), ..Default::default() }, TagCard::default())]).remove(0));
+        store.save(&mut store.lib.write(), film());
+        let changes: [fn(&mut Full); 6] = [
+            |f| f.summary = "In space.".into(),
+            |f| f.tags[0].text = "Ellen Ripley".into(),
+            |f| f.media[0].parts[0].streams[0].codec = "av1".into(),
+            |f| f.media[0].parts[0].size = 6,
+            |f| f.tags.clear(),
+            |f| f.media.clear(),
+        ];
+        for change in changes {
+            store.update(1, |_, f| change(f));
+            let here = told(&store.lib.read().full(1).unwrap());
+            assert_eq!(stored(&store, &file).await, here);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_next_save_repairs_what_a_failed_one_left_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("library.db");
+        let store = Store::new(db::open(&file).unwrap()).unwrap();
+        store.save(&mut store.lib.write(), film());
+        let before = stored(&store, &file).await;
+        assert!(!store.db.lost_a_write());
+
+        store.db.run(|t| {
+            t.execute("DELETE FROM taggings", [])?;
+            t.execute("INSERT INTO no_such_table VALUES (1)", []).map(drop)
+        });
+        assert_eq!(stored(&store, &file).await, before);
+        assert!(store.db.lost_a_write());
+
+        store.db.run(|t| t.execute("DELETE FROM taggings", []).map(drop));
+        assert_ne!(stored(&store, &file).await, before);
+        store.update(1, |_, f| f.title = "Alien".into());
+        assert_eq!(stored(&store, &file).await, before);
     }
 }

@@ -44,6 +44,8 @@ struct Group {
     key: &'static str,
     many: Many,
     items: Vec<El>,
+    /// More items, already printed.
+    printed: String,
 }
 
 #[derive(Clone, Debug)]
@@ -109,17 +111,40 @@ impl El {
 
     pub fn add_list(&mut self, key: &'static str, items: Vec<El>) {
         if !items.is_empty() {
-            self.groups.push(Group { key, many: Many::List, items });
+            self.groups.push(Group { key, many: Many::List, items, printed: String::new() });
         }
     }
 
     pub fn json_object(mut self, key: &'static str, item: El) -> El {
-        self.groups.push(Group { key, many: Many::One, items: vec![item] });
+        self.groups.push(Group { key, many: Many::One, items: vec![item], printed: String::new() });
         self
     }
 
     pub fn children(&self, key: &str) -> &[El] {
         self.groups.iter().find(|g| g.key == key).map(|g| g.items.as_slice()).unwrap_or(&[])
+    }
+
+    /// For long lists: prints each item at once, as the whole list as elements takes ten times the room.
+    pub fn add_printed(&mut self, key: &'static str, items: impl Iterator<Item = El>, as_json: bool) {
+        let (mut printed, mut count) = (String::new(), 0);
+        for item in items {
+            if as_json {
+                if count > 0 {
+                    printed.push(',');
+                }
+                item.json(&mut printed);
+            } else {
+                item.xml(&mut printed, false);
+            }
+            count += 1;
+        }
+        if count > 0 {
+            self.groups.push(Group { key, many: Many::List, items: Vec::new(), printed });
+        }
+    }
+
+    fn room(&self) -> usize {
+        4096 + self.groups.iter().map(|g| g.printed.len()).sum::<usize>()
     }
 
     /// Leaves out where files are stored.
@@ -138,7 +163,7 @@ impl El {
     }
 
     pub fn to_json(&self) -> String {
-        let mut o = String::with_capacity(4096);
+        let mut o = String::with_capacity(self.room());
         o.push_str("{\"");
         o.push_str(self.tag);
         o.push_str("\":");
@@ -181,13 +206,14 @@ impl El {
                 }
                 el.json(o);
             }
+            o.push_str(&g.printed);
             o.push(']');
         }
         o.push('}');
     }
 
     pub fn to_xml(&self) -> String {
-        let mut o = String::with_capacity(4096);
+        let mut o = String::with_capacity(self.room());
         o.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         self.xml(&mut o, true);
         o
@@ -222,6 +248,7 @@ impl El {
             for el in &g.items {
                 el.xml(o, false);
             }
+            o.push_str(&g.printed);
         }
         o.push_str("</");
         o.push_str(self.tag);
@@ -298,6 +325,18 @@ mod tests {
     #[test]
     fn json_uses_real_types() {
         assert_eq!(sample().to_json(), r#"{"MediaContainer":{"size":1,"allowSync":true,"Metadata":[{"title":"Amélie \"A\" & <b>","rating":8.0,"fps":24.0}],"Meta":{"x":1}}}"#);
+    }
+
+    #[test]
+    fn printed_items_read_the_same() {
+        let items = || ["a", "b", "ü"].into_iter().map(|t| El::new("Video").a("title", t).list("Genre", vec![El::new("Genre").a("tag", "x")]));
+        let plain = El::container().list("Metadata", items().collect());
+        for json in [true, false] {
+            let mut printed = El::container();
+            printed.add_printed("Metadata", items(), json);
+            let text = |el: &El| if json { el.to_json() } else { el.to_xml() };
+            assert_eq!(text(&printed), text(&plain));
+        }
     }
 
     #[test]

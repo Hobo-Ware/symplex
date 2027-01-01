@@ -2,18 +2,18 @@ use super::{UPDATED, announce, items, uri, visible_item};
 use crate::app::{App, Shared};
 use crate::http::{Fail, R, Req, empty};
 use crate::model::*;
-use crate::store::{NewTag, next, tag_lookup_key};
+use crate::store::{NewTag, next};
 use crate::util;
 
 pub fn is_smart(c: &Item) -> bool {
-    c.extra.get("at:smart") == Some("1")
+    c.full().extra.get("at:smart") == Some("1")
 }
 
 pub fn members_at(lib: &Library, account: Id, c: &Item, depth: u8) -> Vec<Id> {
     if !is_smart(c) {
         return lib.collection_items(c);
     }
-    let mut ids = uri::expand(lib, account, c.extra.get("pv:uri").unwrap_or(""), depth);
+    let mut ids = uri::expand(lib, account, c.full().extra.get("pv:uri").unwrap_or(""), depth);
     ids.retain(|id| lib.items.get(id).is_some_and(|i| i.section == c.section && i.kind != kind::COLLECTION));
     ids
 }
@@ -37,18 +37,21 @@ fn start(app: &App, lib: &mut Library, section: Id, title: &str, content: u8, ta
     let language = lib.section(section).map(|s| s.language.to_string()).unwrap_or_default();
     let id = next(&app.store.ids.item);
     let now = util::now();
-    let item = Item {
-        id,
-        section,
-        kind: kind::COLLECTION,
-        guid: format!("collection://{}", uuid::Uuid::new_v4()).into(),
-        title: title.into(),
+    let item = Full {
+        item: Item {
+            id,
+            section,
+            kind: kind::COLLECTION,
+            guid: format!("collection://{}", uuid::Uuid::new_v4()).into(),
+            title: title.into(),
+            index: i32::try_from(tag).ok().into(),
+            rating_count: Some(content.into()).into(),
+            added_at: now,
+            created_at: now,
+            updated_at: now,
+            ..Default::default()
+        },
         title_sort: util::default_title_sort(title, &language).into(),
-        index: i32::try_from(tag).ok(),
-        rating_count: Some(content.into()),
-        added_at: now,
-        created_at: now,
-        updated_at: now,
         ..Default::default()
     };
     app.store.save(lib, item);
@@ -57,10 +60,10 @@ fn start(app: &App, lib: &mut Library, section: Id, title: &str, content: u8, ta
 
 /// Keeps the stored counts and years in step with the members.
 fn refresh(app: &App, lib: &mut Library, id: Id) {
-    let Some(mut c) = lib.items.get(&id).cloned() else { return };
+    let Some(mut c) = lib.full(id) else { return };
     let ids = members(lib, crate::auth::OWNER, &c);
     c.extra.set("at:childCount", ids.len().to_string());
-    let years = || ids.iter().filter_map(|i| lib.items.get(i).and_then(|i| i.year));
+    let years = || ids.iter().filter_map(|i| lib.items.get(i).and_then(|i| i.year.get()));
     for (key, year) in [("at:maxYear", years().max()), ("at:minYear", years().min())] {
         match year.filter(|_| !is_smart(&c)) {
             Some(y) => c.extra.set(key, y.to_string()),
@@ -79,10 +82,10 @@ fn tagging(app: &App, tag: Id, index: i32) -> Tagging {
 fn add(app: &App, lib: &mut Library, id: Id, ids: Vec<Id>) {
     let Some(c) = lib.items.get(&id) else { return };
     let (section, Some(tag)) = (c.section, lib.collection_tag(c)) else { return };
-    let place = |i: &Id| lib.items.get(i).and_then(|i| i.tags.iter().find(|t| t.tag == tag)).map_or(0, |t| t.index);
+    let place = |i: &Id| lib.items.get(i).map_or(0, |i| lib.hand_sorted_place(i, tag));
     let mut last = lib.collection_items(c).iter().map(place).max().unwrap_or(0);
     for member in ids {
-        let Some(mut item) = lib.items.get(&member).cloned() else { continue };
+        let Some(mut item) = lib.full(member) else { continue };
         if item.section != section || item.kind == kind::COLLECTION || item.tags.iter().any(|t| t.tag == tag) {
             continue;
         }
@@ -100,7 +103,7 @@ pub fn release(app: &App, lib: &mut Library, c: &Item) {
         return;
     }
     for member in lib.collection_items(c) {
-        let Some(mut item) = lib.items.get(&member).cloned() else { continue };
+        let Some(mut item) = lib.full(member) else { continue };
         item.tags.retain(|t| t.tag != tag);
         app.store.save(lib, item);
     }
@@ -126,28 +129,27 @@ pub fn sync(app: &App, lib: &mut Library, section: Id, before: &[Id], after: &[I
 }
 
 /// A renamed collection takes its tag, and so its members, along.
-pub fn rename(app: &App, lib: &mut Library, c: &mut Item) {
+pub fn rename(app: &App, lib: &mut Library, c: &mut Full) {
     let Some(old) = lib.collection_tag(c) else { return };
-    let key = (tag::COLLECTION, tag_lookup_key(&c.title));
     let shared = lib.items.values().any(|o| o.id != c.id && o.kind == kind::COLLECTION && lib.collection_tag(o) == Some(old));
-    let taken = lib.tag_index.get(&key).copied().filter(|t| *t != old);
+    let taken = lib.tag_names.find(&lib.tags, tag::COLLECTION, &c.title).filter(|t| *t != old);
     if !shared && taken.is_none() {
+        let Some(former) = lib.tags.get(&old).map(|t| t.name.clone()) else { return };
+        lib.tag_names.remove(&lib.tags, tag::COLLECTION, &former);
         let Some(tag) = lib.tags.get_mut(&old) else { return };
-        let former = tag_lookup_key(&tag.name);
         tag.name = c.title.clone();
         let copy = tag.clone();
-        lib.tag_index.remove(&(tag::COLLECTION, former));
-        lib.tag_index.insert(key, old);
+        lib.tag_names.add(&lib.tags, old);
         app.store.db.run(move |t| crate::db::save_tag(t, &copy));
         return;
     }
     let new = app.store.tag_id(lib, &NewTag::named(tag::COLLECTION, &c.title));
     for member in lib.collection_items(c) {
-        let Some(mut item) = lib.items.get(&member).cloned() else { continue };
+        let Some(mut item) = lib.full(member) else { continue };
         item.tags.iter_mut().filter(|t| t.tag == old).for_each(|t| t.tag = new);
         app.store.save(lib, item);
     }
-    c.index = i32::try_from(new).ok();
+    c.index = i32::try_from(new).ok().into();
 }
 
 pub fn create(app: &Shared, req: &Req) -> R {
@@ -165,8 +167,8 @@ pub fn create(app: &Shared, req: &Req) -> R {
     let id = start(app, &mut lib, section, title, content, None);
     match source {
         Some(source) if smart => {
-            let mut c = lib.items[&id].clone();
-            c.rating_count = Some(i64::from(content) + 100);
+            let mut c = lib.items[&id].full();
+            c.rating_count = Some(i64::from(content) + 100).into();
             c.extra.set("at:smart", "1");
             c.extra.set("pv:uri", source);
             app.store.save(&mut lib, c);
@@ -186,7 +188,7 @@ pub fn add_items(app: &Shared, req: &Req, id: Id) -> R {
     req.admin()?;
     let source = req.need("uri")?;
     let mut lib = app.store.lib.write();
-    let mut c = collection(&lib, req, id)?.clone();
+    let mut c = collection(&lib, req, id)?.full();
     if is_smart(&c) {
         if !uri::address(source).is_some_and(|(path, _)| path.starts_with("/library/sections/")) {
             return Err(Fail::BAD);
@@ -206,7 +208,7 @@ pub fn remove_item(app: &Shared, req: &Req, id: Id, member: Id) -> R {
     let mut lib = app.store.lib.write();
     let c = collection(&lib, req, id)?;
     let tag = lib.collection_tag(c);
-    if let Some(mut item) = lib.items.get(&member).filter(|_| !is_smart(c)).cloned() {
+    if let Some(mut item) = lib.full(member).filter(|_| !is_smart(c)) {
         if item.tags.iter().any(|t| Some(t.tag) == tag) {
             item.tags.retain(|t| Some(t.tag) != tag);
             app.store.save(&mut lib, item);
@@ -235,14 +237,14 @@ pub fn move_item(app: &Shared, req: &Req, id: Id, member: Id) -> R {
     req.admin()?;
     let after = req.get("after").filter(|a| !a.is_empty()).map(|a| a.parse::<Id>().map_err(|_| Fail::BAD)).transpose()?;
     let mut lib = app.store.lib.write();
-    let mut c = collection(&lib, req, id)?.clone();
+    let mut c = collection(&lib, req, id)?.full();
     if is_smart(&c) {
         return Err(Fail::BAD);
     }
     let tag = lib.collection_tag(&c).ok_or(Fail::MISSING)?;
     let order = moved(lib.collection_items(&c), member, after).ok_or(Fail::MISSING)?;
     for (n, member) in order.iter().enumerate() {
-        let Some(mut item) = lib.items.get(member).cloned() else { continue };
+        let Some(mut item) = lib.full(*member) else { continue };
         item.tags.iter_mut().filter(|t| t.tag == tag).for_each(|t| t.index = (n as i32 + 1) * 10);
         app.store.save(&mut lib, item);
     }
@@ -266,7 +268,7 @@ pub async fn composite(app: &Shared, req: &Req, id: Id) -> R {
     let shown = {
         let lib = app.store.lib.read();
         let c = collection(&lib, req, id)?;
-        if c.thumb.is_empty() { *members(&lib, req.user.id, c).first().ok_or(Fail::MISSING)? } else { id }
+        if c.full().thumb.is_empty() { *members(&lib, req.user.id, c).first().ok_or(Fail::MISSING)? } else { id }
     };
     crate::api::item_image(app, req, shown, "thumb", None).await
 }

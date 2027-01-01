@@ -25,13 +25,13 @@ fn own_files(app: &App, lib: &Library, doomed: &HashSet<Id>) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut shared: HashSet<String> = HashSet::new();
     for i in lib.items.values() {
-        for m in i.media.iter().filter(|m| !doomed.contains(&m.id)) {
+        for m in i.media().iter().filter(|m| !doomed.contains(&m.id)) {
             shared.extend(files_of(m));
         }
     }
     for i in lib.items.values() {
         let Some(section) = lib.section(i.section) else { continue };
-        for m in i.media.iter().filter(|m| doomed.contains(&m.id)) {
+        for m in i.media().iter().filter(|m| doomed.contains(&m.id)) {
             for file in files_of(m) {
                 if shared.contains(&file) || !section.locations.iter().any(|l| under(&l.path, &file)) {
                     continue;
@@ -68,7 +68,7 @@ fn family(lib: &Library, id: Id, out: &mut Vec<Id>) {
 }
 
 pub fn remove_with_empty_parents(app: &App, lib: &mut Library, id: Id) {
-    let Some(item) = lib.items.get(&id).cloned() else { return };
+    let Some(item) = lib.full(id) else { return };
     if item.kind == kind::COLLECTION {
         super::collections::release(app, lib, &item);
     }
@@ -80,8 +80,7 @@ pub fn remove_with_empty_parents(app: &App, lib: &mut Library, id: Id) {
     }
     app.store.delete(lib, id);
     announce(app, &item, REMOVED);
-    let hollow =
-        lib.items.get(&item.parent).is_some_and(|p| p.children.is_empty() && p.media.is_empty() && matches!(p.kind, kind::SHOW | kind::SEASON | kind::ARTIST | kind::ALBUM));
+    let hollow = lib.items.get(&item.parent).is_some_and(|p| p.children.is_empty() && !p.has_media() && matches!(p.kind, kind::SHOW | kind::SEASON | kind::ARTIST | kind::ALBUM));
     if hollow {
         remove_with_empty_parents(app, lib, item.parent);
     }
@@ -99,7 +98,7 @@ pub async fn delete(app: &Shared, req: &Req, ids: &[Id]) -> R {
         for id in &targets {
             family(&lib, *id, &mut all);
         }
-        let media: HashSet<Id> = all.iter().filter_map(|i| lib.items.get(i)).flat_map(|i| i.media.iter().map(|m| m.id)).collect();
+        let media: HashSet<Id> = all.iter().filter_map(|i| lib.items.get(i)).flat_map(|i| i.media().into_iter().map(|m| m.id)).collect();
         if !media.is_empty() && !app.prefs.flag("allowMediaDeletion") {
             return Err(Fail::BAD);
         }
@@ -126,7 +125,7 @@ pub async fn delete_media(app: &Shared, req: &Req, id: Id, media: Id) -> R {
     let files = {
         let lib = app.store.lib.read();
         let i = visible_item(&lib, req, id)?;
-        if !i.media.iter().any(|m| m.id == media) {
+        if !i.media().iter().any(|m| m.id == media) {
             return Err(Fail::MISSING);
         }
         if !app.prefs.flag("allowMediaDeletion") {
@@ -136,7 +135,7 @@ pub async fn delete_media(app: &Shared, req: &Req, id: Id, media: Id) -> R {
     };
     remove_files(files).await?;
     let mut lib = app.store.lib.write();
-    let mut item = lib.items.get(&id).cloned().ok_or(Fail::MISSING)?;
+    let mut item = lib.full(id).ok_or(Fail::MISSING)?;
     item.media.retain(|m| m.id != media);
     if item.media.is_empty() {
         remove_with_empty_parents(app, &mut lib, id);
@@ -171,9 +170,9 @@ fn move_extras(app: &App, lib: &mut Library, into: Id, from: Id) {
 
 /// Moves everything `from` holds into `into` and drops `from`.
 fn absorb(app: &App, lib: &mut Library, into: Id, from: Id) {
-    let Some(mut source) = lib.items.get(&from).cloned() else { return };
+    let Some(mut source) = lib.full(from) else { return };
     for child in source.children.clone() {
-        let Some(mut moved) = lib.items.get(&child).cloned() else { continue };
+        let Some(mut moved) = lib.full(child) else { continue };
         let twin = lib.items.get(&into).and_then(|t| t.children.iter().copied().find(|c| lib.items.get(c).is_some_and(|c| same_place(c, &moved))));
         match twin {
             Some(twin) => absorb(app, lib, twin, child),
@@ -186,12 +185,12 @@ fn absorb(app: &App, lib: &mut Library, into: Id, from: Id) {
     let media = std::mem::take(&mut source.media);
     source.children.clear();
     app.store.save(lib, source);
-    if let Some(mut target) = lib.items.get(&into).cloned() {
+    if let Some(mut target) = lib.full(into) {
         target.media.extend(media);
         target.updated_at = util::now();
         app.store.save(lib, target);
     }
-    if let Some(gone) = lib.items.get(&from).cloned() {
+    if let Some(gone) = lib.full(from) {
         move_extras(app, lib, into, from);
         app.store.delete(lib, from);
         announce(app, &gone, REMOVED);
@@ -237,7 +236,7 @@ pub async fn split(app: &Shared, req: &Req, id: Id) -> R {
     req.admin()?;
     let bundles = {
         let mut lib = app.store.lib.write();
-        let mut original = visible_item(&lib, req, id)?.clone();
+        let mut original = visible_item(&lib, req, id)?.full();
         if original.media.len() < 2 {
             return empty();
         }
@@ -273,7 +272,7 @@ pub fn set_prefs(app: &Shared, req: &Req, ids: &[Id]) -> R {
     let mut lib = app.store.lib.write();
     let mut found = false;
     for id in ids {
-        let Ok(mut item) = visible_item(&lib, req, *id).cloned() else { continue };
+        let Ok(mut item) = visible_item(&lib, req, *id).map(Item::full) else { continue };
         found = true;
         let known = crate::api::item_definitions(item.kind);
         for (name, value) in &changes {

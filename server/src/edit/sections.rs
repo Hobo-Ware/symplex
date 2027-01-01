@@ -166,9 +166,9 @@ pub fn empty_trash(app: &Shared, req: &Req, id: Id) -> R {
     let mut lib = app.store.lib.write();
     lib.section(id).filter(|s| req.user.can_see(s.id)).ok_or(Fail::MISSING)?;
     let trashed = |m: &Media| m.deleted_at.is_some() || m.parts.iter().any(|p| p.deleted_at.is_some());
-    let stale: Vec<Id> = lib.items.values().filter(|i| i.section == id && (i.deleted_at.is_some() || i.media.iter().any(trashed))).map(|i| i.id).collect();
+    let stale: Vec<Id> = lib.items.values().filter(|i| i.section == id && (i.deleted_at.is_some() || i.media().iter().any(trashed))).map(|i| i.id).collect();
     for item in stale {
-        let Some(mut i) = lib.items.get(&item).cloned() else { continue };
+        let Some(mut i) = lib.full(item) else { continue };
         let had_media = !i.media.is_empty();
         for m in &mut i.media {
             m.parts.retain(|p| p.deleted_at.is_none());
@@ -228,7 +228,7 @@ pub fn optimize(app: &Shared, req: &Req) -> R {
 fn section_parts(app: &Shared, req: &Req, id: Id) -> Result<Vec<String>, Fail> {
     let lib = app.store.lib.read();
     lib.section(id).filter(|s| req.user.can_see(s.id)).ok_or(Fail::MISSING)?;
-    Ok(lib.items.values().filter(|i| i.section == id).flat_map(|i| i.parts()).map(|p| p.hash.to_string()).filter(|h| !h.is_empty()).collect())
+    Ok(lib.items.values().filter(|i| i.section == id).flat_map(|i| i.media()).flat_map(|m| m.parts).map(|p| p.hash.to_string()).filter(|h| !h.is_empty()).collect())
 }
 
 pub async fn delete_previews(app: &Shared, req: &Req, id: Id) -> R {
@@ -248,9 +248,10 @@ pub fn delete_intros(app: &Shared, req: &Req, id: Id) -> R {
     let mut lib = app.store.lib.write();
     lib.section(id).filter(|s| req.user.can_see(s.id)).ok_or(Fail::MISSING)?;
     let intro = |lib: &Library, t: &Tagging| &*t.text == "intro" && lib.tags.get(&t.tag).is_some_and(|g| g.kind == tag::MARKER);
-    let marked: Vec<Id> = lib.items.values().filter(|i| i.section == id && i.tags.iter().any(|t| intro(&lib, t))).map(|i| i.id).collect();
+    let marked: Vec<Id> =
+        lib.items.values().filter(|i| i.section == id && lib.tagged(i, tag::MARKER).next().is_some() && i.full().tags.iter().any(|t| intro(&lib, t))).map(|i| i.id).collect();
     for item in marked {
-        let Some(mut i) = lib.items.get(&item).cloned() else { continue };
+        let Some(mut i) = lib.full(item) else { continue };
         i.tags.retain(|t| !intro(&lib, t));
         app.store.save(&mut lib, i);
     }

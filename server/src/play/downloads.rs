@@ -295,7 +295,7 @@ pub fn add(app: &Shared, req: &Req, queue: u32) -> R {
         let lib = app.store.lib.read();
         for key in &keys {
             let item = ask::item_id(key).and_then(|id| lib.items.get(&id));
-            item.filter(|i| crate::edit::may_see(&lib, i, &req.user) && !i.media.is_empty()).ok_or(Fail::MISSING)?;
+            item.filter(|i| crate::edit::may_see(&lib, i, &req.user) && i.has_media()).ok_or(Fail::MISSING)?;
         }
     }
     let mut added = Vec::new();

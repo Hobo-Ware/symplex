@@ -26,7 +26,7 @@ pub struct Options {
 }
 
 struct Target {
-    item: Item,
+    item: Full,
     language: String,
     agent: String,
     local_assets: bool,
@@ -37,11 +37,11 @@ struct Target {
 
 fn target(app: &App, id: Id) -> Option<Target> {
     let lib = app.store.lib.read();
-    let item = lib.items.get(&id)?.clone();
+    let item = lib.full(id)?;
     let section = lib.section(item.section);
     let language = section.map_or("en", |s| s.language.split(['-', '_']).next().unwrap_or("en"));
     let language = if language.len() == 2 && language != "xn" { language } else { "en" };
-    let first = item.parts().next().or_else(|| lib.leaves(id).first().and_then(|l| lib.items[l].parts().next()));
+    let first = item.parts().next().cloned().or_else(|| lib.leaves(id).first().and_then(|l| lib.items[l].media().into_iter().flat_map(|m| m.parts).next()));
     Some(Target {
         language: language.to_owned(),
         agent: section.map(|s| s.agent.to_string()).unwrap_or_default(),
@@ -58,7 +58,7 @@ impl Target {
     }
 
     fn query(&self, fresh: bool) -> Query {
-        Query { kind: self.item.kind, title: self.item.title.to_string(), year: self.item.year, parent: self.parent_title.clone(), language: self.language.clone(), fresh }
+        Query { kind: self.item.kind, title: self.item.title.to_string(), year: self.item.year.get(), parent: self.parent_title.clone(), language: self.language.clone(), fresh }
     }
 
     fn real_file(&self, app: &App) -> Option<PathBuf> {
@@ -66,7 +66,7 @@ impl Target {
     }
 }
 
-fn known_guids(app: &App, item: &Item) -> Vec<String> {
+fn known_guids(app: &App, item: &Full) -> Vec<String> {
     app.store.lib.read().tags_of(item, tag::GUID).map(|(_, t)| t.name.to_string()).collect()
 }
 
@@ -77,7 +77,7 @@ async fn lookup(app: &App, t: &Target, hints: &[String], options: &Options) -> R
         unmatch(app, t.item.id, options.name.as_deref());
         app.store.update(t.item.id, |_, item| {
             if !item.is_locked("year") {
-                item.year = None;
+                item.year = Maybe::default();
             }
         });
     }
@@ -151,7 +151,7 @@ struct Chosen {
 
 impl Chosen {
     /// `fill` leaves pictures the item already has.
-    fn apply(self, item: &mut Item, fill: bool) {
+    fn apply(self, item: &mut Full, fill: bool) {
         let taken = |locked: bool, current: &Str| locked || fill && !current.is_empty();
         if let Some(kept) = self.thumb.filter(|_| !taken(item.is_locked("thumb"), &item.thumb)) {
             pictures::ultrablur_of(&mut item.extra, &kept.bytes);
@@ -171,7 +171,7 @@ impl Chosen {
     }
 }
 
-async fn first_of(app: &App, item: &Item, folder: &str, sources: impl IntoIterator<Item = String>) -> Option<Kept> {
+async fn first_of(app: &App, item: &Full, folder: &str, sources: impl IntoIterator<Item = String>) -> Option<Kept> {
     for source in sources {
         if let Some(kept) = pictures::keep(app, item.kind, &item.guid, folder, &source).await {
             return Some(kept);
@@ -215,7 +215,7 @@ async fn choose(app: &App, t: &Target, local_poster: Option<String>, local_art: 
 }
 
 /// A frame from the video itself, the last resort for something with no picture.
-async fn frame(app: &App, item: &Item, folder: &str, part_way: &[f64]) -> Option<Kept> {
+async fn frame(app: &App, item: &Full, folder: &str, part_way: &[f64]) -> Option<Kept> {
     let part = item.parts().next()?;
     let shown = if folder == "posters" && item.kind == kind::MOVIE { art::Shown::Poster } else { art::Shown::Whole };
     let seconds = item.media.first()?.duration.unwrap_or(0) as f64 / 1000.0;
@@ -223,7 +223,7 @@ async fn frame(app: &App, item: &Item, folder: &str, part_way: &[f64]) -> Option
     pictures::store(app, item.kind, &item.guid, folder, &format!("frame_{}", util::sha1_hex(&*part.file)), bytes)
 }
 
-async fn embedded(app: &App, item: &Item, file: &Path) -> Option<Kept> {
+async fn embedded(app: &App, item: &Full, file: &Path) -> Option<Kept> {
     let source = file.to_owned();
     let bytes = tokio::task::spawn_blocking(move || tags::cover(&source)).await.ok()??;
     pictures::store(app, item.kind, &item.guid, "posters", &format!("embedded_{}", util::sha1_hex(file.to_string_lossy().as_bytes())), bytes)
@@ -294,11 +294,11 @@ async fn movie(app: &App, t: Target, options: &Options) -> Result<(), Offline> {
 }
 
 /// The provider's episode for one of ours: by number, by air date, or by counting for absolute numbers.
-fn matching<'a>(episodes: &'a [super::Episode], season: i32, item: &Item) -> Option<&'a super::Episode> {
+fn matching<'a>(episodes: &'a [super::Episode], season: i32, item: &Full) -> Option<&'a super::Episode> {
     if let Some(date) = item.released.filter(|_| item.index.is_none()) {
         return episodes.iter().find(|e| e.released == Some(date));
     }
-    let number = item.index?;
+    let number = item.index.get()?;
     let exact = episodes.iter().find(|e| e.season == season && e.number == number);
     exact.or_else(|| item.absolute_index.and_then(|n| episodes.iter().filter(|e| e.season > 0).nth(usize::try_from(n - 1).ok()?)))
 }
@@ -357,9 +357,9 @@ async fn show(app: &App, t: Target, options: &Options) -> Result<(), Offline> {
         let chosen = choose(app, &t, local(POSTER_NAMES), local(ART_NAMES), &details).await;
         save(app, &t, &details, chosen, complete);
     }
-    let seasons: Vec<Item> = {
+    let seasons: Vec<Full> = {
         let lib = app.store.lib.read();
-        lib.items.get(&t.item.id).map(|s| s.children.iter().filter_map(|c| lib.items.get(c).cloned()).collect()).unwrap_or_default()
+        lib.items.get(&t.item.id).map(|s| s.children.iter().filter_map(|c| lib.full(*c)).collect()).unwrap_or_default()
     };
     let again = options.force || options.guid.is_some();
     for season in seasons {
@@ -446,7 +446,8 @@ async fn personal(app: &App, t: Target) -> Result<(), Offline> {
     }
     let cover = thumb.as_ref().map(|k| k.bytes.clone()).or_else(|| {
         let lib = app.store.lib.read();
-        let shown = if t.item.thumb.is_empty() { lib.leaves(t.item.id).first().and_then(|l| lib.items.get(l)) } else { Some(&t.item) }?;
+        let below = if t.item.thumb.is_empty() { Some(lib.full(*lib.leaves(t.item.id).first()?)?) } else { None };
+        let shown = below.as_ref().unwrap_or(&t.item);
         std::fs::read(crate::api::image_path(app, shown, &shown.thumb)?).ok()
     });
     app.store.update(t.item.id, |_, item| {
@@ -458,7 +459,7 @@ async fn personal(app: &App, t: Target) -> Result<(), Offline> {
         }
         item.refreshed_at = util::now();
     });
-    for child in t.item.children {
+    for child in t.item.item.children {
         let wanted = {
             let lib = app.store.lib.read();
             lib.items.get(&child).is_some_and(|c| waiting(&lib, c))
@@ -474,7 +475,7 @@ pub async fn refresh(app: &Shared, id: Id, options: Options) -> Result<(), Offli
     let Some(t) = target(app, id) else { return Ok(()) };
     let extras: Vec<Id> = app.store.lib.read().extras.get(&id).cloned().unwrap_or_default();
     for x in extras {
-        let waiting = app.store.lib.read().items.get(&x).is_some_and(|x| x.section == 0 && x.refreshed_at == 0 && !x.media.is_empty());
+        let waiting = app.store.lib.read().items.get(&x).is_some_and(|x| x.section == 0 && x.refreshed_at == 0 && x.has_media());
         if waiting && let Some(x) = target(app, x) {
             personal(app, x).await?;
         }
@@ -511,8 +512,7 @@ pub fn pending(lib: &Library, section: Id, all: bool) -> Vec<Id> {
         kind::SHOW => &[kind::SHOW],
         _ => &[kind::ARTIST],
     };
-    let extra_waiting =
-        |id: &Id| lib.extras.get(id).is_some_and(|x| x.iter().any(|x| lib.items.get(x).is_some_and(|x| x.section == 0 && x.refreshed_at == 0 && !x.media.is_empty())));
+    let extra_waiting = |id: &Id| lib.extras.get(id).is_some_and(|x| x.iter().any(|x| lib.items.get(x).is_some_and(|x| x.section == 0 && x.refreshed_at == 0 && x.has_media())));
     kinds
         .iter()
         .flat_map(|k| lib.of_kind(section, *k))
@@ -538,11 +538,17 @@ fn forget(app: &App, id: Id, title: Option<&str>) {
         }
         app.store.clear_tags(lib, item, tag::GUID);
         app.store.clear_tags(lib, item, tag::RATING);
-        let locked = ["summary", "tagline", "studio", "contentRating", "originalTitle"].map(|f| item.is_locked(f));
-        for (field, locked) in [&mut item.summary, &mut item.tagline, &mut item.studio, &mut item.content_rating, &mut item.original_title].into_iter().zip(locked) {
+        let locked = ["summary", "tagline", "originalTitle"].map(|f| item.is_locked(f));
+        for (field, locked) in [&mut item.summary, &mut item.tagline, &mut item.item.original_title].into_iter().zip(locked) {
             if !locked {
                 *field = "".into();
             }
+        }
+        if !item.is_locked("studio") {
+            item.studio = Word::default();
+        }
+        if !item.is_locked("contentRating") {
+            item.content_rating = Word::default();
         }
         let locked = ["thumb", "art", "clearLogo"].map(|f| item.is_locked(f));
         for (field, locked) in [&mut item.thumb, &mut item.art, &mut item.clear_logo].into_iter().zip(locked) {
@@ -550,7 +556,7 @@ fn forget(app: &App, id: Id, title: Option<&str>) {
                 *field = "".into();
             }
         }
-        (item.released, item.audience_rating, item.rating) = (None, None, None);
+        (item.released, item.audience_rating, item.rating) = Default::default();
         if let Some(title) = title.filter(|_| !item.is_locked("title")) {
             item.title = title.into();
             item.title_sort = util::default_title_sort(title, "en").into();

@@ -76,7 +76,8 @@ fn describe(app: &App, signal: &Signal) -> Option<(Value, Option<std::path::Path
         payload["rating"] = json!(rating.unwrap_or(-1.0).to_string());
     }
     let top = lib.grandparent(i).unwrap_or(i);
-    let picture = (!top.thumb.is_empty()).then(|| crate::api::image_path(app, top, &top.thumb)).flatten();
+    let thumb = top.full().thumb;
+    let picture = (!thumb.is_empty()).then(|| crate::api::image_path(app, top, &thumb)).flatten();
     Some((payload, picture))
 }
 

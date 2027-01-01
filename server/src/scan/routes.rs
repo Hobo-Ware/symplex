@@ -71,7 +71,7 @@ pub async fn chapter_picture(app: &Shared, media: Id, chapter: usize) -> Option<
     let (file, hash, moments) = {
         let lib = app.store.lib.read();
         let item = lib.media_owner.get(&media).and_then(|i| lib.items.get(i))?;
-        let part = item.media.iter().find(|m| m.id == media)?.parts.first()?;
+        let part = &item.media().into_iter().find(|m| m.id == media)?.parts.into_iter().next()?;
         let chapters: serde_json::Value = serde_json::from_str(part.extra.get("pv:chapters")?).ok()?;
         let chapter = &chapters["Chapters"]["Chapter"][chapter.checked_sub(1)?];
         let start = chapter["start"].as_f64()?;

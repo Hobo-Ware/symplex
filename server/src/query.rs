@@ -1,10 +1,12 @@
-use crate::model::{Id, Item, Library, kind, tag};
+use crate::model::{Id, Item, Library, Str, kind, tag};
 use crate::util;
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
 pub enum Value<'a> {
     Number(Option<f64>),
     Text(&'a str),
+    Long(Str),
     Texts(Vec<String>),
     Tags(u16),
     Flag(bool),
@@ -66,36 +68,17 @@ pub fn resolution_of(height: i32, width: i32) -> &'static str {
     }
 }
 
-fn video_extra<'a>(i: &'a Item, key: &'a str) -> impl Iterator<Item = &'a str> {
-    i.parts().flat_map(|p| &p.streams).filter(|s| s.kind == 1).filter_map(move |s| s.extra.get(key))
-}
-
-pub fn is_hdr(i: &Item) -> bool {
-    video_extra(i, "ma:colorTrc").any(|c| c == "smpte2084" || c == "arib-std-b67")
-}
-
-pub fn stream_values(i: &Item, field: &str) -> Vec<String> {
-    let kind = if field.starts_with("audio") {
-        2
-    } else if field.starts_with("subtitle") {
-        3
-    } else {
-        1
-    };
-    let mut out: Vec<String> = i
-        .parts()
-        .flat_map(|p| &p.streams)
-        .filter(|s| s.kind == kind)
-        .filter_map(|s| match field {
-            "audioLanguage" | "subtitleLanguage" => Some(s.language.to_string()),
-            "audioLayout" => s.extra.get("ma:audioChannelLayout").map(str::to_owned),
-            _ => Some(s.codec.to_string()),
-        })
-        .filter(|s| !s.is_empty())
-        .collect();
-    out.sort();
-    out.dedup();
-    out
+pub fn file_values<'a>(i: &'a Item, field: &str) -> &'a [Str] {
+    let f = &i.facts;
+    match field {
+        "videoCodec" => &f.video_codecs,
+        "audioCodec" => &f.audio_codecs,
+        "subtitleCodec" => &f.subtitle_codecs,
+        "audioLanguage" => &f.audio_languages,
+        "subtitleLanguage" => &f.subtitle_languages,
+        "audioLayout" => &f.audio_layouts,
+        _ => &[],
+    }
 }
 
 impl<'a> Ctx<'a> {
@@ -104,7 +87,7 @@ impl<'a> Ctx<'a> {
         let num = |v: Option<f64>| Value::Number(v);
         let int = |v: Option<i64>| Value::Number(v.map(|x| x as f64));
         if field == "guid" {
-            let external = self.lib.tags_of(i, tag::GUID).map(|(_, t)| t.name.to_string());
+            let external = self.lib.tagged(i, tag::GUID).map(|t| t.name.to_string());
             return Value::Texts(std::iter::once(i.guid.to_string()).chain(external).collect());
         }
         if let Some(k) = tag_field(field) {
@@ -118,17 +101,17 @@ impl<'a> Ctx<'a> {
             "editionTitle" => Value::Text(&i.edition),
             "studio" => Value::Text(&i.studio),
             "contentRating" => Value::Text(&i.content_rating),
-            "summary" => Value::Text(&i.summary),
-            "tagline" => Value::Text(&i.tagline),
+            "summary" => Value::Long(i.without_cast().summary.clone()),
+            "tagline" => Value::Long(i.without_cast().tagline.clone()),
             "year" => int(i.year.map(i64::from)),
             "decade" => int(i.year.map(|y| (y - y.rem_euclid(10)) as i64)),
             "index" => int(i.index.map(i64::from)),
             "absoluteIndex" => int(i.absolute_index.map(i64::from)),
-            "rating" => num(i.rating),
-            "audienceRating" => num(i.audience_rating),
-            "ratingCount" => int(i.rating_count),
-            "duration" => int(i.media.first().and_then(|m| m.duration).or(i.duration)),
-            "originallyAvailableAt" => int(i.released),
+            "rating" => num(i.rating.get()),
+            "audienceRating" => num(i.audience_rating.get()),
+            "ratingCount" => int(i.rating_count.get()),
+            "duration" => int(i.length.get()),
+            "originallyAvailableAt" => int(i.released.get()),
             "addedAt" => int(Some(i.added_at)),
             "updatedAt" => int(Some(i.updated_at)),
             "userRating" => num(w().and_then(|w| w.rating)),
@@ -145,18 +128,20 @@ impl<'a> Ctx<'a> {
             "leafCount" | "mediaCount" => int(Some(self.lib.leaves(i.id).len() as i64)),
             "childCount" => int(Some(i.children.len() as i64)),
             "unmatched" => Value::Flag(i.guid.starts_with("local://") || i.guid.is_empty()),
-            "duplicate" => Value::Flag(i.media.len() > 1),
-            "trash" => Value::Flag(i.deleted_at.is_some() || i.media.iter().any(|m| m.deleted_at.is_some())),
-            "hdr" => Value::Flag(is_hdr(i)),
-            "dovi" => Value::Flag(video_extra(i, "ma:DOVIPresent").any(|v| v == "1")),
-            "hdr10plus" => Value::Flag(video_extra(i, "ma:HDR10Plus").any(|v| v == "1")),
-            "atmos" => Value::Flag(i.parts().flat_map(|p| &p.streams).any(|s| s.extra.get("ma:profile").is_some_and(|p| p.contains("atmos")))),
-            "mediaHeight" => int(i.media.iter().filter_map(|m| m.height).max().map(i64::from)),
-            "mediaSize" => int(i.parts().map(|p| p.size).max()),
-            "mediaBitrate" => num(i.media.iter().filter_map(|m| m.bitrate).max().map(|b| b as f64 / 1000.0)),
-            "resolution" => Value::Texts(i.media.iter().filter_map(|m| Some(resolution_of(m.height?, m.width?).to_owned())).collect()),
-            "videoCodec" | "audioCodec" | "subtitleCodec" | "audioLanguage" | "subtitleLanguage" | "audioLayout" => Value::Texts(stream_values(i, field)),
-            "location" => Value::Texts(i.media.iter().filter_map(|m| m.location).map(|l| l.to_string()).collect()),
+            "duplicate" => Value::Flag(i.facts.copies > 1),
+            "trash" => Value::Flag(i.deleted_at.is_some() || i.facts.trashed),
+            "hdr" => Value::Flag(i.facts.hdr),
+            "dovi" => Value::Flag(i.facts.dolby_vision),
+            "hdr10plus" => Value::Flag(i.facts.hdr10_plus),
+            "atmos" => Value::Flag(i.facts.atmos),
+            "mediaHeight" => int(i.facts.height.map(i64::from)),
+            "mediaSize" => int(i.largest_file()),
+            "mediaBitrate" => num(i.bitrate.map(|b| b as f64 / 1000.0)),
+            "resolution" => Value::Texts(i.facts.resolutions.iter().map(|r| (*r).to_owned()).collect()),
+            "videoCodec" | "audioCodec" | "subtitleCodec" | "audioLanguage" | "subtitleLanguage" | "audioLayout" => {
+                Value::Texts(file_values(i, field).iter().map(Str::to_string).collect())
+            }
+            "location" => Value::Texts(i.facts.locations.iter().map(Id::to_string).collect()),
             "source" => Value::Texts(Vec::new()),
             _ => Value::Number(None),
         }
@@ -388,6 +373,23 @@ pub fn parse_when(v: &str, now: i64) -> Option<f64> {
     Some(whole as f64 + PART_OF_A_SECOND)
 }
 
+fn text_matches(t: &Test, have: &str) -> bool {
+    let lower = util::fold(have);
+    let is_exact_field = t.field == "contentRating";
+    t.values.iter().any(|v| {
+        let v = util::fold(v);
+        match t.op {
+            Op::Is | Op::Not if is_exact_field => lower == v,
+            Op::Is | Op::Not => lower.contains(&v),
+            Op::Exactly | Op::NotExactly => lower == v,
+            Op::AtMost => lower.starts_with(&v),
+            Op::AtLeast => lower.ends_with(&v),
+            Op::Below => lower < v,
+            Op::Above => lower > v,
+        }
+    })
+}
+
 fn run(t: &Test, ctx: &Ctx, i: &Item) -> bool {
     let negative = matches!(t.op, Op::Not | Op::NotExactly);
     match ctx.value(i, &t.field) {
@@ -397,7 +399,7 @@ fn run(t: &Test, ctx: &Ctx, i: &Item) -> bool {
         }
         Value::Tags(k) => {
             let hit = t.values.iter().any(|v| match v.parse::<Id>() {
-                Ok(id) if ctx.lib.tags.get(&id).is_some_and(|g| g.kind == k) => i.tags.iter().any(|g| g.tag == id),
+                Ok(id) if ctx.lib.tags.get(&id).is_some_and(|g| g.kind == k) => i.has_tag_id(id),
                 _ => ctx.lib.has_tag(i, k, v),
             });
             hit != negative
@@ -406,22 +408,8 @@ fn run(t: &Test, ctx: &Ctx, i: &Item) -> bool {
             let hit = t.values.iter().any(|v| have.iter().any(|h| h.eq_ignore_ascii_case(v)));
             hit != negative
         }
-        Value::Text(have) => {
-            let lower = util::fold(have);
-            let is_exact_field = t.field == "contentRating";
-            t.values.iter().any(|v| {
-                let v = util::fold(v);
-                match t.op {
-                    Op::Is | Op::Not if is_exact_field => lower == v,
-                    Op::Is | Op::Not => lower.contains(&v),
-                    Op::Exactly | Op::NotExactly => lower == v,
-                    Op::AtMost => lower.starts_with(&v),
-                    Op::AtLeast => lower.ends_with(&v),
-                    Op::Below => lower < v,
-                    Op::Above => lower > v,
-                }
-            }) != negative
-        }
+        Value::Text(have) => text_matches(t, have) != negative,
+        Value::Long(have) => text_matches(t, &have) != negative,
         Value::Number(have) => {
             let is_date = t.field.ends_with("At");
             let want = |v: &String| if is_date { parse_when(v, ctx.now) } else { v.parse::<f64>().ok() };
@@ -470,13 +458,13 @@ fn parse_sort(s: &str) -> Vec<SortKey> {
 }
 
 #[derive(PartialEq, Debug)]
-enum Key {
+enum Key<'a> {
     Missing,
     Number(f64),
-    Text(String),
+    Text(Cow<'a, str>),
 }
 
-impl Key {
+impl Key<'_> {
     fn order(&self, other: &Key) -> Ordering {
         match (self, other) {
             (Key::Missing, Key::Missing) => Ordering::Equal,
@@ -490,7 +478,7 @@ impl Key {
     }
 }
 
-fn sort_value(ctx: &Ctx, i: &Item, k: &SortKey) -> Key {
+fn sort_value<'a>(ctx: &Ctx<'a>, i: &'a Item, k: &SortKey) -> Key<'a> {
     let target = match &k.level {
         None => Some(i),
         Some(level) => ctx.at_level(i, level),
@@ -503,11 +491,12 @@ fn sort_value(ctx: &Ctx, i: &Item, k: &SortKey) -> Key {
     };
     match ctx.value(target, &k.field) {
         Value::Number(n) => n.map_or(Key::Missing, Key::Number),
-        Value::Text(s) if k.field == "titleSort" => Key::Text(s.to_owned()),
-        Value::Text(s) => Key::Text(util::fold(s)),
+        Value::Text(s) if k.field == "titleSort" => Key::Text(s.into()),
+        Value::Text(s) => Key::Text(util::fold(s).into()),
+        Value::Long(s) => Key::Text(util::fold(&s).into()),
         Value::Flag(b) => Key::Number(b as u8 as f64),
-        Value::Texts(v) => v.into_iter().next().map_or(Key::Missing, Key::Text),
-        Value::Tags(kind) => ctx.lib.tags_of(target, kind).next().map_or(Key::Missing, |(_, t)| Key::Text(util::fold(&t.name))),
+        Value::Texts(v) => v.into_iter().next().map_or(Key::Missing, |s| Key::Text(s.into())),
+        Value::Tags(kind) => ctx.lib.tagged(target, kind).next().map_or(Key::Missing, |t| Key::Text(util::fold(&t.name).into())),
     }
 }
 
@@ -544,27 +533,24 @@ pub fn sort(ctx: &Ctx, ids: &mut Vec<Id>, spec: &str) {
 mod tests {
     use super::*;
     use crate::http::parse_query;
+    use crate::model::Full;
 
     fn library() -> Library {
         let mut lib = Library::default();
         for (id, title, year, rating) in [(1, "Heat", 1995, 8.3), (2, "The Matrix", 1999, 8.7), (3, "Dune", 2021, 7.9)] {
-            lib.items.insert(
+            let item = Item {
                 id,
-                Item {
-                    id,
-                    section: 1,
-                    kind: kind::MOVIE,
-                    guid: format!("local://{id}").into(),
-                    title: title.into(),
-                    title_sort: util::default_title_sort(title, "en").into(),
-                    year: Some(year),
-                    rating: Some(rating),
-                    ..Default::default()
-                },
-            );
-        }
-        for i in lib.items.values_mut() {
-            i.sort_key = crate::store::sort_key(i);
+                section: 1,
+                kind: kind::MOVIE,
+                guid: format!("local://{id}").into(),
+                title: title.into(),
+                year: Some(year).into(),
+                rating: Some(rating).into(),
+                ..Default::default()
+            };
+            let mut full = Full { item, title_sort: util::default_title_sort(title, "en").into(), ..Default::default() };
+            full.sort_key = crate::store::sort_key(&full);
+            lib.items.insert(full.pack());
         }
         lib.reindex();
         lib

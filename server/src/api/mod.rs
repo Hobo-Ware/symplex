@@ -53,6 +53,9 @@ async fn entry(State(app): State<Shared>, ConnectInfo(Peer(peer)): ConnectInfo<P
     let mut response = if request.method() == Method::OPTIONS {
         preflight(request.headers())
     } else {
+        while !request.method().is_safe() && app.store.db.is_busy() {
+            tokio::time::sleep(crate::db::PAUSE).await;
+        }
         match handle(app, peer, request).await {
             Ok(r) => r,
             Err(f) => f.response(),

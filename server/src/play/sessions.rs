@@ -421,7 +421,7 @@ fn entry(app: &Shared, playing: &Playing) -> Option<El> {
     let mut video = View::detail(&lib, playing.account).item(item);
     video.set("viewOffset", playing.time);
     video.set("sessionKey", playing.number.to_string());
-    let mut kbps = item.media.first().and_then(|m| m.bitrate).map_or(0, |b| b / 1000);
+    let mut kbps = item.media().first().and_then(|m| m.bitrate).map_or(0, |b| b / 1000);
     match &conversion {
         Some(session) => {
             kbps = bandwidth(session);

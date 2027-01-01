@@ -191,7 +191,7 @@ fn targets(states: &[(bool, Status)], force: bool) -> Vec<usize> {
     out
 }
 
-fn marker_taggings<'a>(lib: &'a Library, item: &'a Item, marker: Marker) -> impl Iterator<Item = &'a Tagging> {
+fn marker_taggings<'a>(lib: &'a Library, item: &'a Full, marker: Marker) -> impl Iterator<Item = &'a Tagging> {
     lib.tags_of(item, tag::MARKER).map(|(t, _)| t).filter(move |t| *t.text == *marker.text())
 }
 
@@ -207,7 +207,7 @@ fn frame_height(width: Option<i32>, height: Option<i32>) -> usize {
     }
 }
 
-fn video(app: &Shared, lib: &Library, item: &Item, marker: Marker) -> Option<Video> {
+fn video(app: &Shared, lib: &Library, item: &Full, marker: Marker) -> Option<Video> {
     let media = item.media.iter().find(|m| m.deleted_at.is_none() && !m.video_codec.is_empty())?;
     let parts: Vec<&Part> = media.parts.iter().filter(|p| p.deleted_at.is_none() && !p.file.is_empty()).collect();
     let at = if marker == Marker::Intro { 0 } else { parts.len().checked_sub(1)? };
@@ -247,7 +247,7 @@ fn seasons(app: &Shared, marker: Marker, ids: &[Id], cause: Cause, made: &FxHash
     let fits = |i: &Item| i.deleted_at.is_none() && (i.kind == kind::EPISODE || i.kind == kind::MOVIE && marker == Marker::Credits);
     let season = |i: &Item| lib.parent(i).filter(|p| i.kind == kind::EPISODE && p.kind == kind::SEASON).map_or(i.id, |p| p.id);
     let mut wanted: Vec<&Item> = wanted.iter().filter_map(|id| lib.items.get(id)).filter(|i| fits(i) && switched_on(i)).collect();
-    wanted.sort_by_key(|i| (i.section, season(i), i.index, i.id));
+    wanted.sort_by_key(|i| (i.section, season(i), i.index.get(), i.id));
     let asked: FxHashSet<Id> = wanted.iter().map(|i| i.id).collect();
     let mut seen: FxHashSet<Id> = FxHashSet::default();
     wanted
@@ -257,7 +257,7 @@ fn seasons(app: &Shared, marker: Marker, ids: &[Id], cause: Cause, made: &FxHash
             let key = season(i);
             let members = if key == i.id { vec![i.id] } else { lib.items.get(&key)?.children.clone() };
             let of = |id: &Id| {
-                let found = video(app, &lib, lib.items.get(id).filter(|m| fits(m))?, marker)?;
+                let found = video(app, &lib, &lib.items.get(id).filter(|m| fits(m))?.full(), marker)?;
                 Some((asked.contains(id), Video { made: made.get(&record_key(marker, *id)).cloned(), ..found }))
             };
             Some(members.iter().filter_map(of).collect())
@@ -439,7 +439,7 @@ async fn endings(group: &Group, step: impl Fn(&str)) -> Vec<(usize, Vec<Span>)> 
 fn keep(app: &Shared, marker: Marker, video: &Video, found: &[Span], force: bool) -> bool {
     let changed = {
         let mut lib = app.store.lib.write();
-        let Some(mut item) = lib.items.get(&video.id).cloned() else { return false };
+        let Some(mut item) = lib.full(video.id) else { return false };
         let present: Vec<(Id, (i64, i64))> = marker_taggings(&lib, &item, marker).map(|t| (t.id, times(t))).collect();
         let ours = video.made_spans();
         if !force && present.iter().any(|(_, t)| !ours.contains(t)) {
@@ -633,10 +633,10 @@ mod tests {
     fn markers_from_elsewhere_stay_until_forced() {
         let data = tempfile::tempdir().unwrap();
         let app = crate::app::App::open(data.path(), None, &[]).unwrap();
-        app.store.save(&mut app.store.lib.write(), Item { id: 10, kind: kind::EPISODE, section: 1, ..Default::default() });
+        app.store.save(&mut app.store.lib.write(), Full { item: Item { id: 10, kind: kind::EPISODE, section: 1, ..Default::default() }, ..Default::default() });
         let stored = || {
             let lib = app.store.lib.read();
-            marker_taggings(&lib, &lib.items[&10], Marker::Intro).map(times).collect::<Vec<_>>()
+            marker_taggings(&lib, &lib.items[&10].full(), Marker::Intro).map(times).collect::<Vec<_>>()
         };
         let keep = |made: Option<&str>, found: &[(i64, i64)], force| {
             let video = Video {

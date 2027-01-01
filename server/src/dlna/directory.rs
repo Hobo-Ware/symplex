@@ -90,8 +90,8 @@ pub struct Shared<'a> {
     pub only: Option<&'a [Id]>,
 }
 
-fn playable(item: &Item) -> Option<(&Media, &Part)> {
-    let media = item.media.iter().filter(|m| m.deleted_at.is_none());
+fn playable(media: &[Media]) -> Option<(&Media, &Part)> {
+    let media = media.iter().filter(|m| m.deleted_at.is_none());
     media.filter_map(|m| Some((m, m.parts.iter().find(|p| p.deleted_at.is_none() && !p.file.is_empty())?))).next()
 }
 
@@ -109,7 +109,8 @@ impl<'a> Shared<'a> {
     pub fn item(&self, id: Id) -> Option<&'a Item> {
         let item = self.lib.items.get(&id).filter(|i| i.deleted_at.is_none())?;
         self.section(item.section)?;
-        (is_container(item.kind) || (matches!(item.kind, kind::MOVIE | kind::EPISODE | kind::TRACK | kind::PHOTO | kind::CLIP) && playable(item).is_some())).then_some(item)
+        (is_container(item.kind) || (matches!(item.kind, kind::MOVIE | kind::EPISODE | kind::TRACK | kind::PHOTO | kind::CLIP) && playable(&item.media()).is_some()))
+            .then_some(item)
     }
 
     fn items(&self, ids: &[Id]) -> Vec<&'a Item> {
@@ -126,7 +127,7 @@ impl<'a> Shared<'a> {
 
     fn top(&self, section: &Section) -> Vec<&'a Item> {
         let mut all = self.unsorted_top(section);
-        all.sort_by_cached_key(|i| (!is_container(i.kind), util::fold(if i.title_sort.is_empty() { &i.title } else { &i.title_sort })));
+        all.sort_by_cached_key(|i| (!is_container(i.kind), util::fold(i.without_cast().sort_title())));
         all
     }
 
@@ -203,7 +204,7 @@ impl<'a> Shared<'a> {
         let above = |i: &Item| self.lib.items.get(&i.parent);
         let parent = above(item);
         let grandparent = parent.and_then(above);
-        let numbered = |title: &str| match item.index {
+        let numbered = |title: &str| match item.index.get() {
             Some(n) if matches!(item.kind, kind::EPISODE | kind::TRACK) => format!("{n:02}. {title}"),
             Some(n) if item.kind == kind::SEASON && title.is_empty() => format!("Season {n}"),
             _ => title.to_owned(),
@@ -221,7 +222,8 @@ impl<'a> Shared<'a> {
         fn video<'p>(p: &'p Part, name: &str) -> Option<&'p str> {
             p.streams.iter().find(|s| s.kind == 1)?.extra.get(name)
         }
-        let file = playable(item).filter(|_| !is_container(item.kind)).map(|(m, p)| File {
+        let media = item.media();
+        let file = playable(&media).filter(|_| !is_container(item.kind)).map(|(m, p)| File {
             item: item.id,
             part: p.id,
             path: p.file.to_string(),
@@ -242,7 +244,7 @@ impl<'a> Shared<'a> {
             hdr: video(p, "ma:colorTrc").filter(|t| matches!(*t, "smpte2084" | "arib-std-b67")).unwrap_or_default().to_owned(),
         });
         let track = item.kind == kind::TRACK;
-        let pictured = [Some(item), parent, grandparent].into_iter().flatten().find(|i| !i.thumb.is_empty());
+        let pictured = [Some(item), parent, grandparent].into_iter().flatten().find(|i| !i.full().thumb.is_empty());
         Entry {
             object,
             parent: match parent {
@@ -275,7 +277,7 @@ impl<'a> Shared<'a> {
         match &order[1..] {
             "dc:title" => list.sort_by_cached_key(|o| item(o).map(|i| util::fold(&i.title))),
             "dc:date" => list.sort_by_cached_key(|o| item(o).map(|i| i.released.unwrap_or(i.added_at))),
-            _ => list.sort_by_cached_key(|o| item(o).map(|i| i.index)),
+            _ => list.sort_by_cached_key(|o| item(o).map(|i| i.index.get())),
         }
         if order.starts_with('-') {
             list.reverse();

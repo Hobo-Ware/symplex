@@ -60,7 +60,7 @@ pub fn item_definitions(kind: u8) -> &'static [serde_json::Value] {
     LIBRARY_PREFS["item"][kind::name(kind)].as_array().map_or(&[], |a| a)
 }
 
-pub fn item_settings(i: &Item) -> Vec<El> {
+pub fn item_settings(i: &Full) -> Vec<El> {
     item_definitions(i.kind)
         .iter()
         .map(|d| {
@@ -108,7 +108,7 @@ pub fn recently_added(app: &Shared, req: &Req) -> R {
             let i = &lib.items[id];
             let mut el = view.item(i).a("allowSync", true);
             if let Some(p) = lib.parent(i).filter(|_| i.kind == kind::SEASON) {
-                el = el.a("parentSummary", p.summary.to_string());
+                el = el.a("parentSummary", p.full().summary.to_string());
             }
             if let Some(s) = lib.section(i.section) {
                 el = el.a("librarySectionID", s.id).a("librarySectionTitle", s.name.to_string()).a("librarySectionUUID", s.uuid.to_string());
@@ -124,20 +124,21 @@ pub fn recently_added(app: &Shared, req: &Req) -> R {
 }
 
 pub fn tag_el(t: &Tag) -> El {
+    let card = t.card();
     El::new("Directory")
         .a("id", t.id)
         .a("filter", format!("{}={}", query::tag_field_name(t.kind), t.id))
         .a("tag", t.name.to_string())
         .a("tagType", t.kind)
-        .non_empty("tagKey", &t.key)
-        .non_empty("thumb", &crate::play::shown(&t.thumb))
+        .non_empty("tagKey", &card.key)
+        .non_empty("thumb", &crate::play::shown(&card.thumb))
 }
 
 pub fn tags(app: &Shared, req: &Req) -> R {
     let kind: u16 = req.num("type").ok_or(Fail::BAD)?;
     let lib = app.store.lib.read();
     let used: Option<rustc_hash::FxHashSet<Id>> =
-        req.user.sections.as_ref().map(|_| lib.items.values().filter(|i| i.section != 0 && req.user.can_see(i.section)).flat_map(|i| i.tags.iter().map(|t| t.tag)).collect());
+        req.user.sections.as_ref().map(|_| lib.items.values().filter(|i| i.section != 0 && req.user.can_see(i.section)).flat_map(|i| i.tag_ids()).collect());
     let mut found: Vec<&Tag> = lib.tags.values().filter(|t| t.kind == kind && used.as_ref().is_none_or(|u| u.contains(&t.id))).collect();
     found.sort_by_key(|t| t.id);
     req.list(El::container().a("identifier", LIBRARY_ID), "Directory", found.into_iter().map(tag_el).collect())
@@ -145,7 +146,7 @@ pub fn tags(app: &Shared, req: &Req) -> R {
 
 pub fn person(app: &Shared, req: &Req, id: &str, rest: &[&str]) -> R {
     let lib = app.store.lib.read();
-    let tag = id.parse::<Id>().ok().and_then(|id| lib.tags.get(&id)).or_else(|| lib.tags.values().find(|t| !t.key.is_empty() && &*t.key == id));
+    let tag = id.parse::<Id>().ok().and_then(|id| lib.tags.get(&id)).or_else(|| lib.tags.values().find(|t| t.key_hash == guid_key(id)));
     let tag = tag.ok_or(Fail::MISSING)?;
     let el = El::container().a("identifier", LIBRARY_ID);
     match rest {
@@ -155,12 +156,12 @@ pub fn person(app: &Shared, req: &Req, id: &str, rest: &[&str]) -> R {
             req.list(el, "Directory", vec![el2])
         }
         ["media"] => {
-            let keys: Vec<Id> = lib.tags.values().filter(|t| t.id == tag.id || (!tag.key.is_empty() && t.key == tag.key)).map(|t| t.id).collect();
+            let keys: Vec<Id> = lib.tags.values().filter(|t| t.id == tag.id || (tag.key_hash != 0 && t.key_hash == tag.key_hash)).map(|t| t.id).collect();
             let mut ids: Vec<Id> = lib
                 .items
                 .values()
                 .filter(|i| matches!(i.kind, kind::MOVIE | kind::SHOW | kind::EPISODE) && req.user.can_see(i.section))
-                .filter(|i| i.tags.iter().any(|t| keys.contains(&t.tag)))
+                .filter(|i| i.tag_ids().any(|t| keys.contains(&t)))
                 .map(|i| i.id)
                 .collect();
             let ctx = Ctx { lib: &lib, account: req.user.id, now: util::now() };
@@ -172,7 +173,8 @@ pub fn person(app: &Shared, req: &Req, id: &str, rest: &[&str]) -> R {
 }
 
 pub fn image_entry(i: &Item) -> El {
-    let file = i.parts().next().filter(|_| i.kind == kind::PHOTO).map(|p| (p.id, p.file.rsplit('/').next().unwrap_or("").to_owned()));
+    let media = if i.kind == kind::PHOTO { i.media() } else { Vec::new() };
+    let file = media.iter().flat_map(|m| &m.parts).next().map(|p| (p.id, p.file.rsplit('/').next().unwrap_or("").to_owned()));
     let key = file.map_or_else(|| art_url(i, "art"), |(id, name)| format!("/library/parts/{id}/{name}"));
     El::new("Photo")
         .a("title", title_of(i))
@@ -214,8 +216,10 @@ pub fn folder(req: &Req, lib: &Library, s: &Section, el: El) -> R {
         k => k,
     };
     let view = View::list(lib, req.user.id);
-    let mut files: Vec<&Item> = lib.of_kind(s.id, leaf).iter().map(|i| &lib.items[i]).filter(|i| i.parts().any(|p| p.directory.is_some_and(|d| here.contains(&d)))).collect();
-    files.sort_by_key(|i| i.parts().next().map(|p| util::fold(&p.file)));
+    let inside = |d: Option<Id>| d.is_some_and(|d| here.contains(&d));
+    let is_here = |i: &&Item| inside(i.folder) || (i.facts.scattered && i.media().iter().flat_map(|m| &m.parts).any(|p| inside(p.directory)));
+    let mut files: Vec<&Item> = lib.of_kind(s.id, leaf).iter().map(|i| &lib.items[i]).filter(is_here).collect();
+    files.sort_by_cached_key(|i| i.media().iter().flat_map(|m| &m.parts).next().map(|p| util::fold(&p.file)));
     list.extend(files.into_iter().map(|i| view.item(i)));
     req.list(el, "Metadata", list)
 }
@@ -223,7 +227,7 @@ pub fn folder(req: &Req, lib: &Library, s: &Section, el: El) -> R {
 pub fn categories(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
     let mut ids: Vec<Id> = Vec::new();
     for i in ctx.lib.of_kind(s.id, s.kind) {
-        for (_, t) in ctx.lib.tags_of(&ctx.lib.items[i], tag::GENRE) {
+        for t in ctx.lib.tagged(&ctx.lib.items[i], tag::GENRE) {
             if !ids.contains(&t.id) {
                 ids.push(t.id);
             }
@@ -272,7 +276,7 @@ pub fn moments(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
     let mut days: std::collections::BTreeMap<i64, Vec<&Item>> = Default::default();
     if s.kind == kind::PHOTO {
         for i in ctx.lib.of_kind(s.id, kind::PHOTO).iter().map(|i| &ctx.lib.items[i]) {
-            if let Some(at) = i.released {
+            if let Some(at) = i.released.get() {
                 days.entry(at.div_euclid(86400)).or_default().push(i);
             }
         }
@@ -285,10 +289,10 @@ pub fn moments(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
         .rev()
         .enumerate()
         .map(|(n, items)| {
-            let times = || items.iter().filter_map(|i| i.released);
+            let times = || items.iter().filter_map(|i| i.released.get());
             let (start, end) = (times().min().unwrap_or(0), times().max().unwrap_or(0));
             let title = util::long_date(start);
-            let ratios: Vec<f64> = items.iter().filter_map(|i| i.media.first()).filter_map(|m| Some(m.width? as f64 / m.height?.max(1) as f64)).collect();
+            let ratios: Vec<f64> = items.iter().filter_map(|i| i.media().into_iter().next()).filter_map(|m| Some(m.width? as f64 / m.height?.max(1) as f64)).collect();
             El::new("Directory")
                 .a("fastKey", format!("/library/sections/{}/all?cluster={}&clustering<={count}", s.id, n + 1))
                 .a("title", title)
@@ -344,14 +348,14 @@ pub fn route(app: &Shared, req: &Req, lib: &Library, i: &Item, rest: &[&str]) ->
             ids.truncate(req.num("count").unwrap_or(usize::MAX));
             paged(req, plain(), ids, &View::detail(lib, req.user.id))
         }
-        ["prefs"] => req.list(plain(), "Setting", item_settings(i)),
+        ["prefs"] => req.list(plain(), "Setting", item_settings(&i.full())),
         ["tree"] => {
             let top = lib.grandparent(i).or(lib.parent(i)).unwrap_or(i);
             let only = (top.id != i.id).then_some(i);
             req.list(plain(), "MetadataItem", vec![tree(lib, top, only)])
         }
         ["posters" | "arts" | "themes" | "banners" | "clearLogos" | "squareArts"] => {
-            let list = super::images::choices(app, i, rest[0]);
+            let list = super::images::choices(app, &i.full(), rest[0]);
             req.list(plain(), "Metadata", list)
         }
         ["users", "top"] => {
@@ -374,7 +378,7 @@ pub fn route(app: &Shared, req: &Req, lib: &Library, i: &Item, rest: &[&str]) ->
 }
 
 pub fn local_extras(lib: &Library, i: &Item) -> Vec<Id> {
-    let playable = |x: &&Id| lib.items.get(*x).is_some_and(|x| x.parts().any(|p| !crate::render::is_remote_only(p)));
+    let playable = |x: &&Id| lib.items.get(x).is_some_and(|x| x.facts.local);
     lib.extras.get(&i.id).into_iter().flatten().filter(playable).copied().collect()
 }
 
@@ -385,16 +389,16 @@ fn tree(lib: &Library, i: &Item, only: Option<&Item>) -> El {
         .a("guid", i.guid.to_string())
         .a("parentTitle", "")
         .a("instanceRatingKey", "")
-        .opt("index", i.index)
+        .opt("index", i.index.get())
         .a("originallyAvailableAt", i.released.map(util::date_string).unwrap_or_default())
-        .opt("absoluteIndex", i.absolute_index)
+        .opt("absoluteIndex", i.absolute_index.get())
         .a("addedAt", i.added_at)
         .a("refreshedAt", i.refreshed_at);
     let kids = i.children.iter().filter(|c| only.is_none_or(|o| o.id == **c || o.parent == **c || o.id == i.id || o.parent == i.id && o.id == **c));
     el.add_list("MetadataItem", kids.map(|c| tree(lib, &lib.items[c], only)).collect());
     el.add_list(
         "MediaItem",
-        i.media
+        i.media()
             .iter()
             .map(|m| {
                 let parts = m

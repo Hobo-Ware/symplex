@@ -122,7 +122,7 @@ pub async fn index(app: &Shared, id: Id, force: bool) {
     let parts: Vec<(Id, String, String)> = {
         let lib = app.store.lib.read();
         let Some(item) = lib.items.get(&id) else { return };
-        item.media
+        item.media()
             .iter()
             .filter(|m| !m.video_codec.is_empty())
             .flat_map(|m| m.parts.iter())
@@ -153,7 +153,7 @@ async fn chapter_thumbs(app: &Shared, id: Id) {
     let media: Vec<(Id, usize)> = {
         let lib = app.store.lib.read();
         let Some(item) = lib.items.get(&id) else { return };
-        item.media
+        item.media()
             .iter()
             .filter_map(|m| {
                 let chapters: serde_json::Value = serde_json::from_str(m.parts.first()?.extra.get("pv:chapters")?).ok()?;

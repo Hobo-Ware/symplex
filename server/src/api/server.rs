@@ -464,12 +464,8 @@ fn library_provider(app: &App, req: &Req) -> El {
         }
         let mut dir = El::new("Directory");
         if req.flag("includeStorage") {
-            let media = lib.items.values().filter(|i| i.section == s.id).flat_map(|i| &i.media);
-            let (mut duration, mut size) = (0, 0);
-            for m in media {
-                duration += m.duration.unwrap_or(0);
-                size += m.parts.iter().map(|p| p.size).sum::<i64>();
-            }
+            let mine = || lib.items.values().filter(|i| i.section == s.id);
+            let (duration, size) = (mine().map(|i| i.play_time()).sum::<i64>(), mine().map(|i| i.bytes).sum::<i64>());
             dir = dir.a("durationTotal", duration).a("storageTotal", size);
         }
         dir.a("agent", s.agent.to_string())

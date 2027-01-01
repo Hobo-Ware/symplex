@@ -1,9 +1,13 @@
 use crate::el::{El, V};
 use crate::lang;
 use crate::model::*;
+use crate::packed::WithoutCast;
 use crate::query::resolution_of;
 use crate::util::date_string;
+use parking_lot::Mutex;
+use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct View<'a> {
     pub lib: &'a Library,
     pub account: Id,
@@ -15,7 +19,10 @@ pub struct View<'a> {
     pub rich: bool,
     pub unwatched_links: bool,
     pub photo_backdrop: bool,
+    pub recent: Arc<Mutex<Vec<Arc<WithoutCast>>>>,
 }
+
+const MOST_RECENT: usize = 4;
 
 pub fn is_remote_only(p: &Part) -> bool {
     p.file.is_empty() && p.extra.get("at:key").is_some_and(|k| k.starts_with("/services/"))
@@ -49,7 +56,7 @@ pub fn art_url(i: &Item, what: &str) -> String {
 }
 
 pub fn title_of(i: &Item) -> String {
-    match (i.kind, i.index) {
+    match (i.kind, i.index.get()) {
         (kind::SEASON, Some(0)) if i.title.is_empty() => "Specials".into(),
         (kind::SEASON, Some(n)) if i.title.is_empty() => format!("Season {n}"),
         _ => i.title.to_string(),
@@ -72,11 +79,35 @@ fn extra_attrs(el: &mut El, extra: &Extra) {
 
 impl<'a> View<'a> {
     pub fn list(lib: &'a Library, account: Id) -> View<'a> {
-        View { lib, account, detail: false, guids: false, section_info: false, leaf_counts: true, senses: false, rich: false, unwatched_links: false, photo_backdrop: true }
+        View {
+            lib,
+            account,
+            detail: false,
+            guids: false,
+            section_info: false,
+            leaf_counts: true,
+            senses: false,
+            rich: false,
+            unwatched_links: false,
+            photo_backdrop: true,
+            recent: Default::default(),
+        }
     }
 
     pub fn detail(lib: &'a Library, account: Id) -> View<'a> {
-        View { lib, account, detail: true, guids: true, section_info: true, leaf_counts: true, senses: true, rich: true, unwatched_links: false, photo_backdrop: true }
+        View {
+            lib,
+            account,
+            detail: true,
+            guids: true,
+            section_info: true,
+            leaf_counts: true,
+            senses: true,
+            rich: true,
+            unwatched_links: false,
+            photo_backdrop: true,
+            recent: Default::default(),
+        }
     }
 
     pub fn many(&self, ids: impl IntoIterator<Item = Id>) -> Vec<El> {
@@ -84,12 +115,31 @@ impl<'a> View<'a> {
     }
 
     pub fn item(&self, i: &Item) -> El {
+        if self.rich || self.detail || self.senses { self.whole(&i.full()) } else { self.whole(&i.without_cast()) }
+    }
+
+    /// Something above an item. Neighbours in a list mostly share it, so the latest few stay unpacked.
+    fn above(&self, i: Option<&Item>) -> Option<Arc<WithoutCast>> {
+        let i = i?;
+        let mut recent = self.recent.lock();
+        if let Some(known) = recent.iter().find(|r| r.id == i.id) {
+            return Some(known.clone());
+        }
+        let full = Arc::new(i.without_cast());
+        if recent.len() >= MOST_RECENT {
+            recent.remove(0);
+        }
+        recent.push(full.clone());
+        Some(full)
+    }
+
+    pub fn whole(&self, i: &Full) -> El {
         if i.kind == kind::PLAYLIST {
             let user = crate::http::User { id: self.account, admin: false, sections: None };
             return crate::edit::playlist_element(self.lib, &user, i, self.detail);
         }
-        let parent = self.lib.parent(i);
-        let grand = self.lib.grandparent(i);
+        let (parent, grand) = (self.above(self.lib.parent(i)), self.above(self.lib.grandparent(i)));
+        let (parent, grand): (Option<&Full>, Option<&Full>) = (parent.as_ref().map(|p| &***p), grand.as_ref().map(|g| &***g));
         let mut el =
             El::new(tag_name(i)).a("ratingKey", i.id.to_string()).a("key", if self.unwatched_links && has_children(i.kind) { key_of(i) + "?unwatched=1" } else { key_of(i) });
         if i.kind != kind::COLLECTION {
@@ -143,19 +193,19 @@ impl<'a> View<'a> {
         el = el.non_empty("contentRating", &i.content_rating).opt("contentRatingAge", i.content_age).a("summary", i.summary.to_string());
         el = el.opt("index", i.index.filter(|_| i.kind != kind::MOVIE));
         if let Some(p) = parent.filter(|_| matches!(i.kind, kind::SEASON | kind::EPISODE | kind::TRACK | kind::PHOTO)) {
-            let n = if i.kind == kind::TRACK { i.absolute_index.or(p.index) } else { p.index };
+            let n = if i.kind == kind::TRACK { i.absolute_index.get().or(p.index.get()) } else { p.index.get() };
             el = el.opt("parentIndex", n);
         }
-        el = el.opt("rating", i.rating.map(number)).opt("ratingCount", i.rating_count).opt("audienceRating", i.audience_rating.map(number));
+        el = el.opt("rating", i.rating.map(number)).opt("ratingCount", i.rating_count.get()).opt("audienceRating", i.audience_rating.map(number));
         el = self.watch_attrs(el, i);
-        el = el.opt("year", i.year);
+        el = el.opt("year", i.year.get());
         if let Some(p) = parent.filter(|_| matches!(i.kind, kind::SEASON | kind::TRACK)) {
-            el = el.opt("parentYear", p.year);
+            el = el.opt("parentYear", p.year.get());
         }
         el = el.non_empty("tagline", &i.tagline);
         el = self.art_attrs(el, i, parent, grand);
         if i.kind == kind::SHOW || !has_children(i.kind) {
-            el = el.opt("duration", i.media.first().and_then(|m| m.duration).or(i.duration));
+            el = el.opt("duration", i.media.first().and_then(|m| m.duration).or(i.duration.get()));
         }
         el = el.opt("originallyAvailableAt", i.released.map(date_string));
         if matches!(i.kind, kind::SHOW | kind::SEASON | kind::ALBUM) && (self.leaf_counts || i.kind != kind::SEASON) {
@@ -180,7 +230,7 @@ impl<'a> View<'a> {
         if i.updated_at != 0 {
             el = el.a("updatedAt", i.updated_at);
         }
-        el = el.opt("deletedAt", i.deleted_at);
+        el = el.opt("deletedAt", i.deleted_at.get());
         extra_attrs(&mut el, &i.extra);
         if let Some(k) = i.extra.get("ex:primaryExtraKey").filter(|k| i.kind == kind::SHOW || self.extra_is_playable(k)) {
             el.set("primaryExtraKey", k.to_owned());
@@ -201,10 +251,10 @@ impl<'a> View<'a> {
     }
 
     fn extra_is_playable(&self, key: &str) -> bool {
-        key.rsplit('/').next().and_then(|n| n.parse().ok()).and_then(|id: Id| self.lib.items.get(&id)).is_some_and(|x| x.parts().any(|p| !is_remote_only(p)))
+        key.rsplit('/').next().and_then(|n| n.parse().ok()).and_then(|id: Id| self.lib.items.get(&id)).is_some_and(|x| x.facts.local)
     }
 
-    fn collection_subtype(&self, i: &Item) -> &'static str {
+    fn collection_subtype(&self, i: &Full) -> &'static str {
         let stored = i.rating_count.and_then(|n| u8::try_from(n % 100).ok()).filter(|k| *k != 0);
         match i.extra.get("pv:collectionSubtype").or(i.extra.get("at:subtype")).and_then(kind::parse).or(stored) {
             Some(k) => kind::name(k),
@@ -243,8 +293,8 @@ impl<'a> View<'a> {
         el.opt("lastViewedAt", ctx.last_viewed(i))
     }
 
-    fn art_attrs(&self, mut el: El, i: &Item, parent: Option<&Item>, grand: Option<&Item>) -> El {
-        let url = |x: &Item, what: &str, has: &Str| (!has.is_empty()).then(|| art_url(x, what));
+    fn art_attrs(&self, mut el: El, i: &Full, parent: Option<&Full>, grand: Option<&Full>) -> El {
+        let url = |x: &Full, what: &str, has: &Str| (!has.is_empty()).then(|| art_url(x, what));
         if i.kind == kind::PHOTO_ALBUM {
             el = el.a("composite", art_url(i, "composite"));
         }
@@ -273,7 +323,7 @@ impl<'a> View<'a> {
         el.opt("theme", url(i, "theme", &i.theme)).opt("banner", url(i, "banner", &i.banner))
     }
 
-    fn images(&self, el: &mut El, i: &Item, parent: Option<&Item>, grand: Option<&Item>) {
+    fn images(&self, el: &mut El, i: &Full, parent: Option<&Full>, grand: Option<&Full>) {
         let mut out = Vec::new();
         let mut add = |kind: &'static str, url: Option<String>| {
             if let Some(url) = url {
@@ -281,7 +331,7 @@ impl<'a> View<'a> {
             }
         };
         let top = grand.or(if i.kind == kind::SEASON { parent } else { None }).unwrap_or(i);
-        let pick = |x: &Item, what: &str, has: &Str| (!has.is_empty()).then(|| art_url(x, what));
+        let pick = |x: &Full, what: &str, has: &Str| (!has.is_empty()).then(|| art_url(x, what));
         let folder = i.kind == kind::PHOTO_ALBUM;
         let cover = match i.kind {
             kind::EPISODE | kind::TRACK => pick(top, "thumb", &top.thumb),
@@ -321,7 +371,7 @@ impl<'a> View<'a> {
         }
     }
 
-    fn tags(&self, el: &mut El, i: &Item) {
+    fn tags(&self, el: &mut El, i: &Full) {
         const LISTED: &[(u16, &str, &str, usize)] = &[
             (tag::GENRE, "Genre", "genre", 2),
             (tag::COUNTRY, "Country", "country", 2),
@@ -340,16 +390,17 @@ impl<'a> View<'a> {
             (tag::SUBFORMAT, "Subformat", "subformat"),
             (tag::PHOTO_TAG, "Tag", "tag"),
         ];
+        let mine: Vec<&Tag> = i.tag_ids().filter_map(|t| self.lib.tags.get(&t)).collect();
         for (kind, name, filter, most) in LISTED {
             if self.rich {
                 self.full_tags(el, i, *kind, name, filter);
             } else {
-                let short: Vec<El> = self.lib.tags_of(i, *kind).take(*most).map(|(_, t)| El::new(name).a("tag", t.name.to_string())).collect();
+                let short: Vec<El> = mine.iter().filter(|t| t.kind == *kind).take(*most).map(|t| El::new(name).a("tag", t.name.to_string())).collect();
                 el.add_list(name, short);
             }
         }
         if self.guids || self.rich {
-            el.add_list("Guid", self.lib.tags_of(i, tag::GUID).map(|(_, t)| El::new("Guid").a("id", t.name.to_string())).collect());
+            el.add_list("Guid", mine.iter().filter(|t| t.kind == tag::GUID).map(|t| El::new("Guid").a("id", t.name.to_string())).collect());
         }
         if self.senses {
             self.common_sense(el, i);
@@ -364,13 +415,16 @@ impl<'a> View<'a> {
             .lib
             .tags_of(i, tag::RATING)
             .map(|(g, t)| {
-                El::new("Rating").a("image", t.name.to_string()).a("value", g.text.parse::<f64>().unwrap_or(0.0)).a("type", t.extra.get("at:type").unwrap_or("audience").to_owned())
+                El::new("Rating")
+                    .a("image", t.name.to_string())
+                    .a("value", g.text.parse::<f64>().unwrap_or(0.0))
+                    .a("type", t.card().extra.get("at:type").unwrap_or("audience").to_owned())
             })
             .collect();
         el.add_list("Rating", ratings);
     }
 
-    fn common_sense(&self, el: &mut El, i: &Item) {
+    fn common_sense(&self, el: &mut El, i: &Full) {
         let sense = self
             .lib
             .tags_of(i, tag::COMMON_SENSE)
@@ -390,23 +444,24 @@ impl<'a> View<'a> {
         el.add_list("CommonSenseMedia", sense);
     }
 
-    fn full_tags(&self, el: &mut El, i: &Item, kind: u16, name: &'static str, filter: &str) {
+    fn full_tags(&self, el: &mut El, i: &Full, kind: u16, name: &'static str, filter: &str) {
         let list = self
             .lib
             .tags_of(i, kind)
             .map(|(g, t)| {
+                let card = t.card();
                 let mut x = El::new(name).a("id", t.id).a("filter", format!("{filter}={}", t.id)).a("tag", t.name.to_string());
-                x = x.non_empty("tagKey", &t.key);
+                x = x.non_empty("tagKey", &card.key);
                 if kind == tag::ROLE {
                     x = x.non_empty("role", &g.text);
                 }
-                x.non_empty("thumb", &crate::play::shown(&t.thumb))
+                x.non_empty("thumb", &crate::play::shown(&card.thumb))
             })
             .collect();
         el.add_list(name, list);
     }
 
-    fn markers(&self, el: &mut El, i: &Item) {
+    fn markers(&self, el: &mut El, i: &Full) {
         let markers = self
             .lib
             .tags_of(i, tag::MARKER)
@@ -426,7 +481,7 @@ impl<'a> View<'a> {
         el.add_list("Marker", markers);
     }
 
-    pub fn chapters(&self, i: &Item) -> Vec<El> {
+    pub fn chapters(&self, i: &Full) -> Vec<El> {
         let Some(part) = i.parts().next() else { return Vec::new() };
         let Some(raw) = part.extra.get("pv:chapters") else { return Vec::new() };
         let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else { return Vec::new() };
@@ -452,7 +507,7 @@ impl<'a> View<'a> {
         let mut out: Vec<String> = Vec::new();
         let up = if i.kind == kind::SHOW || i.kind == kind::ARTIST { 1 } else { 0 };
         for l in self.lib.leaves(i.id) {
-            for p in self.lib.items[&l].parts() {
+            for p in self.lib.items[&l].media().iter().flat_map(|m| &m.parts) {
                 let Some(root) = self.lib.section(i.section).and_then(|s| s.locations.iter().find(|l| p.file.starts_with(&*l.path))) else {
                     continue;
                 };

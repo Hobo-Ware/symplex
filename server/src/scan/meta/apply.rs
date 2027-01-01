@@ -6,14 +6,14 @@ use crate::model::*;
 use crate::store::NewTag;
 use crate::util;
 
-fn text(locked: bool, slot: &mut Str, value: &str) {
+fn text<'a, T: From<&'a str>>(locked: bool, slot: &mut T, value: &'a str) {
     if !locked && !value.is_empty() {
         *slot = value.into();
     }
 }
 
 /// `fill` leaves every field that already says something.
-pub fn details(app: &App, lib: &mut Library, item: &mut Item, d: &Details, language: &str, fill: bool) {
+pub fn details(app: &App, lib: &mut Library, item: &mut Full, d: &Details, language: &str, fill: bool) {
     let locked = |name: &str| item.is_locked(name);
     let [title_locked, title_sort, mut original, mut summary, mut tagline, mut studio, mut content_rating, mut released, mut year, mut rating] =
         ["title", "titleSort", "originalTitle", "summary", "tagline", "studio", "contentRating", "originallyAvailableAt", "year", "audienceRating"].map(locked);
@@ -45,13 +45,13 @@ pub fn details(app: &App, lib: &mut Library, item: &mut Item, d: &Details, langu
     text(studio, &mut item.studio, &d.studio);
     text(content_rating, &mut item.content_rating, &d.content_rating);
     if !released && d.released.is_some() {
-        item.released = d.released;
+        item.released = d.released.into();
     }
     if !year && d.year.is_some() {
-        item.year = d.year;
+        item.year = d.year.into();
     }
     if !rating && d.rating.is_some() {
-        item.audience_rating = d.rating;
+        item.audience_rating = d.rating.into();
     }
     let lists: [(u16, &str, &[String]); 5] = [
         (tag::GENRE, "genre", &d.genres),
@@ -78,7 +78,7 @@ pub fn details(app: &App, lib: &mut Library, item: &mut Item, d: &Details, langu
     guids(app, lib, item, &d.guids, fill);
 }
 
-fn guids(app: &App, lib: &mut Library, item: &mut Item, new: &[String], fill: bool) {
+fn guids(app: &App, lib: &mut Library, item: &mut Full, new: &[String], fill: bool) {
     for guid in new {
         let scheme = format!("{}://", guid.split("://").next().unwrap_or(""));
         if fill && lib.tags_of(item, tag::GUID).any(|(_, g)| g.name.starts_with(&scheme)) {

@@ -134,7 +134,7 @@ fn part_hash(app: &Shared, req: &Req, part: &str) -> Result<String, Fail> {
     if !crate::edit::may_see(&lib, item, &req.user) {
         return Err(Fail::MISSING);
     }
-    let found = item.media.iter().flat_map(|m| m.parts.iter()).find(|p| p.id == part).ok_or(Fail::MISSING)?;
+    let found = item.media().into_iter().flat_map(|m| m.parts).find(|p| p.id == part).ok_or(Fail::MISSING)?;
     if found.hash.is_empty() { Err(Fail::MISSING) } else { Ok(found.hash.to_string()) }
 }
 
@@ -160,7 +160,7 @@ fn colours(app: &Shared, req: &Req) -> R {
     let id = items(app, req, id)?[0];
     let file = {
         let lib = app.store.lib.read();
-        let item = lib.items.get(&id).ok_or(Fail::MISSING)?;
+        let item = &lib.full(id).ok_or(Fail::MISSING)?;
         let address = if what == "art" { &item.art } else { &item.thumb };
         image_path(app, item, address).ok_or(Fail::MISSING)?
     };
@@ -269,7 +269,7 @@ fn remove_previews(app: &Shared, req: &Req, section: &str) -> R {
     for id in section_items(app, req, section)? {
         let hashes: Vec<String> = {
             let lib = app.store.lib.read();
-            let parts = lib.items.get(&id).into_iter().flat_map(|i| i.parts());
+            let parts = lib.items.get(&id).into_iter().flat_map(|i| i.media()).flat_map(|m| m.parts);
             parts.filter(|p| p.extra.get("ma:indexes").is_some()).map(|p| p.hash.to_string()).collect()
         };
         if hashes.is_empty() {

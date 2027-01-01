@@ -46,7 +46,7 @@ const DEEPEST: u8 = 3;
 pub fn expand(lib: &Library, account: Id, uri: &str, depth: u8) -> Vec<Id> {
     let Some((path, query)) = address(uri).filter(|_| depth < DEEPEST) else { return Vec::new() };
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    let known = |list: &str| id_list(list).into_iter().filter(|id| lib.items.get(id).is_some_and(|i| i.kind != kind::PLAYLIST || super::playlist_owner(i) == account));
+    let known = |list: &str| id_list(list).into_iter().filter(|id| lib.items.get(id).is_some_and(|i| i.kind != kind::PLAYLIST || super::playlist_owner(&i.full()) == account));
     let inside = |id: Id| match lib.items.get(&id) {
         Some(c) if c.kind == kind::COLLECTION => collections::members_at(lib, account, c, depth + 1),
         Some(i) => i.children.clone(),

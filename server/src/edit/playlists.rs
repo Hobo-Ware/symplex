@@ -8,14 +8,14 @@ use crate::store::next;
 use crate::util;
 use http::StatusCode;
 
-pub fn owner(p: &Item) -> Id {
+pub fn owner(p: &Full) -> Id {
     p.extra.get("pv:owner").and_then(|o| o.parse().ok()).unwrap_or(crate::auth::OWNER)
 }
 
 /// Playlists belong to one account, extras are as visible as what they belong to, and the rest follows its library.
 pub fn may_see(lib: &Library, i: &Item, user: &User) -> bool {
     if i.kind == kind::PLAYLIST {
-        return owner(i) == user.id;
+        return owner(&i.full()) == user.id;
     }
     if i.section != 0 {
         return user.can_see(i.section);
@@ -94,7 +94,7 @@ fn type_name(p: &Item) -> &'static str {
 }
 
 fn length(i: &Item) -> i64 {
-    i.media.first().and_then(|m| m.duration).or(i.duration).unwrap_or(0)
+    i.length.unwrap_or(0)
 }
 
 fn total(lib: &Library, list: &[(Option<Id>, Id)]) -> i64 {
@@ -105,7 +105,7 @@ fn composite_url(p: &Item) -> String {
     format!("/playlists/{}/composite/{}", p.id, p.updated_at)
 }
 
-pub fn element(lib: &Library, user: &User, p: &Item, detail: bool) -> El {
+pub fn element(lib: &Library, user: &User, p: &Full, detail: bool) -> El {
     let mut list = entries(lib, user.id, p.id);
     list.retain(|(_, i)| lib.items.get(i).is_some_and(|i| may_see(lib, i, user)));
     let smart = smart_source(lib, p.id);
@@ -139,7 +139,7 @@ pub fn element(lib: &Library, user: &User, p: &Item, detail: bool) -> El {
 
 fn respond(req: &Req, lib: &Library, id: Id) -> R {
     let p = playlist(lib, req, id)?;
-    req.list(El::container(), "Metadata", vec![element(lib, &req.user, p, true)])
+    req.list(El::container(), "Metadata", vec![element(lib, &req.user, &p.full(), true)])
 }
 
 fn signed_in(req: &Req) -> Result<(), Fail> {
@@ -151,7 +151,7 @@ fn store(app: &App, lib: &mut Library, id: Id, mut rows: Vec<Generator>) {
     rows.sort_by(|a, b| a.order.total_cmp(&b.order));
     lib.generators.insert(id, rows.clone());
     app.store.db.run(move |t| crate::db::save_generators(t, id, &rows));
-    if let Some(mut p) = lib.items.get(&id).cloned() {
+    if let Some(mut p) = lib.full(id) {
         p.updated_at = util::now();
         app.store.save(lib, p);
     }
@@ -200,18 +200,21 @@ fn start(app: &App, lib: &mut Library, req: &Req, new: New) -> Id {
     let mut extra = Extra::default();
     extra.set("pv:durationInSeconds", "1");
     extra.set("pv:owner", req.user.id.to_string());
-    let item = Item {
-        id,
-        kind: kind::PLAYLIST,
-        guid: new.guid.unwrap_or_else(|| format!("com.plexapp.agents.none://{}", uuid::Uuid::new_v4())).into(),
-        title: new.title.into(),
+    let item = Full {
+        item: Item {
+            id,
+            kind: kind::PLAYLIST,
+            guid: new.guid.unwrap_or_else(|| format!("com.plexapp.agents.none://{}", uuid::Uuid::new_v4())).into(),
+            title: new.title.into(),
+            index: Some(new.smart.into()).into(),
+            absolute_index: Some(new.content).into(),
+            added_at: now,
+            created_at: now,
+            updated_at: now,
+            ..Default::default()
+        },
         title_sort: new.title.into(),
-        index: Some(new.smart.into()),
-        absolute_index: Some(new.content),
         extra,
-        added_at: now,
-        created_at: now,
-        updated_at: now,
         ..Default::default()
     };
     app.store.save(lib, item);
@@ -279,14 +282,14 @@ pub fn list(app: &Shared, req: &Req) -> R {
         el = el.a("totalSize", ids.len()).a("offset", start);
         ids = ids.into_iter().skip(start).take(size).collect();
     }
-    let items = ids.iter().map(|id| element(&lib, &req.user, &lib.items[id], false).a("allowSync", true)).collect();
+    let items = ids.iter().map(|id| element(&lib, &req.user, &lib.items[id].full(), false).a("allowSync", true)).collect();
     req.list(el, "Metadata", items)
 }
 
 pub fn one(app: &Shared, req: &Req, id: Id) -> R {
     let lib = app.store.lib.read();
     let p = playlist(&lib, req, id)?;
-    req.list(El::container(), "Metadata", vec![element(&lib, &req.user, p, true).a("allowSync", true)])
+    req.list(El::container(), "Metadata", vec![element(&lib, &req.user, &p.full(), true).a("allowSync", true)])
 }
 
 pub fn items(app: &Shared, req: &Req, id: Id) -> R {
@@ -332,7 +335,7 @@ pub fn add(app: &Shared, req: &Req, id: Id) -> R {
         let ids = queued.unwrap_or_else(|| uri::expand(&lib, req.user.id, source.unwrap_or(""), 0));
         Some(append(app, &mut lib, req, id, ids))
     };
-    let mut el = element(&lib, &req.user, playlist(&lib, req, id)?, true);
+    let mut el = element(&lib, &req.user, &playlist(&lib, req, id)?.full(), true);
     if let Some((requested, added)) = counts {
         el = el.a("leafCountAdded", added).a("leafCountRequested", requested);
     }
@@ -400,7 +403,7 @@ pub async fn composite(app: &Shared, req: &Req, id: Id) -> R {
     let pictured = {
         let lib = app.store.lib.read();
         playlist(&lib, req, id)?;
-        let has = |i: &&Item| !i.thumb.is_empty();
+        let has = |i: &&Item| !i.full().thumb.is_empty();
         shown(&lib, req, id)
             .iter()
             .filter_map(|(_, i)| lib.items.get(i))
@@ -455,8 +458,12 @@ pub async fn upload(app: &Shared, req: &Req) -> R {
     let title = file.file_stem().and_then(|s| s.to_str()).unwrap_or("Playlist");
     let mut lib = app.store.lib.write();
     let found: Vec<Id> = {
-        let files: rustc_hash::FxHashMap<&str, Id> =
-            lib.items.values().filter(|i| section.is_none_or(|s| i.section == s) && req.user.can_see(i.section)).flat_map(|i| i.parts().map(move |p| (&*p.file, i.id))).collect();
+        let files: rustc_hash::FxHashMap<Str, Id> = lib
+            .items
+            .values()
+            .filter(|i| section.is_none_or(|s| i.section == s) && req.user.can_see(i.section))
+            .flat_map(|i| i.media().into_iter().flat_map(|m| m.parts).map(|p| (p.file, i.id)))
+            .collect();
         wanted.iter().filter_map(|w| files.get(w.as_str()).copied()).collect()
     };
     let guid = format!("file://{path}");

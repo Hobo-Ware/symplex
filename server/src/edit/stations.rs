@@ -56,7 +56,7 @@ pub fn tracks(lib: &Library, account: Id, section: Id, number: &str) -> Vec<Id> 
     ids.truncate(LONGEST);
     match mix {
         Mix::LeastPlayed => ids.shuffle(&mut rng),
-        Mix::ByYear => ids.sort_by_key(|id| lib.items.get(id).and_then(|i| i.year.or_else(|| lib.parent(i)?.year))),
+        Mix::ByYear => ids.sort_by_key(|id| lib.items.get(id).and_then(|i| i.year.get().or_else(|| lib.parent(i)?.year.get()))),
         _ => {}
     }
     ids

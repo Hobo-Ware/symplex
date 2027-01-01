@@ -137,7 +137,7 @@ fn filter(lib: &Library, req: &Req) -> HistoryFilter {
 }
 
 fn entry(lib: &Library, v: &View) -> crate::el::El {
-    let item = lib.by_guid.get(&v.guid).and_then(|ids| ids.iter().filter_map(|i| lib.items.get(i)).find(|i| Some(i.section) == v.section.or(Some(0))));
+    let item = lib.by_guid.get(&guid_key(&v.guid)).and_then(|ids| ids.iter().filter_map(|i| lib.items.get(i)).find(|i| Some(i.section) == v.section.or(Some(0))));
     let parent = item.and_then(|i| lib.parent(i));
     let grandparent = item.and_then(|i| lib.grandparent(i));
     let tag = match v.kind {
@@ -145,7 +145,7 @@ fn entry(lib: &Library, v: &View) -> crate::el::El {
         kind::PHOTO => "Photo",
         _ => "Video",
     };
-    let art = |i: Option<&Item>, what: &str| i.and_then(|i| (!crate::api::stored_url(i, what).is_empty()).then(|| crate::render::art_url(i, what)));
+    let art = |i: Option<&Item>, what: &str| i.and_then(|i| (!crate::api::stored_url(&i.without_cast(), what).is_empty()).then(|| crate::render::art_url(i, what)));
     let key = |i: &Item| format!("/library/metadata/{}", i.id);
     crate::el::El::new(tag)
         .a("historyKey", format!("/status/sessions/history/{}", v.id))

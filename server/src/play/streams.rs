@@ -26,7 +26,7 @@ fn find(app: &App, req: &Req, id: Id) -> Result<Found, Fail> {
         let lib = app.store.lib.read();
         let owner = *lib.stream_owner.get(&id).ok_or(Fail::MISSING)?;
         let item = library::item_for(&lib, req, owner)?;
-        item.parts().find(|p| p.streams.iter().any(|s| s.id == id)).map(|p| p.id).ok_or(Fail::MISSING)?
+        item.media().iter().flat_map(|m| &m.parts).find(|p| p.streams.iter().any(|s| s.id == id)).map(|p| p.id).ok_or(Fail::MISSING)?
     };
     let source = library::by_part(app, req, part)?;
     let stream = source.part.streams.iter().find(|s| s.id == id).cloned().ok_or(Fail::MISSING)?;
@@ -224,7 +224,7 @@ pub async fn upload(app: &Shared, req: &Req, id: &str) -> R {
     let (kind, guid, part) = {
         let lib = app.store.lib.read();
         let item = library::item_for(&lib, req, id)?;
-        let media = item.media.iter().find(|m| wanted_media.is_none_or(|w| w == m.id)).ok_or(Fail::MISSING)?;
+        let media = item.media().into_iter().find(|m| wanted_media.is_none_or(|w| w == m.id)).ok_or(Fail::MISSING)?;
         (item.kind, item.guid.clone(), media.parts.first().map(|p| p.id).ok_or(Fail::MISSING)?)
     };
     let folder = if language.is_empty() { "unknown" } else { language };

@@ -213,6 +213,7 @@ pub fn item(app: &App, req: &Req, asked: &Asked) -> Result<El, Fail> {
         rich: true,
         unwatched_links: false,
         photo_backdrop: true,
+        recent: Default::default(),
     };
     let mut video = view.item(i);
     let conversion = asked.decision.conversion.as_ref();

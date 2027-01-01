@@ -259,7 +259,7 @@ fn handle(app: &Shared, signal: Signal) {
             let (Some(r), duration) = ({
                 let lib = app.store.lib.read();
                 let i = lib.items.get(&item);
-                (i.and_then(|i| reference(&lib, i)), i.and_then(|i| i.media.first().and_then(|m| m.duration).or(i.duration)).unwrap_or(0))
+                (i.and_then(|i| reference(&lib, i)), i.and_then(|i| i.length.get()).unwrap_or(0))
             }) else {
                 return;
             };
@@ -341,7 +341,7 @@ fn find(map: &FxHashMap<String, Id>, ids: &Value) -> Option<Id> {
 }
 
 fn episode(lib: &Library, show: Id, season: i64, number: i64) -> Option<Id> {
-    let is = |id: &&Id, n: i64| lib.items.get(*id).and_then(|i| i.index).map(i64::from) == Some(n);
+    let is = |id: &&Id, n: i64| lib.items.get(id).and_then(|i| i.index.get()).map(i64::from) == Some(n);
     let season = lib.items.get(&show)?.children.iter().find(|s| is(s, season))?;
     lib.items.get(season)?.children.iter().find(|e| is(e, number)).copied()
 }

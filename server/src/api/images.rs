@@ -11,7 +11,7 @@ pub enum Source {
     Remote(String),
 }
 
-pub fn stored_url<'a>(i: &'a Item, what: &str) -> &'a str {
+pub fn stored_url<'a>(i: &'a Full, what: &str) -> &'a str {
     match what {
         "thumb" | "composite" => &i.thumb,
         "art" => &i.art,
@@ -100,22 +100,22 @@ pub fn image_reply(bytes: Vec<u8>) -> R {
 pub async fn item_image(app: &Shared, req: &Req, id: Id, what: &str, _stamp: Option<&str>) -> R {
     let source = {
         let lib = app.store.lib.read();
-        let i = lib.items.get(&id).ok_or(Fail::MISSING)?;
-        let mut url = stored_url(i, what);
-        let mut owner = i;
-        if url.is_empty() && (i.kind == kind::PHOTO_ALBUM || i.kind == kind::COLLECTION) {
-            let first = lib.leaves(id).first().copied().or_else(|| lib.collection_items(i).first().copied());
-            if let Some(x) = first.and_then(|f| lib.items.get(&f)) {
-                url = stored_url(x, "thumb");
+        let mut owner = lib.full(id).ok_or(Fail::MISSING)?;
+        let mut url = stored_url(&owner, what).to_owned();
+        if url.is_empty() && (owner.kind == kind::PHOTO_ALBUM || owner.kind == kind::COLLECTION) {
+            let first = lib.leaves(id).first().copied().or_else(|| lib.collection_items(&owner).first().copied());
+            if let Some(x) = first.and_then(|f| lib.full(f)) {
+                url = stored_url(&x, "thumb").to_owned();
                 owner = x;
             }
         }
         for _ in 0..4 {
-            let Some((lender, element)) = borrowed(url) else { break };
-            owner = lib.items.get(&lender).ok_or(Fail::MISSING)?;
-            url = stored_url(owner, element);
+            let Some((lender, element)) = borrowed(&url) else { break };
+            let next = lib.full(lender).ok_or(Fail::MISSING)?;
+            url = stored_url(&next, element).to_owned();
+            owner = next;
         }
-        resolve(app, owner, url).ok_or(Fail::MISSING)?
+        resolve(app, &owner, &url).ok_or(Fail::MISSING)?
     };
     revalidated(req, load(app, source).await?)
 }
@@ -130,7 +130,7 @@ pub async fn section_image(app: &Shared, req: &Req, id: Id, _what: &str) -> R {
     let source = {
         let lib = app.store.lib.read();
         let s = lib.section(id).ok_or(Fail::MISSING)?;
-        lib.of_kind(id, s.kind).iter().filter_map(|i| lib.items.get(i)).find_map(|i| resolve(app, i, &i.thumb)).ok_or(Fail::MISSING)?
+        lib.of_kind(id, s.kind).iter().filter_map(|i| lib.items.get(i)).find_map(|i| resolve(app, i, &i.full().thumb)).ok_or(Fail::MISSING)?
     };
     revalidated(req, load(app, source).await?)
 }
@@ -162,7 +162,7 @@ fn provider_of(url: &str) -> &'static str {
     HOSTS.iter().find(|(host, _)| url.contains(host)).map_or("local", |(_, name)| name)
 }
 
-pub fn choices(app: &App, i: &Item, what: &str) -> Vec<crate::el::El> {
+pub fn choices(app: &App, i: &Full, what: &str) -> Vec<crate::el::El> {
     let (folder, field) = image_folder(what);
     let current = stored_url(i, field);
     let bundle = app.dirs.bundle(i.kind, &i.guid);

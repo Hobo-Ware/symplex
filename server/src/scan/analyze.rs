@@ -27,7 +27,7 @@ pub struct Job {
 pub fn pending(lib: &Library, items: impl IntoIterator<Item = Id>) -> Vec<Job> {
     let mut jobs: FxHashMap<String, Job> = Default::default();
     for item in items.into_iter().filter_map(|id| lib.items.get(&id)) {
-        for m in item.media.iter().filter(|m| m.analysis_version == 0 && m.deleted_at.is_none()) {
+        for m in item.media().iter().filter(|m| m.analysis_version == 0 && m.deleted_at.is_none()) {
             for p in m.parts.iter().filter(|p| !p.file.is_empty() && p.deleted_at.is_none()) {
                 let job = jobs.entry(p.file.to_string()).or_insert_with(|| Job { path: p.file.to_string(), photo: item.kind == kind::PHOTO, targets: Vec::new() });
                 job.targets.push((item.id, p.id));
@@ -39,7 +39,7 @@ pub fn pending(lib: &Library, items: impl IntoIterator<Item = Id>) -> Vec<Job> {
     out
 }
 
-fn put_part(app: &App, item: &mut Item, part_id: Id, probe: Option<&Probe>) {
+fn put_part(app: &App, item: &mut Full, part_id: Id, probe: Option<&Probe>) {
     let Some(media) = item.media.iter_mut().find(|m| m.parts.iter().any(|p| p.id == part_id)) else { return };
     let Some(at) = media.parts.iter().position(|p| p.id == part_id) else { return };
     let Some(probe) = probe else {
@@ -96,7 +96,7 @@ fn put_part(app: &App, item: &mut Item, part_id: Id, probe: Option<&Probe>) {
     media.analysis_version = if probe.video_codec.is_empty() { AUDIO_VERSION } else { VIDEO_VERSION };
     media.updated_at = util::now();
     if item.media.first().is_some_and(|m| m.parts.iter().any(|p| p.id == part_id)) && item.kind != kind::SHOW {
-        item.duration = item.media[0].duration;
+        item.duration = item.media[0].duration.into();
     }
 }
 

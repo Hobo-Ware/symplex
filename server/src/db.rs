@@ -1,7 +1,7 @@
 use crate::model::*;
-use rusqlite::{Connection, OpenFlags, Row, Transaction, params};
+use rusqlite::{Connection, OpenFlags, Row, Statement, Transaction, params};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
@@ -15,64 +15,123 @@ pub enum Command {
 }
 
 #[derive(Clone)]
-pub struct Writer(mpsc::Sender<Command>, Arc<AtomicU64>);
+pub struct Writer {
+    queue: mpsc::SyncSender<Command>,
+    changes: Arc<AtomicU64>,
+    progress: Arc<Progress>,
+}
+
+#[derive(Default)]
+struct Progress {
+    waiting: AtomicUsize,
+    lost_a_write: AtomicBool,
+}
+
+/// Changes that hold a copy of an item in memory until the disk has them.
+const MOST_WAITING: usize = 8192;
+/// Whoever wants to change more waits for the disk first, before taking the library for itself.
+const BUSY: usize = 1024;
+pub const PAUSE: std::time::Duration = std::time::Duration::from_millis(2);
 
 impl Writer {
     pub fn spawn(mut conn: Connection) -> Writer {
-        let (tx, rx) = mpsc::channel::<Command>();
+        let (queue, commands) = mpsc::sync_channel::<Command>(MOST_WAITING);
+        let progress = Arc::new(Progress::default());
+        let told = progress.clone();
         std::thread::Builder::new()
             .name("db-writer".into())
             .spawn(move || {
-                while let Ok(first) = rx.recv() {
-                    let mut waiting = Vec::new();
-                    let Ok(t) = conn.transaction() else { continue };
-                    let mut next = Some(first);
-                    let mut done = 0;
-                    while let Some(cmd) = next {
-                        match cmd {
-                            Command::Write(job) => {
-                                if let Err(e) = job(&t) {
-                                    tracing::error!("database write failed: {e}");
-                                }
-                            }
-                            Command::Flush(ack) => waiting.push(ack),
-                        }
-                        done += 1;
-                        next = if done < 2000 { rx.try_recv().ok() } else { None };
-                    }
-                    if let Err(e) = t.commit() {
-                        tracing::error!("database commit failed: {e}");
-                    }
-                    for ack in waiting {
-                        let _ = ack.send(());
-                    }
+                while let Ok(first) = commands.recv() {
+                    write_waiting(&mut conn, first, &commands, &told);
                 }
             })
             .expect("start database writer");
-        Writer(tx, Arc::default())
+        Writer { queue, changes: Arc::default(), progress }
     }
 
     /// Goes up with every change to stored data.
     pub fn changes(&self) -> u64 {
-        self.1.load(Ordering::Acquire)
+        self.changes.load(Ordering::Acquire)
     }
 
     pub fn run(&self, job: impl FnOnce(&Transaction) -> rusqlite::Result<()> + Send + 'static) {
-        self.1.fetch_add(1, Ordering::AcqRel);
-        let _ = self.0.send(Command::Write(Box::new(job)));
+        self.changes.fetch_add(1, Ordering::AcqRel);
+        self.progress.waiting.fetch_add(1, Ordering::AcqRel);
+        let _ = self.queue.send(Command::Write(Box::new(job)));
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.progress.waiting.load(Ordering::Acquire) > BUSY
+    }
+
+    /// The database may be behind the library, so a save cannot leave out what it thinks is stored.
+    pub fn lost_a_write(&self) -> bool {
+        self.progress.lost_a_write.load(Ordering::Acquire)
     }
 
     pub async fn flush(&self) {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        if self.0.send(Command::Flush(tx)).is_ok() {
+        if self.queue.send(Command::Flush(tx)).is_ok() {
             let _ = rx.await;
         }
     }
 }
 
+fn write_waiting(conn: &mut Connection, first: Command, commands: &mpsc::Receiver<Command>, progress: &Progress) {
+    let failed = |what: &str, e: rusqlite::Error| {
+        progress.lost_a_write.store(true, Ordering::Release);
+        tracing::error!("{what} failed: {e}");
+    };
+    let mut flushes = Vec::new();
+    match conn.transaction() {
+        Ok(t) => {
+            let mut next = Some(first);
+            let mut done = 0;
+            while let Some(command) = next {
+                match command {
+                    Command::Write(job) => {
+                        if let Err(e) = all_or_nothing(&t, job) {
+                            failed("database write", e);
+                        }
+                        progress.waiting.fetch_sub(1, Ordering::AcqRel);
+                    }
+                    Command::Flush(ack) => flushes.push(ack),
+                }
+                done += 1;
+                next = if done < 2000 { commands.try_recv().ok() } else { None };
+            }
+            if let Err(e) = t.commit() {
+                failed("database commit", e);
+            }
+        }
+        Err(e) => {
+            failed("database transaction", e);
+            match first {
+                Command::Write(_) => {
+                    progress.waiting.fetch_sub(1, Ordering::AcqRel);
+                }
+                Command::Flush(ack) => flushes.push(ack),
+            }
+        }
+    }
+    for ack in flushes {
+        let _ = ack.send(());
+    }
+}
+
+fn all_or_nothing(t: &Transaction, job: Job) -> rusqlite::Result<()> {
+    t.prepare_cached("SAVEPOINT job")?.execute([])?;
+    let result = job(t);
+    if result.is_err() {
+        t.prepare_cached("ROLLBACK TO job")?.execute([])?;
+    }
+    t.prepare_cached("RELEASE job")?.execute([])?;
+    result
+}
+
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
-    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA mmap_size=268435456; PRAGMA cache_size=-32768;")?;
+    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-4096;")?;
     conn.execute_batch(SCHEMA)?;
     if !columns(&conn, "main", "metadata_item_views")?.iter().any(|c| c == "view_type") {
         conn.execute_batch("ALTER TABLE metadata_item_views ADD COLUMN view_type INTEGER DEFAULT 0")?;
@@ -183,6 +242,205 @@ fn each(conn: &Connection, sql: &str, mut f: impl FnMut(Cols)) -> rusqlite::Resu
     Ok(())
 }
 
+/// Reads whole items, one at a time.
+struct Reader<'c> {
+    items: Statement<'c>,
+    tags: Statement<'c>,
+    media: Statement<'c>,
+    parts: Statement<'c>,
+    streams: Statement<'c>,
+}
+
+fn gather<T>(statement: &mut Statement, id: Id, mut f: impl FnMut(Cols) -> T) -> rusqlite::Result<Vec<T>> {
+    statement.query_map([id], |row| Ok(f(Cols::new(row))))?.collect()
+}
+
+impl<'c> Reader<'c> {
+    fn new(conn: &'c Connection) -> rusqlite::Result<Reader<'c>> {
+        Ok(Reader {
+            items: conn.prepare("SELECT id,library_section_id,parent_id,metadata_type,guid,title,title_sort,original_title,edition_title,slug,studio,tagline,summary,content_rating,content_rating_age,rating,rating_count,audience_rating,\"index\",absolute_index,duration,year,originally_available_at,available_at,user_thumb_url,user_art_url,user_banner_url,user_music_url,user_clear_logo_url,user_square_art_url,user_fields,hash,added_at,created_at,updated_at,refreshed_at,changed_at,deleted_at,extra_data FROM metadata_items WHERE id BETWEEN ?1 AND ?2 ORDER BY id")?,
+            tags: conn.prepare("SELECT id,tag_id,\"index\",text,time_offset,end_time_offset,thumb_url,created_at,extra_data FROM taggings WHERE metadata_item_id=?1 ORDER BY \"index\",id")?,
+            media: conn.prepare("SELECT id,section_location_id,width,height,size,duration,bitrate,container,video_codec,audio_codec,display_aspect_ratio,frames_per_second,audio_channels,interlaced,optimized_for_streaming,color_trc,hints,media_analysis_version,proxy_type,created_at,updated_at,deleted_at,extra_data FROM media_items WHERE metadata_item_id=?1 ORDER BY id")?,
+            parts: conn.prepare("SELECT id,directory_id,hash,open_subtitle_hash,file,\"index\",size,duration,created_at,updated_at,deleted_at,extra_data FROM media_parts WHERE media_item_id=?1 ORDER BY \"index\",id")?,
+            streams: conn.prepare("SELECT id,stream_type_id,url,codec,language,\"index\",channels,bitrate,url_index,\"default\",forced,extra_data FROM media_streams WHERE media_part_id=?1 ORDER BY id")?,
+        })
+    }
+
+    fn each(&mut self, from: i64, to: i64, mut f: impl FnMut(Full)) -> rusqlite::Result<()> {
+        let Reader { items, tags, media, parts, streams } = self;
+        let mut rows = items.query([from, to])?;
+        while let Some(row) = rows.next()? {
+            let mut full = item_from(Cols::new(row));
+            full.tags = gather(tags, full.id, tagging_from)?;
+            full.media = gather(media, full.id, media_from)?;
+            for m in &mut full.media {
+                m.parts = gather(parts, m.id, part_from)?;
+                for p in &mut m.parts {
+                    p.streams = gather(streams, p.id, stream_from)?;
+                }
+            }
+            full.sort_key = crate::store::sort_key(&full);
+            full.search_key = crate::store::search_key(&full);
+            f(full);
+        }
+        Ok(())
+    }
+}
+
+#[allow(clippy::field_reassign_with_default)]
+fn item_from(mut c: Cols) -> Full {
+    let mut i = Full::default();
+    i.id = c.id();
+    i.section = c.id();
+    i.parent = c.id();
+    i.kind = c.int() as u8;
+    i.guid = c.text();
+    i.title = c.text();
+    i.title_sort = c.text();
+    i.original_title = c.text();
+    i.edition = c.text();
+    i.slug = c.text();
+    i.studio = (&*c.text()).into();
+    i.tagline = c.text();
+    i.summary = c.text();
+    i.content_rating = (&*c.text()).into();
+    i.content_age = c.next();
+    i.rating = c.next().into();
+    i.rating_count = c.next().into();
+    i.audience_rating = c.next().into();
+    i.index = c.next().into();
+    i.absolute_index = c.next().into();
+    i.duration = c.next().into();
+    i.year = c.next().into();
+    i.released = c.next().into();
+    i.available_at = c.next();
+    i.thumb = c.text();
+    i.art = c.text();
+    i.banner = c.text();
+    i.theme = c.text();
+    i.clear_logo = c.text();
+    i.square_art = c.text();
+    i.user_fields = c.text();
+    i.hash = c.text();
+    i.added_at = c.int();
+    i.created_at = c.int();
+    i.updated_at = c.int();
+    i.refreshed_at = c.int();
+    i.changed_at = c.int();
+    i.deleted_at = c.next().into();
+    i.extra = c.extra();
+    i
+}
+
+fn tagging_from(mut c: Cols) -> Tagging {
+    let t = Tagging { id: c.id(), tag: c.id(), index: c.int() as i32, text: c.text(), ..Default::default() };
+    let more = TaggingMore { start: c.next(), end: c.next(), thumb: c.text(), ..Default::default() };
+    let created_at = c.int();
+    Tagging { created_at, ..t }.with_more(TaggingMore { extra: c.extra(), ..more })
+}
+
+fn media_from(mut c: Cols) -> Media {
+    Media {
+        id: c.id(),
+        location: c.next(),
+        width: c.next(),
+        height: c.next(),
+        size: c.int(),
+        duration: c.next(),
+        bitrate: c.next(),
+        container: c.text(),
+        video_codec: c.text(),
+        audio_codec: c.text(),
+        aspect: c.next(),
+        fps: c.next(),
+        channels: c.next(),
+        interlaced: c.flag(),
+        optimized: c.flag(),
+        color_trc: c.text(),
+        hints: c.text(),
+        analysis_version: c.int() as i32,
+        proxy_type: c.next(),
+        created_at: c.int(),
+        updated_at: c.int(),
+        deleted_at: c.next(),
+        extra: c.extra(),
+        parts: Vec::new(),
+    }
+}
+
+fn part_from(mut c: Cols) -> Part {
+    Part {
+        id: c.id(),
+        directory: c.next(),
+        hash: c.text(),
+        subtitle_hash: c.text(),
+        file: c.text(),
+        index: c.next(),
+        size: c.int(),
+        duration: c.next(),
+        created_at: c.int(),
+        updated_at: c.int(),
+        deleted_at: c.next(),
+        extra: c.extra(),
+        streams: Vec::new(),
+    }
+}
+
+fn stream_from(mut c: Cols) -> Stream {
+    Stream {
+        id: c.id(),
+        kind: c.int() as u8,
+        url: c.text(),
+        codec: c.text(),
+        language: c.text(),
+        index: c.next(),
+        channels: c.next(),
+        bitrate: c.next(),
+        url_index: c.next(),
+        default: c.flag(),
+        forced: c.flag(),
+        extra: c.extra(),
+    }
+}
+
+const WORTH_LEARNING_FROM: usize = 500;
+const WORTH_SHARING: usize = 2000;
+const SAMPLED: usize = 1000;
+const MOST_READERS: usize = 4;
+
+fn load_items(conn: &Connection) -> rusqlite::Result<Vec<Item>> {
+    let ids: Vec<i64> = conn.prepare("SELECT id FROM metadata_items ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    if ids.len() >= WORTH_LEARNING_FROM {
+        let (mut sample, mut reader) = (Vec::new(), Reader::new(conn)?);
+        for id in ids.iter().step_by(ids.len().div_ceil(SAMPLED)) {
+            reader.each(*id, *id, |full| sample.push(full))?;
+        }
+        crate::packed::learn(&sample);
+    }
+    let file = conn.path().filter(|p| !p.is_empty() && ids.len() >= WORTH_SHARING);
+    let readers = file.map_or(1, |_| std::thread::available_parallelism().map_or(1, |n| n.get().min(MOST_READERS)));
+    let read = |conn: &Connection, ids: &[i64]| {
+        let mut items = Vec::with_capacity(ids.len());
+        if let (Some(first), Some(last)) = (ids.first(), ids.last()) {
+            Reader::new(conn)?.each(*first, *last, |full| items.push(full.pack()))?;
+        }
+        Ok(items)
+    };
+    let Some(file) = file else { return read(conn, &ids) };
+    let shares: Vec<rusqlite::Result<Vec<Item>>> = std::thread::scope(|threads| {
+        let working: Vec<_> = ids
+            .chunks(ids.len().div_ceil(readers))
+            .map(|share| threads.spawn(move || read(&Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY)?, share)))
+            .collect();
+        working.into_iter().map(|w| w.join().expect("a reader never panics")).collect()
+    });
+    Ok(shares.into_iter().collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect())
+}
+
+fn keep_tags(lib: &mut Library, tags: Vec<(Tag, TagCard)>) {
+    Tag::with_cards(tags).into_iter().for_each(|tag| lib.insert_tag(tag));
+}
+
 pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
     let started = Instant::now();
     let mut lib = Library::default();
@@ -222,178 +480,27 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
         let d = Directory { id: c.id(), section: c.id(), parent: c.id(), path: c.text(), updated_at: c.int() };
         lib.directories.insert(d.id, d);
     })?;
-    each(conn, "SELECT id,tag_type,tag,user_thumb_url,key,tag_value,metadata_item_id,parent_id,extra_data,created_at FROM tags", |mut c| {
-        let t = Tag {
-            id: c.id(),
-            kind: c.int() as u16,
-            name: c.text(),
-            thumb: c.text(),
-            key: c.text(),
-            value: c.next(),
-            item: c.next(),
-            parent: c.next(),
-            extra: c.extra(),
-            created_at: c.int(),
-        };
-        lib.tag_index.entry((t.kind, crate::store::tag_lookup_key(&t.name))).or_insert(t.id);
-        lib.tags.insert(t.id, t);
+    let tags: i64 = conn.query_row("SELECT count(*) FROM tags", [], |r| r.get(0))?;
+    lib.tags.expect_more(tags as usize);
+    let mut waiting = Vec::new();
+    each(conn, "SELECT id,tag_type,tag,metadata_item_id,user_thumb_url,key,tag_value,parent_id,extra_data,created_at FROM tags", |mut c| {
+        let tag = Tag { id: c.id(), kind: c.int() as u16, name: c.text(), item: c.next(), ..Default::default() };
+        let card = TagCard { thumb: c.text(), key: c.text(), value: c.next(), parent: c.next(), extra: c.extra(), created_at: c.int() };
+        waiting.push((tag, card));
+        if waiting.len() == crate::store::TAGS_AT_ONCE {
+            keep_tags(&mut lib, std::mem::take(&mut waiting));
+        }
     })?;
-    each(
-        conn,
-        "SELECT id,library_section_id,parent_id,metadata_type,guid,title,title_sort,original_title,edition_title,slug,studio,tagline,summary,content_rating,content_rating_age,rating,rating_count,audience_rating,\"index\",absolute_index,duration,year,originally_available_at,available_at,user_thumb_url,user_art_url,user_banner_url,user_music_url,user_clear_logo_url,user_square_art_url,user_fields,hash,added_at,created_at,updated_at,refreshed_at,changed_at,deleted_at,extra_data FROM metadata_items",
-        |mut c| {
-            let mut i = Item {
-                id: c.id(),
-                section: c.id(),
-                parent: c.id(),
-                kind: c.int() as u8,
-                guid: c.text(),
-                title: c.text(),
-                title_sort: c.text(),
-                original_title: c.text(),
-                edition: c.text(),
-                slug: c.text(),
-                studio: c.text(),
-                tagline: c.text(),
-                summary: c.text(),
-                content_rating: c.text(),
-                content_age: c.next(),
-                rating: c.next(),
-                rating_count: c.next(),
-                audience_rating: c.next(),
-                index: c.next(),
-                absolute_index: c.next(),
-                duration: c.next(),
-                year: c.next(),
-                released: c.next(),
-                available_at: c.next(),
-                thumb: c.text(),
-                art: c.text(),
-                banner: c.text(),
-                theme: c.text(),
-                clear_logo: c.text(),
-                square_art: c.text(),
-                user_fields: c.text(),
-                hash: c.text(),
-                added_at: c.int(),
-                created_at: c.int(),
-                updated_at: c.int(),
-                refreshed_at: c.int(),
-                changed_at: c.int(),
-                deleted_at: c.next(),
-                extra: c.extra(),
-                ..Default::default()
-            };
-            lib.change = lib.change.max(i.changed_at);
-            i.sort_key = crate::store::sort_key(&i);
-            lib.items.insert(i.id, i);
-        },
-    )?;
-    each(
-        conn,
-        "SELECT metadata_item_id,id,tag_id,\"index\",text,time_offset,end_time_offset,thumb_url,created_at,extra_data FROM taggings ORDER BY metadata_item_id,\"index\",id",
-        |mut c| {
-            let item = c.id();
-            let mut t = Tagging { id: c.id(), tag: c.id(), index: c.int() as i32, text: c.text(), ..Default::default() };
-            let mut more = TaggingMore { start: c.next(), end: c.next(), thumb: c.text(), ..Default::default() };
-            t.created_at = c.int();
-            more.extra = c.extra();
-            let t = t.with_more(more);
-            if let Some(i) = lib.items.get_mut(&item) {
-                i.tags.push(t);
-            }
-        },
-    )?;
-
-    let mut streams: rustc_hash::FxHashMap<Id, Vec<Stream>> = Default::default();
-    each(
-        conn,
-        "SELECT media_part_id,id,stream_type_id,url,codec,language,\"index\",channels,bitrate,url_index,\"default\",forced,extra_data FROM media_streams ORDER BY media_part_id,id",
-        |mut c| {
-            streams.entry(c.id()).or_default().push(Stream {
-                id: c.id(),
-                kind: c.int() as u8,
-                url: c.text(),
-                codec: c.text(),
-                language: c.text(),
-                index: c.next(),
-                channels: c.next(),
-                bitrate: c.next(),
-                url_index: c.next(),
-                default: c.flag(),
-                forced: c.flag(),
-                extra: c.extra(),
-            });
-        },
-    )?;
-    let mut parts: rustc_hash::FxHashMap<Id, Vec<Part>> = Default::default();
-    each(
-        conn,
-        "SELECT media_item_id,id,directory_id,hash,open_subtitle_hash,file,\"index\",size,duration,created_at,updated_at,deleted_at,extra_data FROM media_parts ORDER BY media_item_id,\"index\",id",
-        |mut c| {
-            let media = c.id();
-            let mut p = Part {
-                id: c.id(),
-                directory: c.next(),
-                hash: c.text(),
-                subtitle_hash: c.text(),
-                file: c.text(),
-                index: c.next(),
-                size: c.int(),
-                duration: c.next(),
-                created_at: c.int(),
-                updated_at: c.int(),
-                deleted_at: c.next(),
-                extra: c.extra(),
-                streams: Vec::new(),
-            };
-            p.streams = streams.remove(&p.id).unwrap_or_default();
-            parts.entry(media).or_default().push(p);
-        },
-    )?;
-    each(
-        conn,
-        "SELECT metadata_item_id,id,section_location_id,width,height,size,duration,bitrate,container,video_codec,audio_codec,display_aspect_ratio,frames_per_second,audio_channels,interlaced,optimized_for_streaming,color_trc,hints,media_analysis_version,proxy_type,created_at,updated_at,deleted_at,extra_data FROM media_items ORDER BY id",
-        |mut c| {
-            let item = c.id();
-            let mut m = Media {
-                id: c.id(),
-                location: c.next(),
-                width: c.next(),
-                height: c.next(),
-                size: c.int(),
-                duration: c.next(),
-                bitrate: c.next(),
-                container: c.text(),
-                video_codec: c.text(),
-                audio_codec: c.text(),
-                aspect: c.next(),
-                fps: c.next(),
-                channels: c.next(),
-                interlaced: c.flag(),
-                optimized: c.flag(),
-                color_trc: c.text(),
-                hints: c.text(),
-                analysis_version: c.int() as i32,
-                proxy_type: c.next(),
-                created_at: c.int(),
-                updated_at: c.int(),
-                deleted_at: c.next(),
-                extra: c.extra(),
-                parts: Vec::new(),
-            };
-            m.parts = parts.remove(&m.id).unwrap_or_default();
-            if let Some(i) = lib.items.get_mut(&item) {
-                i.media.push(m);
-            }
-        },
-    )?;
+    keep_tags(&mut lib, waiting);
+    for item in load_items(conn)? {
+        lib.change = lib.change.max(item.changed_at);
+        lib.items.insert(item);
+    }
     each(conn, "SELECT metadata_item_id,related_metadata_item_id,relation_type FROM metadata_relations ORDER BY id", |mut c| {
         let r = (c.id(), c.id(), c.int() as u8);
         lib.relations.push(r);
         lib.extras.entry(r.0).or_default().push(r.1);
     })?;
-    lib.items.values_mut().for_each(|i| i.tags.shrink_to_fit());
     lib.reindex();
 
     each(
@@ -413,8 +520,7 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
                 updated_at: c.int(),
                 extra: c.extra(),
             };
-            let key = lib.guid_key(&guid);
-            lib.watches.insert((account, key), w);
+            lib.watches.insert((account, guid_key(&guid)), w);
         },
     )?;
     each(
@@ -484,7 +590,14 @@ fn null(s: &str) -> Option<&str> {
     (!s.is_empty()).then_some(s)
 }
 
-pub fn save_item(t: &Transaction, i: &Item) -> rusqlite::Result<()> {
+/// What a save has to write besides the item's own row.
+#[derive(Clone, Copy)]
+pub struct Changed {
+    pub cast: bool,
+    pub files: bool,
+}
+
+pub fn save_item(t: &Transaction, i: &Full, changed: Changed) -> rusqlite::Result<()> {
     t.prepare_cached("INSERT OR REPLACE INTO metadata_items (id,library_section_id,parent_id,metadata_type,guid,title,title_sort,original_title,edition_title,slug,studio,tagline,summary,content_rating,content_rating_age,rating,rating_count,audience_rating,\"index\",absolute_index,duration,year,originally_available_at,available_at,user_thumb_url,user_art_url,user_banner_url,user_music_url,user_clear_logo_url,user_square_art_url,user_fields,hash,added_at,created_at,updated_at,refreshed_at,changed_at,deleted_at,extra_data) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39)")?
         .execute(params![
             i.id, (i.section != 0).then_some(i.section), (i.parent != 0).then_some(i.parent), i.kind, i.guid, i.title, i.title_sort,
@@ -494,6 +607,13 @@ pub fn save_item(t: &Transaction, i: &Item) -> rusqlite::Result<()> {
             null(&i.clear_logo), null(&i.square_art), null(&i.user_fields), null(&i.hash), i.added_at, i.created_at,
             i.updated_at, i.refreshed_at, i.changed_at, i.deleted_at, i.extra.to_db(),
         ])?;
+    if changed.cast {
+        save_cast(t, i)?;
+    }
+    if changed.files { save_media(t, i) } else { Ok(()) }
+}
+
+fn save_cast(t: &Transaction, i: &Full) -> rusqlite::Result<()> {
     t.prepare_cached("DELETE FROM taggings WHERE metadata_item_id=?1")?.execute([i.id])?;
     let mut add = t.prepare_cached(
         "INSERT INTO taggings (id,metadata_item_id,tag_id,\"index\",text,time_offset,end_time_offset,thumb_url,created_at,extra_data) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
@@ -501,11 +621,12 @@ pub fn save_item(t: &Transaction, i: &Item) -> rusqlite::Result<()> {
     for g in &i.tags {
         add.execute(params![g.id, i.id, g.tag, g.index, null(&g.text), g.more().start, g.more().end, null(&g.more().thumb), g.created_at, g.more().extra.to_db()])?;
     }
-    save_media(t, i)
+    Ok(())
 }
 
-fn save_media(t: &Transaction, i: &Item) -> rusqlite::Result<()> {
-    t.prepare_cached("DELETE FROM media_streams WHERE media_item_id IN (SELECT id FROM media_items WHERE metadata_item_id=?1)")?.execute([i.id])?;
+fn save_media(t: &Transaction, i: &Full) -> rusqlite::Result<()> {
+    t.prepare_cached("DELETE FROM media_streams WHERE media_part_id IN (SELECT p.id FROM media_parts p JOIN media_items m ON m.id=p.media_item_id WHERE m.metadata_item_id=?1)")?
+        .execute([i.id])?;
     t.prepare_cached("DELETE FROM media_parts WHERE media_item_id IN (SELECT id FROM media_items WHERE metadata_item_id=?1)")?.execute([i.id])?;
     t.prepare_cached("DELETE FROM media_items WHERE metadata_item_id=?1")?.execute([i.id])?;
     for m in &i.media {
@@ -524,7 +645,7 @@ fn save_media(t: &Transaction, i: &Item) -> rusqlite::Result<()> {
 }
 
 pub fn delete_item(t: &Transaction, id: Id) -> rusqlite::Result<()> {
-    save_media(t, &Item { id, ..Default::default() })?;
+    save_media(t, &Full { item: Item { id, ..Default::default() }, ..Default::default() })?;
     t.execute("DELETE FROM taggings WHERE metadata_item_id=?1", [id])?;
     t.execute("DELETE FROM play_queue_generators WHERE playlist_id=?1", [id])?;
     t.execute("DELETE FROM metadata_relations WHERE metadata_item_id=?1 OR related_metadata_item_id=?1", [id])?;
@@ -533,10 +654,11 @@ pub fn delete_item(t: &Transaction, id: Id) -> rusqlite::Result<()> {
 }
 
 pub fn save_tag(t: &Transaction, g: &Tag) -> rusqlite::Result<()> {
+    let card = g.card();
     t.prepare_cached(
         "INSERT OR REPLACE INTO tags (id,metadata_item_id,tag,tag_type,user_thumb_url,created_at,tag_value,extra_data,key,parent_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
     )?
-    .execute(params![g.id, g.item, g.name, g.kind, null(&g.thumb), g.created_at, g.value, g.extra.to_db(), null(&g.key), g.parent])?;
+    .execute(params![g.id, g.item, g.name, g.kind, null(&card.thumb), card.created_at, card.value, card.extra.to_db(), null(&card.key), card.parent])?;
     Ok(())
 }
 

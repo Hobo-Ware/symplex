@@ -1,6 +1,7 @@
 use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
 
-pub type Str = Box<str>;
+pub use crate::small::{Maybe, Str, Word};
 pub type Id = u32;
 
 pub mod kind {
@@ -95,7 +96,7 @@ pub mod tag {
 }
 
 /// Named values in one piece of text: each name and each value ends with a zero character.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Extra(Str);
 
 impl<K: AsRef<str>, V: AsRef<str>> FromIterator<(K, V)> for Extra {
@@ -176,7 +177,7 @@ impl Extra {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tagging {
     pub id: Id,
     pub tag: Id,
@@ -187,7 +188,7 @@ pub struct Tagging {
 }
 
 /// What few taggings have, kept apart because a library holds millions of them.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TaggingMore {
     pub start: Option<i64>,
     pub end: Option<i64>,
@@ -211,16 +212,42 @@ pub struct Tag {
     pub id: Id,
     pub kind: u16,
     pub name: Str,
+    pub item: Option<Id>,
+    pub key_hash: GuidKey,
+    pub card: crate::shelf::Piece,
+    pub card_size: u32,
+}
+
+/// What only a tag's own entry shows, so it is read when needed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct TagCard {
     pub thumb: Str,
     pub key: Str,
     pub value: Option<i64>,
-    pub item: Option<Id>,
     pub parent: Option<Id>,
     pub extra: Extra,
     pub created_at: i64,
 }
 
-#[derive(Clone, Debug, Default)]
+impl Tag {
+    pub fn card(&self) -> TagCard {
+        if self.card_size == 0 { TagCard::default() } else { postcard::from_bytes(&self.card.read(0, self.card_size)).expect("written by with_cards") }
+    }
+
+    pub fn set_card(&mut self, card: &TagCard) {
+        *self = Tag::with_cards(vec![(std::mem::take(self), card.clone())]).remove(0);
+    }
+
+    pub fn with_cards(tags: Vec<(Tag, TagCard)>) -> Vec<Tag> {
+        let cards: Vec<Vec<u8>> = tags.iter().map(|(_, card)| postcard::to_stdvec(card).expect("plain data can be written")).collect();
+        let places = crate::shelf::Piece::lasting(&cards);
+        let key_hash = |key: &str| if key.is_empty() { 0 } else { guid_key(key) };
+        let filled = tags.into_iter().zip(cards).zip(places);
+        filled.map(|(((tag, card), bytes), place)| Tag { key_hash: key_hash(&card.key), card: place, card_size: bytes.len() as u32, ..tag }).collect()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stream {
     pub id: Id,
     pub kind: u8,
@@ -236,7 +263,7 @@ pub struct Stream {
     pub extra: Extra,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Part {
     pub id: Id,
     pub directory: Option<Id>,
@@ -253,7 +280,7 @@ pub struct Part {
     pub streams: Vec<Stream>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Media {
     pub id: Id,
     pub location: Option<Id>,
@@ -281,6 +308,7 @@ pub struct Media {
     pub parts: Vec<Part>,
 }
 
+/// What sorting, filtering and searching need of an item. The rest is packed; `full` unpacks it.
 #[derive(Clone, Debug, Default)]
 pub struct Item {
     pub id: Id,
@@ -288,27 +316,48 @@ pub struct Item {
     pub parent: Id,
     pub kind: u8,
     pub guid: Str,
-    pub guid_key: u32,
-    pub slug: Str,
+    pub guid_key: GuidKey,
     pub title: Str,
-    pub title_sort: Str,
     pub sort_key: Str,
     pub search_key: Str,
     pub original_title: Str,
+    pub studio: Word,
+    pub content_rating: Word,
+    pub rating: Maybe<f64>,
+    pub rating_count: Maybe<i64>,
+    pub audience_rating: Maybe<f64>,
+    pub index: Maybe<i32>,
+    pub absolute_index: Maybe<i32>,
+    pub duration: Maybe<i64>,
+    pub year: Maybe<i32>,
+    pub released: Maybe<i64>,
+    pub added_at: i64,
+    pub updated_at: i64,
+    pub refreshed_at: i64,
+    pub changed_at: i64,
+    pub deleted_at: Maybe<i64>,
     pub edition: Str,
-    pub studio: Str,
+    pub created_at: i64,
+    pub children: Vec<Id>,
+    /// Of the first file, or what the item says itself.
+    pub length: Maybe<i64>,
+    pub bytes: i64,
+    pub bitrate: Maybe<i64>,
+    pub folder: Option<Id>,
+    pub facts: std::sync::Arc<crate::packed::Facts>,
+    pub packed: crate::packed::Packed,
+}
+
+/// Everything about an item. Changes go here and come back through `Library::put`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Full {
+    #[serde(skip)]
+    pub item: Item,
+    pub slug: Str,
+    pub title_sort: Str,
     pub tagline: Str,
     pub summary: Str,
-    pub content_rating: Str,
     pub content_age: Option<i32>,
-    pub rating: Option<f64>,
-    pub rating_count: Option<i64>,
-    pub audience_rating: Option<f64>,
-    pub index: Option<i32>,
-    pub absolute_index: Option<i32>,
-    pub duration: Option<i64>,
-    pub year: Option<i32>,
-    pub released: Option<i64>,
     pub available_at: Option<i64>,
     pub thumb: Str,
     pub art: Str,
@@ -318,16 +367,24 @@ pub struct Item {
     pub square_art: Str,
     pub user_fields: Str,
     pub hash: Str,
-    pub added_at: i64,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub refreshed_at: i64,
-    pub changed_at: i64,
-    pub deleted_at: Option<i64>,
     pub extra: Extra,
+    #[serde(skip)]
     pub tags: Vec<Tagging>,
+    #[serde(skip)]
     pub media: Vec<Media>,
-    pub children: Vec<Id>,
+}
+
+impl std::ops::Deref for Full {
+    type Target = Item;
+    fn deref(&self) -> &Item {
+        &self.item
+    }
+}
+
+impl std::ops::DerefMut for Full {
+    fn deref_mut(&mut self) -> &mut Item {
+        &mut self.item
+    }
 }
 
 /// Plex stores locked fields as these numbers in `user_fields`.
@@ -377,7 +434,7 @@ pub fn lock_id(field: &str) -> Option<u16> {
     LOCK_FIELDS.iter().find(|(n, _)| *n == field).map(|(_, id)| *id)
 }
 
-impl Item {
+impl Full {
     fn lock_ids(&self) -> impl Iterator<Item = u16> {
         self.user_fields.strip_prefix("lockedFields=").unwrap_or("").split('|').filter_map(|n| n.parse().ok())
     }
@@ -401,6 +458,10 @@ impl Item {
         }
         let joined: Vec<String> = ids.iter().map(u16::to_string).collect();
         self.user_fields = format!("lockedFields={}", joined.join("|")).into();
+    }
+
+    pub fn sort_title(&self) -> &str {
+        if self.title_sort.is_empty() { &self.title } else { &self.title_sort }
     }
 
     pub fn parts(&self) -> impl Iterator<Item = &Part> {
@@ -518,21 +579,156 @@ pub struct PartChoice {
     pub subtitle: Option<Id>,
 }
 
+/// Stands for a guid in lookups, so that its text is kept only with the item.
+pub type GuidKey = u64;
+
+pub fn guid_key(guid: &str) -> GuidKey {
+    use sha1::Digest;
+    let hash: [u8; 20] = sha1::Sha1::digest(guid).into();
+    u64::from_le_bytes(hash[..8].try_into().expect("eight bytes"))
+}
+
+/// Every item by its number. Boxed, because a table that grows keeps up to half of its places empty.
+#[derive(Default)]
+pub struct Items(FxHashMap<Id, Box<Item>>);
+
+impl Items {
+    pub fn get(&self, id: &Id) -> Option<&Item> {
+        self.0.get(id).map(|i| &**i)
+    }
+
+    pub fn get_mut(&mut self, id: &Id) -> Option<&mut Item> {
+        self.0.get_mut(id).map(|i| &mut **i)
+    }
+
+    pub fn insert(&mut self, item: Item) {
+        self.0.insert(item.id, Box::new(item));
+    }
+
+    pub fn remove(&mut self, id: &Id) -> Option<Item> {
+        self.0.remove(id).map(|i| *i)
+    }
+
+    pub fn contains_key(&self, id: &Id) -> bool {
+        self.0.contains_key(id)
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &Id> {
+        self.0.keys()
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &Item> {
+        self.0.values().map(|i| &**i)
+    }
+
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Item> {
+        self.0.values_mut().map(|i| &mut **i)
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+impl std::ops::Index<&Id> for Items {
+    type Output = Item;
+    fn index(&self, id: &Id) -> &Item {
+        &self.0[id]
+    }
+}
+
+/// Every tag by its number. The records stand side by side, because a table of them would be half empty.
+#[derive(Default)]
+pub struct Tags {
+    all: Vec<Tag>,
+    places: FxHashMap<Id, u32>,
+}
+
+impl Tags {
+    pub fn get(&self, id: &Id) -> Option<&Tag> {
+        self.places.get(id).map(|at| &self.all[*at as usize])
+    }
+
+    pub fn get_mut(&mut self, id: &Id) -> Option<&mut Tag> {
+        self.places.get(id).map(|at| &mut self.all[*at as usize])
+    }
+
+    pub fn insert(&mut self, tag: Tag) {
+        match self.places.get(&tag.id) {
+            Some(at) => self.all[*at as usize] = tag,
+            None => {
+                self.places.insert(tag.id, self.all.len() as u32);
+                self.all.push(tag);
+            }
+        }
+    }
+
+    pub fn expect_more(&mut self, count: usize) {
+        self.all.reserve_exact(count);
+        self.places.reserve(count);
+    }
+
+    pub fn values(&self) -> std::slice::Iter<'_, Tag> {
+        self.all.iter()
+    }
+
+    pub fn len(&self) -> usize {
+        self.all.len()
+    }
+}
+
+/// Finds tags by name. It holds only their numbers, as the tags have the names.
+#[derive(Default)]
+pub struct TagNames(hashbrown::HashTable<Id>);
+
+impl TagNames {
+    fn hash(kind: u16, lower: &str) -> u64 {
+        use std::hash::BuildHasher;
+        rustc_hash::FxBuildHasher.hash_one((kind, lower))
+    }
+
+    fn is(tags: &Tags, id: Id, kind: u16, lower: &str) -> bool {
+        tags.get(&id).is_some_and(|t| t.kind == kind && t.name.to_lowercase() == lower)
+    }
+
+    pub fn find(&self, tags: &Tags, kind: u16, name: &str) -> Option<Id> {
+        let lower = name.to_lowercase();
+        self.0.find(Self::hash(kind, &lower), |id| Self::is(tags, *id, kind, &lower)).copied()
+    }
+
+    /// The first tag with a name keeps it.
+    pub fn add(&mut self, tags: &Tags, tag: Id) {
+        let Some(t) = tags.get(&tag) else { return };
+        if self.find(tags, t.kind, &t.name).is_none() {
+            let hash_of = |id: &Id| tags.get(id).map_or(0, |t| Self::hash(t.kind, &t.name.to_lowercase()));
+            self.0.insert_unique(hash_of(&tag), tag, hash_of);
+        }
+    }
+
+    pub fn remove(&mut self, tags: &Tags, kind: u16, name: &str) {
+        let lower = name.to_lowercase();
+        if let Ok(entry) = self.0.find_entry(Self::hash(kind, &lower), |id| Self::is(tags, *id, kind, &lower)) {
+            entry.remove();
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Library {
-    pub items: FxHashMap<Id, Item>,
+    pub items: Items,
     pub sections: Vec<Section>,
-    pub tags: FxHashMap<Id, Tag>,
-    pub tag_index: FxHashMap<(u16, Str), Id>,
+    pub tags: Tags,
+    pub tag_names: TagNames,
+    /// Of the kinds of tag that a search looks through.
+    pub searched: FxHashMap<u16, crate::names::Names>,
     pub collected: FxHashMap<Id, Vec<Id>>,
     pub by_section: FxHashMap<(Id, u8), Vec<Id>>,
-    pub by_guid: FxHashMap<Str, Vec<Id>>,
-    pub guid_keys: FxHashMap<Str, u32>,
+    pub by_guid: FxHashMap<GuidKey, Vec<Id>>,
     pub part_owner: FxHashMap<Id, Id>,
     pub media_owner: FxHashMap<Id, Id>,
     pub stream_owner: FxHashMap<Id, Id>,
     pub directories: FxHashMap<Id, Directory>,
-    pub watches: FxHashMap<(Id, u32), Watch>,
+    pub watches: FxHashMap<(Id, GuidKey), Watch>,
     pub views: Vec<View>,
     pub accounts: Vec<Account>,
     pub devices: Vec<Device>,
@@ -549,7 +745,7 @@ mod tests {
 
     #[test]
     fn locks_use_plex_numbers() {
-        let mut i = Item { user_fields: "lockedFields=16".into(), ..Default::default() };
+        let mut i = Full { user_fields: "lockedFields=16".into(), ..Default::default() };
         assert!(i.is_locked("collection"));
         i.set_lock("title", true);
         i.set_lock("title", true);
