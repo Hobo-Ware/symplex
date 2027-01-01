@@ -67,6 +67,7 @@
 
 <style>
   .cards {
+    container-type: inline-size;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 16.5rem), 1fr));
     gap: 1.75rem 1.25rem;
@@ -194,6 +195,14 @@
 
     .bone {
       margin: 0;
+    }
+  }
+
+  @container (max-width: 15rem) {
+    .card {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.5rem;
+      margin-bottom: 1rem;
     }
   }
 </style>
