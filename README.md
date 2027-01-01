@@ -40,6 +40,15 @@ Open <http://localhost:32400/web/>. Coming from Plex? Read [Moving from Plex](do
 - Webhooks in Plex's format, and two-way Trakt sync with your own Trakt client ID
 - Copes with damaged files: a broken film, subtitle or guide does not take the server down
 - A web app for phones and desktops, light and dark
+- An app for iPhone, iPad, Apple TV, Android and Android TV, which you build yourself for now
+
+## The app
+
+![The page of a film on a television](docs/pictures/tv.webp)
+
+![The home screen and the page of a film on a phone, and the same page on a tablet](docs/pictures/hand.webp)
+
+Films and shows on phones, tablets and televisions, from one code base in [`native`](native). It finds the server on your network, or takes its address. It is not in any app store yet: [build it yourself](native/README.md).
 
 ## Speed
 
