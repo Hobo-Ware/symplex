@@ -226,11 +226,11 @@ fn mp4_keyframes(moov: &[u8]) -> Option<Vec<f64>> {
                 shift_from += u64::from(run);
                 shift = shifts.next();
             }
-            let shown = (ticks + key.checked_sub(sample)? * step) as f64 + shift.map_or(0.0, |(_, by)| f64::from(by));
+            let shown = ticks.saturating_add(key.checked_sub(sample)? * step) as f64 + shift.map_or(0.0, |(_, by)| f64::from(by));
             times.push(shown / scale + begins);
         }
         sample += count;
-        ticks += count * step;
+        ticks = ticks.saturating_add(count * step);
     }
     Some(times)
 }
@@ -289,5 +289,40 @@ mod tests {
         assert!(!complete(&[], 10.0));
         assert!(complete(&[0.0], 5.0));
         assert!(!complete(&(0..720).map(|n| f64::from(n) / 24.0).collect::<Vec<_>>(), 30.0));
+    }
+
+    fn sound_mp4() -> Vec<u8> {
+        let mdhd: Vec<u8> = [0u32, 0, 0, 1000, 0].iter().flat_map(|w| w.to_be_bytes()).collect();
+        let stbl = [boxed(b"stts", &table(&[&[10, 40], &[10, 50]])), boxed(b"ctts", &table(&[&[20, 100]])), boxed(b"stss", &table(&[&[1], &[11]]))].concat();
+        let mdia = [boxed(b"mdhd", &mdhd), boxed(b"hdlr", b"\0\0\0\0\0\0\0\0vide"), boxed(b"minf", &boxed(b"stbl", &stbl))].concat();
+        let trak = [boxed(b"edts", &boxed(b"elst", &table(&[&[900, 80, 65536]]))), boxed(b"mdia", &mdia)].concat();
+        [boxed(b"ftyp", b"isom"), boxed(b"moov", &[boxed(b"mvhd", &mdhd), boxed(b"trak", &trak)].concat())].concat()
+    }
+
+    fn sound_mkv() -> Vec<u8> {
+        let el = |id: &[u8], content: &[u8]| [id, &[0x01], &(content.len() as u64).to_be_bytes()[1..], content].concat();
+        let info = el(&[0x15, 0x49, 0xa9, 0x66], &el(&[0x2a, 0xd7, 0xb1], &[0x0f, 0x42, 0x40]));
+        let track = el(&[0xae], &[el(&[0xd7], &[1]), el(&[0x83], &[1])].concat());
+        let point = |at: u16| el(&[0xbb], &[el(&[0xb3], &at.to_be_bytes()), el(&[0xb7], &el(&[0xf7], &[1]))].concat());
+        let cues = el(&[0x1c, 0x53, 0xbb, 0x6b], &[point(0), point(1000), point(2000)].concat());
+        let segment = el(&[0x18, 0x53, 0x80, 0x67], &[info, el(&[0x16, 0x54, 0xae, 0x6b], &track), cues].concat());
+        [el(&[0x1a, 0x45, 0xdf, 0xa3], &[]), segment].concat()
+    }
+
+    #[test]
+    fn damaged_indexes_never_panic() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        for seed in [sound_mp4(), sound_mkv()] {
+            std::fs::write(file.path(), &seed).unwrap();
+            assert!(keyframes(file.path(), 3.0).is_some(), "the seed must be readable");
+            for data in crate::util::mangled(&seed, 600) {
+                std::fs::write(file.path(), &data).unwrap();
+                keyframes(file.path(), 3.0);
+            }
+        }
+        let moov = sound_mp4()[12 + 8..].to_vec();
+        for data in crate::util::mangled(&moov, 5000) {
+            mp4_keyframes(&data);
+        }
     }
 }
