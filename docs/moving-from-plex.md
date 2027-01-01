@@ -17,6 +17,12 @@ If `Preferences.xml` is empty or damaged, SymPlex does not start and says so in 
 
 The image uses the same `/config`, `/data` and `/transcode` folders as `plexinc/pms-docker`, and the same `PLEX_UID` and `PLEX_GID`. In most compose files only the `image:` line changes. `PLEX_CLAIM` is ignored.
 
+## Ports and access from outside
+
+SymPlex listens on port 32400, the same as Plex. A port forward on your router, a reverse proxy or a firewall rule made for Plex keeps working.
+
+Both servers cannot use the port at once, so stop Plex first. To try SymPlex next to a running Plex, give it another port with `--port 32500` or `SYMPLEX_PORT=32500`.
+
 ## The first owner
 
 If the server had been claimed with a Plex account, SymPlex asks for a setup code before anyone can become its owner. The code is in the log:
