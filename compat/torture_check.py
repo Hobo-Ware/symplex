@@ -23,8 +23,8 @@ import shutil
 import signal
 import socket
 import subprocess
-import tempfile
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -854,7 +854,7 @@ def broken_tools(args, only):
             for name in ("ffmpeg", "ffprobe"):
                 (tools / name).write_text(script)
                 (tools / name).chmod(0o755)
-        env = {**os.environ, **OFFLINE, "PATH": f"{tools}:/usr/bin:/bin:/usr/sbin:/sbin"}
+        env = {**os.environ, **OFFLINE, "PATH": str(tools) if script is None else f"{tools}:/usr/bin:/bin"}
         server = Server(args.bin, setup.work, PORTS["moments"], env)
         real = Server(args.bin, setup.work, PORTS["moments"])
         server.start()
@@ -899,7 +899,7 @@ def broken_tools(args, only):
 
 def full_disk(args):
     if not shutil.which("hdiutil"):
-        return check("full disk: hdiutil is there to make one", False, "not macOS")
+        return print("skip  full disk: only macOS can make a small disk without asking", flush=True)
     work = args.work / "disk"
     remove(work)
     mount = work / "mount"
