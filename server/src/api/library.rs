@@ -759,6 +759,21 @@ async fn metadata(app: &Shared, req: &Req, ids: &str, rest: &[&str]) -> R {
     }
 }
 
+fn reviews(lib: &Library, i: &Item) -> Vec<El> {
+    let reviews = lib.tags_of(i, tag::REVIEW).map(|(g, t)| {
+        let x = |k: &str| g.more().extra.get(k).unwrap_or("").to_owned();
+        El::new("Review")
+            .a("id", t.id)
+            .a("filter", format!("={}", t.id))
+            .a("tag", t.name.to_string())
+            .a("text", g.text.to_string())
+            .a("image", x("at:image"))
+            .a("link", x("at:link"))
+            .a("source", x("at:source"))
+    });
+    reviews.collect()
+}
+
 fn detail(app: &App, req: &Req, lib: &Library, view: &View, i: &Item) -> El {
     let mut el = view.item(i);
     if req.flag("checkFiles") {
@@ -786,7 +801,16 @@ fn detail(app: &App, req: &Req, lib: &Library, view: &View, i: &Item) -> El {
         if i.kind != kind::COLLECTION {
             let inner = View::detail(lib, req.user.id);
             let count = req.num("includeRelatedCount").unwrap_or(5);
-            el = el.json_object("Related", El::new("Related").list("Hub", related.iter().map(|h| h.el(&inner, count)).collect()));
+            let hubs = related.iter().map(|h| {
+                let mut hub = h.el(&inner, count);
+                if req.flag("includeReviews") {
+                    for (shown, id) in hub.children_mut("Metadata").into_iter().flatten().zip(&h.ids) {
+                        shown.add_list("Review", reviews(lib, &lib.items[id]));
+                    }
+                }
+                hub
+            });
+            el = el.json_object("Related", El::new("Related").list("Hub", hubs.collect()));
         }
     }
     if req.flag("includePreferences") {
@@ -796,26 +820,18 @@ fn detail(app: &App, req: &Req, lib: &Library, view: &View, i: &Item) -> El {
         }
     }
     if req.flag("includeReviews") {
-        let reviews = lib
-            .tags_of(i, tag::REVIEW)
-            .map(|(g, t)| {
-                let x = |k: &str| g.more().extra.get(k).unwrap_or("").to_owned();
-                El::new("Review")
-                    .a("id", t.id)
-                    .a("filter", format!("={}", t.id))
-                    .a("tag", t.name.to_string())
-                    .a("text", g.text.to_string())
-                    .a("image", x("at:image"))
-                    .a("link", x("at:link"))
-                    .a("source", x("at:source"))
-            })
-            .collect();
-        el.add_list("Review", reviews);
+        el.add_list("Review", reviews(lib, i));
     }
     if req.flag("includeOnDeck") && matches!(i.kind, kind::SHOW | kind::SEASON) {
         let ctx = Ctx { lib, account: req.user.id, now: util::now() };
         if let Some(next) = super::hubs::next_up(&ctx, i.id) {
-            let item = View::detail(lib, req.user.id).item(&lib.items[&next]);
+            let mut item = View::detail(lib, req.user.id).item(&lib.items[&next]);
+            if req.flag("includeExtras") {
+                item = item.json_object("Extras", El::new("Extras").a("size", 0));
+            }
+            if req.flag("includeRelated") {
+                item = item.json_object("Related", El::new("Related"));
+            }
             el = el.json_object("OnDeck", El::new("OnDeck").json_object("Metadata", item));
         }
     }
@@ -860,8 +876,8 @@ fn parent_container(lib: &Library, i: &Item, group: u8) -> El {
     el = el.non_empty("summary", &i.summary);
     let theme = art(i, "theme", &i.theme).or_else(|| grand.and_then(|g| art(g, "theme", &g.theme)));
     el = el.opt("theme", theme).opt("thumb", art(i, "thumb", &i.thumb));
-    let title1 = grand.map(|g| g.title.to_string()).or_else(|| lib.section(i.section).map(|s| s.name.to_string())).unwrap_or_default();
-    el.a("title1", title1).a("title2", i.title.to_string()).a("viewGroup", kind::name(group)).a("viewMode", view_mode(group))
+    let title1 = grand.map(render::title_of).or_else(|| lib.section(i.section).map(|s| s.name.to_string())).unwrap_or_default();
+    el.a("title1", title1).a("title2", render::title_of(i)).a("viewGroup", kind::name(group)).a("viewMode", view_mode(group))
 }
 
 fn children(req: &Req, lib: &Library, i: &Item) -> R {

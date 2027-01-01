@@ -4,7 +4,7 @@ The goal is that a program written for a Plex server cannot tell the difference.
 
 ## How it is measured
 
-- **Recorded answers.** 414 requests were sent to Plex 1.43.6 and the answers kept. `compat/compare.py` sends the same requests to SymPlex and compares every field. 331 of 414 answers contain everything Plex sends. 296 are identical.
+- **Recorded answers.** 414 requests were sent to Plex 1.43.6 and the answers kept. `compat/compare.py` sends the same requests to SymPlex and compares every field. 332 of 414 answers contain everything Plex sends. 296 are identical.
 - **python-plexapi.** The test suite of the most used Plex library runs against both servers with `compat/plexapi/run.py`.
 - **Behaviour.** `scan_check.py`, `play_check.py`, `access_check.py`, `settings_check.py`, `marker_check.py`, `tv_check.py`, `dlna_check.py`, `trakt_check.py` and `trakt_lookup_check.py` cover scanning, playback, permissions, settings, intros and credits, live TV and recording, DLNA, sync and Trakt lookups.
 - **Damage.** `torture_check.py` feeds a server cut, scrambled and hostile files, broken streams, a full disk, killed helpers and bad clients, and checks that it stays up, answers quickly and never claims success for something that failed.
