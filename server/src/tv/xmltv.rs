@@ -2,13 +2,48 @@
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
-use std::io::BufRead;
+use std::io::{BufRead, Read};
 
 /// Longer text than this in one field is cut.
 const LONGEST_FIELD: usize = 8 * 1024;
 const MOST_LISTED: usize = 32;
 const MOST_CHANNELS: usize = 20_000;
 const MOST_PROGRAMMES: usize = 3_000_000;
+/// No tag or run of text in a real guide comes near this; it bounds what one of them can make the reader hold.
+const LONGEST_EVENT: usize = 4 * 1024 * 1024;
+/// XMLTV nests a handful of elements.
+const DEEPEST: usize = 64;
+
+/// Stops a reader that has gone too far without finishing anything.
+struct Rationed<R> {
+    inner: R,
+    left: usize,
+}
+
+impl<R: BufRead> Read for Rationed<R> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        let found = self.fill_buf()?;
+        let n = found.len().min(out.len());
+        out[..n].copy_from_slice(&found[..n]);
+        self.consume(n);
+        Ok(n)
+    }
+}
+
+impl<R: BufRead> BufRead for Rationed<R> {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        if self.left == 0 {
+            return Err(std::io::Error::other("one part of it is far too long"));
+        }
+        let found = self.inner.fill_buf()?;
+        Ok(&found[..found.len().min(self.left)])
+    }
+
+    fn consume(&mut self, n: usize) {
+        self.left -= n.min(self.left);
+        self.inner.consume(n);
+    }
+}
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Channel {
@@ -199,11 +234,23 @@ impl Open {
 
 /// Calls `take` for each channel and programme. Fails when the file is not an XMLTV guide or is cut off.
 pub fn read(input: impl BufRead, mut take: impl FnMut(Entry) -> Result<(), String>) -> Result<(), String> {
-    let mut reader = Reader::from_reader(input);
+    let mut reader = Reader::from_reader(Rationed { inner: input, left: LONGEST_EVENT });
     let (mut buffer, mut open) = (Vec::new(), Open::default());
-    let (mut root, mut closed, mut channels, mut programmes) = (false, false, 0, 0);
+    let (mut root, mut closed, mut depth) = (false, false, 0);
+    let (mut channels, mut programmes) = (0, 0);
+    let mut counted = move |entry: Entry| {
+        match entry {
+            Entry::Channel(_) => channels += 1,
+            Entry::Programme(_) => programmes += 1,
+        }
+        if channels > MOST_CHANNELS || programmes > MOST_PROGRAMMES {
+            return Err("the guide is too large".to_owned());
+        }
+        take(entry)
+    };
     loop {
         buffer.clear();
+        reader.get_mut().left = LONGEST_EVENT;
         let event = reader.read_event_into(&mut buffer).map_err(|e| format!("the guide is not well formed: {e}"))?;
         match event {
             Event::Start(e) => {
@@ -215,6 +262,10 @@ pub fn read(input: impl BufRead, mut take: impl FnMut(Entry) -> Result<(), Strin
                 } else {
                     open.start(&e);
                 }
+                depth += 1;
+                if depth > DEEPEST {
+                    return Err("this is not an XMLTV guide".into());
+                }
             }
             Event::Empty(e) => {
                 if !root {
@@ -222,22 +273,16 @@ pub fn read(input: impl BufRead, mut take: impl FnMut(Entry) -> Result<(), Strin
                 }
                 open.start(&e);
                 if let Some(entry) = open.end(e.name().as_ref()) {
-                    take(entry)?;
+                    counted(entry)?;
                 }
             }
             Event::End(e) => {
+                depth = depth.saturating_sub(1);
                 if e.name().as_ref() == b"tv" {
                     closed = true;
                 }
                 if let Some(entry) = open.end(e.name().as_ref()) {
-                    match entry {
-                        Entry::Channel(_) => channels += 1,
-                        Entry::Programme(_) => programmes += 1,
-                    }
-                    if channels > MOST_CHANNELS || programmes > MOST_PROGRAMMES {
-                        return Err("the guide is too large".into());
-                    }
-                    take(entry)?;
+                    counted(entry)?;
                 }
             }
             Event::Text(t) if open.text.len() < LONGEST_FIELD => open.text.push_str(&String::from_utf8_lossy(&t)),
@@ -302,6 +347,16 @@ mod tests {
         assert_eq!((channels[0].number.as_str(), channels[0].icon.as_str()), ("2.1", "http://h/i.png?a=1&b=2"));
         let p = &programmes[0];
         assert_eq!((p.title.as_str(), p.subtitle.as_str(), p.stop, p.season, p.episode, p.repeat), ("Café <Live>", "Pilot", 1800, Some(1), Some(1), true));
+    }
+
+    #[test]
+    fn a_guide_built_to_fill_memory_is_refused() {
+        let none = |_: Entry| Ok(());
+        let long = format!("<tv><programme><title>{}</title></programme></tv>", "a".repeat(LONGEST_EVENT + 10));
+        assert!(read(long.as_bytes(), none).is_err_and(|e| e.contains("too long")));
+        assert!(read(format!("<tv>{}", "<a>".repeat(1000)).as_bytes(), none).is_err());
+        let many = format!("<tv>{}</tv>", "<channel id=\"x\"/>".repeat(MOST_CHANNELS + 1));
+        assert!(read(many.as_bytes(), none).is_err_and(|e| e.contains("too large")));
     }
 
     #[test]
