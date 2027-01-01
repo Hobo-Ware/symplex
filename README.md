@@ -47,14 +47,14 @@ Both servers in Docker with 4 CPU cores each, the same library of 38,850 items, 
 
 | Request | SymPlex | Plex 1.43.6 |
 | --- | --- | --- |
-| Home screen rows | 1.0 ms | 3.2 ms |
-| One page of a film library | 2.3 ms | 34 ms |
-| Films sorted by rating | 4.3 ms | 30 ms |
-| One film with all details | 6.0 ms | 819 ms |
-| A search nobody made before | 6.7 ms | 19 ms |
-| The same search again | 0.4 ms | 10 ms |
+| Home screen rows | 1.0 ms | 3.1 ms |
+| One page of a film library | 2.3 ms | 30 ms |
+| Films sorted by rating | 3.7 ms | 28 ms |
+| One film with all details | 4.8 ms | 582 ms |
+| A search nobody made before | 5.6 ms | 17 ms |
+| The same search again | 0.5 ms | 10 ms |
 
-**Memory:** 123 MB after this test, against 86 MB for Plex, as `docker stats` shows it. SymPlex keeps what it sorts and searches by in memory. Summaries, cast and file details wait in a compressed scratch file in the data folder, usually 75 to 300 MB for a library of this size. The system may also cache files while memory is free, and takes that back when something else needs it. Run `compat/speed.py` to measure your own speed.
+**Memory:** 54 MB after this test, against 66 to 72 MB for Plex, as `docker stats` shows it. Right after the start Plex uses less, 31 to 33 MB against 52 MB, because SymPlex loads the whole library first: it keeps what it sorts and searches by in memory. Summaries, cast and file details wait in a compressed scratch file in the data folder, usually 75 to 300 MB for a library of this size. The system may also cache files while memory is free, and takes that back when something else needs it. Run `compat/speed.py` to measure your own speed.
 
 ## What does not work
 
