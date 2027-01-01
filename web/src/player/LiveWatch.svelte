@@ -2,7 +2,7 @@
   import type Hls from 'hls.js';
   import { onMount } from 'svelte';
   import { fade, fly } from 'svelte/transition';
-  import { headers, send, withToken } from '../lib/api';
+  import { send, tellServer, withToken } from '../lib/api';
   import { picture } from '../lib/look.svelte';
   import { back, go, route } from '../lib/router.svelte';
   import { session as server } from '../lib/session.svelte';
@@ -66,8 +66,20 @@
   const onNow = (id: string) => (rows.get(id) ?? []).find((p) => isOn(p, now));
 
   function tell(state: 'playing' | 'paused' | 'stopped', id = held?.id, final = false) {
-    if (!id) return;
-    void fetch(withToken('/:/timeline', { ratingKey: id, key: `/livetv/sessions/${id}`, state, time: Math.round(time * 1000) }), { method: 'POST', headers: headers(), keepalive: final }).catch(() => {});
+    if (!id) return Promise.resolve(undefined);
+    return tellServer({ ratingKey: id, key: `/livetv/sessions/${id}`, state, time: Math.round(time * 1000) }, final).then((reason) => {
+      if (reason && id === held?.id) end(reason);
+      return reason;
+    });
+  }
+
+  function end(reason: string) {
+    turn++;
+    hls?.destroy();
+    hls = null;
+    held = null;
+    video?.pause();
+    failure = reason;
   }
 
   function readRange() {
@@ -102,7 +114,7 @@
       const source = tuned?.Media?.[0]?.Part[0]?.key;
       if (!tuned || !source) throw new Error('This channel could not be tuned.');
       held = { id: tuned.ratingKey };
-      if (gone) return tell('stopped', held.id, true);
+      if (gone) return void tell('stopped', held.id, true);
       if (mine === turn) await play(withToken(source), mine);
     } catch (error) {
       if (mine === turn) failure = (error as Error).message;
@@ -130,7 +142,9 @@
     await video.play().catch(() => (paused = true));
   }
 
-  function lost() {
+  async function lost() {
+    const mine = turn;
+    if ((await tell(paused ? 'paused' : 'playing')) || mine !== turn) return;
     if (Date.now() - retried > 60_000) {
       retried = Date.now();
       tune(current);

@@ -1,4 +1,4 @@
-import { get, send, withToken } from '../lib/api';
+import { get, tellServer, withToken } from '../lib/api';
 import { picture, posterOf } from '../lib/look.svelte';
 import { report, toast } from '../lib/toast.svelte';
 import type { Item } from '../lib/types';
@@ -19,7 +19,8 @@ audio.preload = 'auto';
 audio.volume = music.volume;
 let original: Item[] = [];
 let lastReport = 0;
-const session = Math.random().toString(36).slice(2);
+const newSession = () => Math.random().toString(36).slice(2);
+let session = newSession();
 
 const MIME: Record<string, string> = { mp3: 'audio/mpeg', flac: 'audio/flac', aac: 'audio/mp4; codecs="mp4a.40.2"', alac: 'audio/mp4; codecs="alac"', opus: 'audio/ogg; codecs="opus"', vorbis: 'audio/ogg; codecs="vorbis"', pcm: 'audio/wav' };
 
@@ -37,7 +38,13 @@ function tell(state: 'playing' | 'paused' | 'stopped') {
   const now = track();
   if (!now) return;
   lastReport = Date.now();
-  send('POST', '/:/timeline', { ratingKey: now.ratingKey, key: now.key, state, time: Math.round(audio.currentTime * 1000), duration: now.duration, playQueueItemID: now.playQueueItemID, 'X-Plex-Session-Identifier': session }).catch(() => {});
+  const about = session;
+  void tellServer({ ratingKey: now.ratingKey, key: now.key, state, time: Math.round(audio.currentTime * 1000), duration: now.duration, playQueueItemID: now.playQueueItemID, 'X-Plex-Session-Identifier': session }).then((reason) => {
+    if (!reason || about !== session) return;
+    session = newSession();
+    audio.pause();
+    toast(reason);
+  });
 }
 
 function describe(now: Item) {

@@ -99,6 +99,13 @@ async function call(method: string, url: string, body?: unknown, signal?: AbortS
   return reply;
 }
 
+/** Reports playback, and answers with the owner's words when they ended it. */
+export async function tellServer(params: Params, final = false): Promise<string | undefined> {
+  const reply = await fetch(withToken('/:/timeline', params), { method: 'POST', headers: headers(), keepalive: final }).catch(() => null);
+  const said = (await reply?.json().catch(() => null)) as { MediaContainer?: { terminationText?: string } } | null;
+  return said?.MediaContainer?.terminationText;
+}
+
 const cache = new Map<string, unknown>();
 const CACHE_LIMIT = 120;
 

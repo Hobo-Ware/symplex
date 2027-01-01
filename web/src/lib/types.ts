@@ -32,6 +32,7 @@ export type Part = { id: number; key: string; file: string; size: number; durati
 
 export type Media = {
   id: number;
+  channelTitle?: string;
   duration?: number;
   bitrate?: number;
   width?: number;
@@ -53,6 +54,7 @@ export type Kind = 'movie' | 'show' | 'season' | 'episode' | 'artist' | 'album' 
 
 export type Item = {
   ratingKey: string;
+  live?: boolean;
   key: string;
   guid: string;
   type: Kind;

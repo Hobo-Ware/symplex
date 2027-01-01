@@ -83,6 +83,8 @@
     return conversion.audioDecision === 'transcode' ? 'Converting the sound' : 'Repacking';
   }
 
+  const channelOf = (item: Item) => (item.live ? item.Media?.[0]?.channelTitle : undefined);
+
   const latest = $derived(load.at(-1));
   const line = (key: keyof Load) => {
     const recent = load.slice(-60);
@@ -106,14 +108,17 @@
       <div class="now">
         {#each playing as item (item.Session?.id ?? item.ratingKey)}
           <article>
-            <a class={{ cover: true, square: item.type === 'track' }} href={href(pageOf(item))} aria-label={item.title}><Picture url={posterOf(item)} width={110} height={item.type === 'track' ? 110 : 165} icon={item.type === 'track' ? 'music' : 'film'} /></a>
+            <a class={{ cover: true, square: item.type === 'track' }} href={href(item.live ? '/live' : pageOf(item))} aria-label={item.title}><Picture url={item.live ? item.thumb : posterOf(item)} width={110} height={item.type === 'track' ? 110 : 165} icon={item.type === 'track' ? 'music' : 'film'} /></a>
             <div class="words">
               <b class="clip">{item.type === 'track' ? item.title : (item.grandparentTitle ?? item.title)}</b>
               <span class="clip soft numbers">{item.type === 'episode' ? `${episodeCode(item)} · ${item.title}` : item.type === 'track' ? [item.originalTitle ?? item.grandparentTitle, item.parentTitle].filter(Boolean).join(' · ') : (item.year ?? '')}</span>
               <span class="clip">{item.User?.title} on {item.Player?.device ?? item.Player?.platform ?? item.Player?.title}</span>
-              <span class="clip faint">{methodOf(item)}{item.Session?.bandwidth ? `, ${bitrate(item.Session.bandwidth)}` : ''}</span>
-              <span class="bar"><i style:width="{(placeOf(item) / (item.duration || 1)) * 100}%"></i></span>
-              <span class="faint numbers">{item.Player?.state === 'paused' ? 'Paused at' : ''} {clock(placeOf(item))} / {clock(item.duration ?? 0)}</span>
+              <span class="clip faint">{item.live ? `Live on ${channelOf(item)}` : methodOf(item)}{item.Session?.bandwidth ? `, ${bitrate(item.Session.bandwidth)}` : ''}</span>
+              {#if item.live}<span class="faint">{item.Player?.state === 'paused' ? 'Paused' : 'Watching now'}</span>
+              {:else}
+                <span class="bar"><i style:width="{(placeOf(item) / (item.duration || 1)) * 100}%"></i></span>
+                <span class="faint numbers">{item.Player?.state === 'paused' ? 'Paused at' : ''} {clock(placeOf(item))} / {clock(item.duration ?? 0)}</span>
+              {/if}
             </div>
             <Button icon="x" label="Stop playback" text={false} tone="bare" size="s" onclick={() => stop(item)} />
           </article>

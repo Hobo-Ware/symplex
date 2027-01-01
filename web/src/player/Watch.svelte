@@ -2,7 +2,7 @@
   import type Hls from 'hls.js';
   import { onMount } from 'svelte';
   import { fade, fly } from 'svelte/transition';
-  import { address, get, headers, identity, item as loadItem, send, withToken } from '../lib/api';
+  import { address, get, headers, identity, item as loadItem, send, tellServer, withToken } from '../lib/api';
   import { bitrate, channels, clock, endsAt, episodeCode, resolution } from '../lib/format';
   import { picture, stillOf } from '../lib/look.svelte';
   import { back, go, route } from '../lib/router.svelte';
@@ -21,7 +21,8 @@
 
   let { id }: { id: string } = $props();
 
-  const session = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+  const newSession = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+  let session = newSession();
 
   let video: HTMLVideoElement | undefined = $state();
   let shell: HTMLElement | undefined = $state();
@@ -31,6 +32,7 @@
   let quality = $state<Quality>(QUALITIES.find((q) => q.label === localStorage.getItem('quality')) ?? null);
   let mode = $state<'direct' | 'stream'>('direct');
   let failure = $state('');
+  let halted = $state(false);
 
   let time = $state(0);
   let duration = $state(0);
@@ -84,10 +86,18 @@
   const portion = (seconds: number) => (duration ? Math.min(1, Math.max(0, seconds / duration)) * 100 : 0);
 
   function tell(state: 'playing' | 'paused' | 'stopped' | 'buffering', final = false) {
-    if (!item || changing) return;
+    if (!item || changing || halted) return;
     lastReport = Date.now();
-    const url = withToken('/:/timeline', { ratingKey: item.ratingKey, key: item.key, state, time: Math.round(time * 1000), duration: Math.round((duration || (item.duration ?? 0) / 1000) * 1000), 'X-Plex-Session-Identifier': session, 'X-Plex-Product': 'SymPlex Web', 'X-Plex-Platform': identity.browser, 'X-Plex-Device-Name': `SymPlex Web (${identity.browser})` });
-    void fetch(url, { method: 'POST', headers: headers(), keepalive: final }).catch(() => {});
+    const about = session;
+    void tellServer({ ratingKey: item.ratingKey, key: item.key, state, time: Math.round(time * 1000), duration: Math.round((duration || (item.duration ?? 0) / 1000) * 1000), 'X-Plex-Session-Identifier': session, 'X-Plex-Product': 'SymPlex Web', 'X-Plex-Platform': identity.browser, 'X-Plex-Device-Name': `SymPlex Web (${identity.browser})` }, final).then((reason) => reason && about === session && halt(reason));
+  }
+
+  function halt(reason: string) {
+    close();
+    halted = true;
+    video?.pause();
+    session = newSession();
+    failure = reason;
   }
 
   function close() {
@@ -100,6 +110,7 @@
     if (!video || !item || !media) return;
     close();
     failure = '';
+    halted = false;
     waiting = true;
     mode = !stream && !quality && !isPicture(subtitle) && canPlayDirectly(media, audio) ? 'direct' : 'stream';
     duration = (media.duration ?? item.duration ?? 0) / 1000;
@@ -508,9 +519,9 @@
   {#if failure}
     <div class="failure" role="alert">
       <Icon name="triangle-alert" size={36} />
-      <h2>This did not play</h2>
+      <h2>{halted ? 'Playback was stopped' : 'This did not play'}</h2>
       <p>{failure}</p>
-      <div><Button icon="refresh-cw" label="Try again" tone="main" onclick={() => (item ? open(time, true) : start())} /><Button icon="arrow-left" label="Go back" onclick={() => back('/')} /></div>
+      <div><Button icon="refresh-cw" label="Try again" tone="main" onclick={() => (item ? open(time, !halted) : start())} /><Button icon="arrow-left" label="Go back" onclick={() => back('/')} /></div>
     </div>
   {/if}
 
