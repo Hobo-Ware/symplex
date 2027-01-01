@@ -133,17 +133,15 @@ async fn details(app: &Shared, section_kind: u8, plan: &Plan) -> FxHashMap<Strin
         return Default::default();
     }
     let files: Vec<(String, std::path::PathBuf)> = plan.fresh.iter().map(|f| (f.path(), app.real_path(&f.path()))).collect();
-    let reads = files.into_iter().map(|(path, real)| {
-        async move {
-            let read = tokio::task::spawn_blocking(move || {
-                let ext = real.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-                match section_kind {
-                    kind::ARTIST => Some(Details::Audio(tags::audio(&real))),
-                    _ => (!names::VIDEO.contains(&ext.as_str())).then(|| Details::Photo(tags::photo(&real))),
-                }
-            });
-            read.await.ok().flatten().map(|d| (path, d))
-        }
+    let reads = files.into_iter().map(|(path, real)| async move {
+        let read = tokio::task::spawn_blocking(move || {
+            let ext = real.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            match section_kind {
+                kind::ARTIST => Some(Details::Audio(tags::audio(&real))),
+                _ => (!names::VIDEO.contains(&ext.as_str())).then(|| Details::Photo(tags::photo(&real))),
+            }
+        });
+        read.await.ok().flatten().map(|d| (path, d))
     });
     futures_util::stream::iter(reads).buffer_unordered(workers()).filter_map(|x| async { x }).collect().await
 }

@@ -90,7 +90,8 @@ impl<'a> View<'a> {
         }
         let parent = self.lib.parent(i);
         let grand = self.lib.grandparent(i);
-        let mut el = El::new(tag_name(i)).a("ratingKey", i.id.to_string()).a("key", if self.unwatched_links && has_children(i.kind) { key_of(i) + "?unwatched=1" } else { key_of(i) });
+        let mut el =
+            El::new(tag_name(i)).a("ratingKey", i.id.to_string()).a("key", if self.unwatched_links && has_children(i.kind) { key_of(i) + "?unwatched=1" } else { key_of(i) });
         if i.kind != kind::COLLECTION {
             el = el.opt("parentRatingKey", parent.map(|p| p.id.to_string())).opt("grandparentRatingKey", grand.map(|g| g.id.to_string()));
         }
@@ -216,10 +217,7 @@ impl<'a> View<'a> {
 
     pub fn section_attrs(&self, el: El, i: &Item) -> El {
         match self.lib.section(i.section) {
-            Some(s) => el
-                .a("librarySectionTitle", s.name.to_string())
-                .a("librarySectionID", s.id)
-                .a("librarySectionKey", format!("/library/sections/{}", s.id)),
+            Some(s) => el.a("librarySectionTitle", s.name.to_string()).a("librarySectionID", s.id).a("librarySectionKey", format!("/library/sections/{}", s.id)),
             None => el,
         }
     }
@@ -256,9 +254,7 @@ impl<'a> View<'a> {
             kind::EPISODE => grand.and_then(|g| url(g, "thumb", &g.thumb)),
             _ => None,
         };
-        let composite = || {
-            (i.kind == kind::COLLECTION).then(|| format!("/library/collections/{}/composite/{}?width=400&height=600", i.id, i.updated_at))
-        };
+        let composite = || (i.kind == kind::COLLECTION).then(|| format!("/library/collections/{}/composite/{}?width=400&height=600", i.id, i.updated_at));
         el = el.opt("thumb", own.or_else(borrowed).or_else(composite));
         let art = url(i, "art", &i.art)
             .or_else(|| parent.and_then(|p| url(p, "art", &p.art)))
@@ -272,10 +268,7 @@ impl<'a> View<'a> {
             }
         }
         if let Some(g) = grand {
-            el = el
-                .opt("grandparentThumb", url(g, "thumb", &g.thumb))
-                .opt("grandparentArt", url(g, "art", &g.art))
-                .opt("grandparentTheme", url(g, "theme", &g.theme));
+            el = el.opt("grandparentThumb", url(g, "thumb", &g.thumb)).opt("grandparentArt", url(g, "art", &g.art)).opt("grandparentTheme", url(g, "theme", &g.theme));
         }
         el.opt("theme", url(i, "theme", &i.theme)).opt("banner", url(i, "banner", &i.banner))
     }
@@ -300,7 +293,16 @@ impl<'a> View<'a> {
         }
         let art_owner = if matches!(i.kind, kind::PHOTO | kind::TRACK) { parent.unwrap_or(i) } else { top };
         let hidden = i.kind == kind::PHOTO && !self.photo_backdrop;
-        add("background", if hidden { None } else if folder { Some(art_url(i, "art")) } else { pick(art_owner, "art", &art_owner.art).or_else(|| (i.kind == kind::PHOTO).then(|| art_url(art_owner, "art"))) });
+        add(
+            "background",
+            if hidden {
+                None
+            } else if folder {
+                Some(art_url(i, "art"))
+            } else {
+                pick(art_owner, "art", &art_owner.art).or_else(|| (i.kind == kind::PHOTO).then(|| art_url(art_owner, "art")))
+            },
+        );
         add("clearLogo", pick(top, "clearLogo", &top.clear_logo));
         add("backgroundSquare", pick(top, "squareArt", &top.square_art));
         el.add_list("Image", out);
@@ -342,8 +344,7 @@ impl<'a> View<'a> {
             if self.rich {
                 self.full_tags(el, i, *kind, name, filter);
             } else {
-                let short: Vec<El> =
-                    self.lib.tags_of(i, *kind).take(*most).map(|(_, t)| El::new(name).a("tag", t.name.to_string())).collect();
+                let short: Vec<El> = self.lib.tags_of(i, *kind).take(*most).map(|(_, t)| El::new(name).a("tag", t.name.to_string())).collect();
                 el.add_list(name, short);
             }
         }
@@ -363,10 +364,7 @@ impl<'a> View<'a> {
             .lib
             .tags_of(i, tag::RATING)
             .map(|(g, t)| {
-                El::new("Rating")
-                    .a("image", t.name.to_string())
-                    .a("value", g.text.parse::<f64>().unwrap_or(0.0))
-                    .a("type", t.extra.get("at:type").unwrap_or("audience").to_owned())
+                El::new("Rating").a("image", t.name.to_string()).a("value", g.text.parse::<f64>().unwrap_or(0.0)).a("type", t.extra.get("at:type").unwrap_or("audience").to_owned())
             })
             .collect();
         el.add_list("Rating", ratings);
@@ -413,11 +411,8 @@ impl<'a> View<'a> {
             .lib
             .tags_of(i, tag::MARKER)
             .map(|(g, _)| {
-                let mut m = El::new("Marker")
-                    .a("id", g.id)
-                    .a("type", g.text.to_string())
-                    .a("startTimeOffset", g.more().start.unwrap_or(0))
-                    .a("endTimeOffset", g.more().end.unwrap_or(0));
+                let mut m =
+                    El::new("Marker").a("id", g.id).a("type", g.text.to_string()).a("startTimeOffset", g.more().start.unwrap_or(0)).a("endTimeOffset", g.more().end.unwrap_or(0));
                 if g.more().extra.get("pv:final") == Some("1") {
                     m = m.a("final", true);
                 }
@@ -426,11 +421,7 @@ impl<'a> View<'a> {
             .collect();
         let mut markers: Vec<El> = markers;
         markers.extend(crate::edit::bookmarks(self.lib, self.account, i).into_iter().map(|b| {
-            El::new("Marker")
-                .a("type", "bookmark")
-                .a("startTimeOffset", b.start)
-                .a("endTimeOffset", b.end)
-                .json_object("Attributes", El::new("Attributes").a("id", b.id))
+            El::new("Marker").a("type", "bookmark").a("startTimeOffset", b.start).a("endTimeOffset", b.end).json_object("Attributes", El::new("Attributes").a("id", b.id))
         }));
         el.add_list("Marker", markers);
     }
@@ -523,13 +514,7 @@ impl<'a> View<'a> {
             let chosen = self.lib.part_choices.get(&(self.account, p.id));
             let audio = chosen.and_then(|c| c.audio).or_else(|| default_audio(p));
             let subtitle = chosen.and_then(|c| c.subtitle);
-            el.add_list(
-                "Stream",
-                p.streams
-                    .iter()
-                    .map(|s| stream(s, (s.kind == 2 && audio == Some(s.id)) || (s.kind == 3 && subtitle == Some(s.id))))
-                    .collect(),
-            );
+            el.add_list("Stream", p.streams.iter().map(|s| stream(s, (s.kind == 2 && audio == Some(s.id)) || (s.kind == 3 && subtitle == Some(s.id)))).collect());
         }
         el
     }
@@ -556,14 +541,25 @@ fn frame_rate(f: f64, interlaced: bool) -> String {
 
 fn media_attr(name: &str, v: &str) -> V {
     match name {
-        "has64bitOffsets" | "optimizedForStreaming" | "hasScalingMatrix" | "anamorphic" | "DOVIPresent" | "DOVIBLPresent" | "DOVIELPresent"
-        | "DOVIRPUPresent" | "original" | "dub" | "hearingImpaired" | "visualImpaired" | "canAutoSync" | "headerCompression" | "HDR10Plus" => V::B(v == "1"),
+        "has64bitOffsets"
+        | "optimizedForStreaming"
+        | "hasScalingMatrix"
+        | "anamorphic"
+        | "DOVIPresent"
+        | "DOVIBLPresent"
+        | "DOVIELPresent"
+        | "DOVIRPUPresent"
+        | "original"
+        | "dub"
+        | "hearingImpaired"
+        | "visualImpaired"
+        | "canAutoSync"
+        | "headerCompression"
+        | "HDR10Plus" => V::B(v == "1"),
         "frameRate" => v.parse().map_or_else(|_| V::from(v.to_owned()), |f| V::XmlDecimals(f, 3)),
-        "bitDepth" | "codedHeight" | "codedWidth" | "height" | "width" | "level" | "refFrames" | "samplingRate" | "cabac" | "streamIdentifier"
-        | "DOVIProfile" | "DOVILevel" | "DOVIBLCompatID" | "iso" => v.parse::<i64>().map_or_else(|_| V::from(v.to_owned()), V::I),
-        "gain" | "peak" | "lra" | "loudness" | "albumGain" | "albumPeak" | "albumRange" => {
-            v.parse::<f64>().map_or_else(|_| V::from(v.to_owned()), V::F)
-        }
+        "bitDepth" | "codedHeight" | "codedWidth" | "height" | "width" | "level" | "refFrames" | "samplingRate" | "cabac" | "streamIdentifier" | "DOVIProfile" | "DOVILevel"
+        | "DOVIBLCompatID" | "iso" => v.parse::<i64>().map_or_else(|_| V::from(v.to_owned()), V::I),
+        "gain" | "peak" | "lra" | "loudness" | "albumGain" | "albumPeak" | "albumRange" => v.parse::<f64>().map_or_else(|_| V::from(v.to_owned()), V::F),
         _ => V::from(v.to_owned()),
     }
 }

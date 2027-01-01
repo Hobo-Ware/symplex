@@ -343,13 +343,7 @@ fn agreement_needed(videos: &[Video], of: usize) -> usize {
 
 /// What each target shares with its neighbours in the given window of each file. None when it, or every neighbour it
 /// has, could not be read: that is not the same as sharing nothing.
-async fn compared(
-    videos: &[Video],
-    targets: &[usize],
-    window: fn(f64) -> (f64, f64),
-    longest: f64,
-    step: impl Fn(&str),
-) -> Vec<(usize, Option<Vec<(usize, (f64, f64))>>)> {
+async fn compared(videos: &[Video], targets: &[usize], window: fn(f64) -> (f64, f64), longest: f64, step: impl Fn(&str)) -> Vec<(usize, Option<Vec<(usize, (f64, f64))>>)> {
     let usable: Vec<usize> = targets.iter().copied().filter(|t| videos[*t].sound).collect();
     let mut needed: Vec<usize> = usable.iter().flat_map(|t| partners(videos, *t).into_iter().chain([*t])).collect();
     needed.sort_unstable();
@@ -464,7 +458,7 @@ fn keep(app: &Shared, marker: Marker, video: &Video, found: &[Span], force: bool
             }
             let is_marker = |t: &Tagging| lib.tags.get(&t.tag).is_some_and(|g| g.kind == tag::MARKER);
             let (mut marks, mut rest): (Vec<Tagging>, Vec<Tagging>) = std::mem::take(&mut item.tags).into_iter().partition(is_marker);
-            marks.sort_by_key(|t| times(t));
+            marks.sort_by_key(times);
             marks.iter_mut().zip(0..).for_each(|(t, at)| t.index = at);
             rest.append(&mut marks);
             item.tags = rest;
@@ -594,7 +588,18 @@ mod tests {
 
     fn at(signature: &str, markers: &[(i64, i64)], made: Option<&str>) -> Status {
         let made = made.and_then(Made::parse);
-        let video = Video { id: 1, title: String::new(), path: PathBuf::new(), signature: signature.into(), seconds: 60.0, before: 0, height: 180, sound: true, markers: markers.to_vec(), made };
+        let video = Video {
+            id: 1,
+            title: String::new(),
+            path: PathBuf::new(),
+            signature: signature.into(),
+            seconds: 60.0,
+            before: 0,
+            height: 180,
+            sound: true,
+            markers: markers.to_vec(),
+            made,
+        };
         video.status()
     }
 
@@ -635,7 +640,18 @@ mod tests {
             marker_taggings(&lib, &lib.items[&10], Marker::Intro).map(times).collect::<Vec<_>>()
         };
         let keep = |made: Option<&str>, found: &[(i64, i64)], force| {
-            let video = Video { id: 10, title: String::new(), path: PathBuf::new(), signature: "a".into(), seconds: 60.0, before: 0, height: 180, sound: true, markers: stored(), made: made.and_then(Made::parse) };
+            let video = Video {
+                id: 10,
+                title: String::new(),
+                path: PathBuf::new(),
+                signature: "a".into(),
+                seconds: 60.0,
+                before: 0,
+                height: 180,
+                sound: true,
+                markers: stored(),
+                made: made.and_then(Made::parse),
+            };
             let found: Vec<Span> = found.iter().map(|(start, end)| Span { start: *start, end: *end, to_the_end: false }).collect();
             super::keep(&app, Marker::Intro, &video, &found, force)
         };

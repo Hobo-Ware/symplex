@@ -58,14 +58,7 @@ impl Target {
     }
 
     fn query(&self, fresh: bool) -> Query {
-        Query {
-            kind: self.item.kind,
-            title: self.item.title.to_string(),
-            year: self.item.year,
-            parent: self.parent_title.clone(),
-            language: self.language.clone(),
-            fresh,
-        }
+        Query { kind: self.item.kind, title: self.item.title.to_string(), year: self.item.year, parent: self.parent_title.clone(), language: self.language.clone(), fresh }
     }
 
     fn real_file(&self, app: &App) -> Option<PathBuf> {
@@ -143,7 +136,7 @@ pub async fn search(app: &App, q: &Query, agent: &str) -> Result<Vec<Candidate>,
             Err(_) => {}
         }
     }
-    out.sort_by(|a, b| b.score.cmp(&a.score));
+    out.sort_by_key(|c| std::cmp::Reverse(c.score));
     Ok(out)
 }
 
@@ -522,7 +515,8 @@ pub fn pending(lib: &Library, section: Id, all: bool) -> Vec<Id> {
         kind::SHOW => &[kind::SHOW],
         _ => &[kind::ARTIST],
     };
-    let extra_waiting = |id: &Id| lib.extras.get(id).is_some_and(|x| x.iter().any(|x| lib.items.get(x).is_some_and(|x| x.section == 0 && x.refreshed_at == 0 && !x.media.is_empty())));
+    let extra_waiting =
+        |id: &Id| lib.extras.get(id).is_some_and(|x| x.iter().any(|x| lib.items.get(x).is_some_and(|x| x.section == 0 && x.refreshed_at == 0 && !x.media.is_empty())));
     kinds
         .iter()
         .flat_map(|k| lib.of_kind(section, *k))
@@ -539,7 +533,9 @@ fn own_picture(url: &str) -> bool {
 
 fn forget(app: &App, id: Id, title: Option<&str>) {
     app.store.update(id, |lib, item| {
-        for (kind, field) in [(tag::GENRE, "genre"), (tag::COUNTRY, "country"), (tag::DIRECTOR, "director"), (tag::WRITER, "writer"), (tag::PRODUCER, "producer"), (tag::ROLE, "role")] {
+        for (kind, field) in
+            [(tag::GENRE, "genre"), (tag::COUNTRY, "country"), (tag::DIRECTOR, "director"), (tag::WRITER, "writer"), (tag::PRODUCER, "producer"), (tag::ROLE, "role")]
+        {
             if !item.is_locked(field) {
                 app.store.clear_tags(lib, item, kind);
             }

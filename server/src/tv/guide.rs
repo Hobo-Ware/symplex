@@ -104,11 +104,7 @@ pub fn airing(p: Programme) -> Airing {
         _ if !p.subtitle.is_empty() => guid("episode", &[&p.title, &p.subtitle]),
         _ => guid("episode", &[&p.title, &p.start.to_string()]),
     };
-    out.title = if p.subtitle.is_empty() {
-        p.episode.map_or_else(|| out.aired.clone(), |e| format!("Episode {e}"))
-    } else {
-        p.subtitle
-    };
+    out.title = if p.subtitle.is_empty() { p.episode.map_or_else(|| out.aired.clone(), |e| format!("Episode {e}")) } else { p.subtitle };
     out.show = p.title;
     out
 }
@@ -211,8 +207,24 @@ impl Guide {
                         if a.stop >= oldest {
                             programme
                                 .execute(params![
-                                    lineup, a.channel, a.start, a.stop, a.movie, a.guid, a.show_guid, a.show, a.title, a.summary, a.season, a.episode, a.year,
-                                    a.aired, a.repeat, a.icon, a.rating, a.genres.join("\n")
+                                    lineup,
+                                    a.channel,
+                                    a.start,
+                                    a.stop,
+                                    a.movie,
+                                    a.guid,
+                                    a.show_guid,
+                                    a.show,
+                                    a.title,
+                                    a.summary,
+                                    a.season,
+                                    a.episode,
+                                    a.year,
+                                    a.aired,
+                                    a.repeat,
+                                    a.icon,
+                                    a.rating,
+                                    a.genres.join("\n")
                                 ])
                                 .map_err(db)?;
                             programmes += 1;
@@ -288,9 +300,7 @@ impl Guide {
             condition.push_str(" AND movie = ?");
             values.push(i64::from(movie).into());
         }
-        let total: i64 = self.read(|c| {
-            c.query_row(&format!("SELECT count(*) FROM programmes WHERE {condition}"), params_from_iter(values.clone()), |r| r.get(0))
-        });
+        let total: i64 = self.read(|c| c.query_row(&format!("SELECT count(*) FROM programmes WHERE {condition}"), params_from_iter(values.clone()), |r| r.get(0)));
         let limit = i64::try_from(size).unwrap_or(i64::MAX);
         let offset = i64::try_from(start).unwrap_or(i64::MAX);
         values.push(limit.into());

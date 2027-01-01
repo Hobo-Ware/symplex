@@ -109,8 +109,7 @@ impl<'a> Shared<'a> {
     pub fn item(&self, id: Id) -> Option<&'a Item> {
         let item = self.lib.items.get(&id).filter(|i| i.deleted_at.is_none())?;
         self.section(item.section)?;
-        (is_container(item.kind) || (matches!(item.kind, kind::MOVIE | kind::EPISODE | kind::TRACK | kind::PHOTO | kind::CLIP) && playable(item).is_some()))
-            .then_some(item)
+        (is_container(item.kind) || (matches!(item.kind, kind::MOVIE | kind::EPISODE | kind::TRACK | kind::PHOTO | kind::CLIP) && playable(item).is_some())).then_some(item)
     }
 
     fn items(&self, ids: &[Id]) -> Vec<&'a Item> {

@@ -1,7 +1,7 @@
 //! `/media/subscriptions/...`: the recording rules and what they are about to record.
 
 use super::api_guide::{programme, provider_name};
-use super::config::{self, Listed, Grab, Map, Status, Subscription};
+use super::config::{self, Grab, Listed, Map, Status, Subscription};
 use super::guide::{self, Airing};
 use super::record::{self, Scheduled};
 use super::{api_dvrs, bracketed, number, tuner};
@@ -109,15 +109,7 @@ fn of_showing(known: &Known, s: &Scheduled, now: i64) -> El {
 fn operations(app: &Shared, known: &Known, rule: Option<u32>, history: bool) -> Vec<El> {
     let now = util::now();
     let plan = record::scheduled(app);
-    let grabs: Vec<Grab> = app
-        .tv
-        .config
-        .read()
-        .grabs
-        .iter()
-        .filter(|g| rule.is_none_or(|r| g.subscription == r) && (history || g.status == Status::InProgress))
-        .cloned()
-        .collect();
+    let grabs: Vec<Grab> = app.tv.config.read().grabs.iter().filter(|g| rule.is_none_or(|r| g.subscription == r) && (history || g.status == Status::InProgress)).cloned().collect();
     let mut out: Vec<El> = grabs.iter().map(|g| of_grab(known, g, now)).collect();
     out.extend(plan.iter().filter(|s| !s.active && rule.is_none_or(|r| s.subscription == r)).map(|s| of_showing(known, s, now)));
     out
@@ -240,10 +232,7 @@ fn create(app: &Shared, req: &Req) -> R {
     let (section, location) = target(app, req, rule_kind)?;
     let airing = app.tv.guide(app).find(&guid);
     let named = if matches!(rule_kind, 2 | 3) { "grandparentTitle" } else { "title" };
-    let title = airing
-        .map(|a| if matches!(rule_kind, 2 | 3) { a.show } else { a.title })
-        .or_else(|| hints.get(named).or_else(|| hints.get("title")).cloned())
-        .unwrap_or_default();
+    let title = airing.map(|a| if matches!(rule_kind, 2 | 3) { a.show } else { a.title }).or_else(|| hints.get(named).or_else(|| hints.get("title")).cloned()).unwrap_or_default();
     let id = {
         let mut config = app.tv.config.write();
         let same = |r: &Subscription| r.kind == rule_kind && r.hints.get("guid") == Some(&guid) && (rule_kind != 3 || r.hints.get("parentIndex") == hints.get("parentIndex"));
@@ -331,7 +320,13 @@ fn template(app: &Shared, req: &Req) -> R {
     let guid = util::path_decode(req.get("guid").unwrap_or(""));
     let airing = app.tv.guide(app).find(&guid);
     let offers: Vec<El> = airing.map_or_else(Vec::new, |a| {
-        let kinds: &[u8] = if a.movie { &[1] } else if guid == a.show_guid { &[2] } else { &[4, 2] };
+        let kinds: &[u8] = if a.movie {
+            &[1]
+        } else if guid == a.show_guid {
+            &[2]
+        } else {
+            &[4, 2]
+        };
         kinds.iter().enumerate().filter_map(|(n, k)| offer(app, req, &a, *k, n == 0)).collect()
     });
     if offers.is_empty() {

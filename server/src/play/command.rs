@@ -146,10 +146,9 @@ fn burn_graph(v: &VideoPlan, burn: &Burn, subtitle_input: usize, accel: Accel, a
     let after = chain.iter().map(|f| format!(",{f}")).collect::<String>();
     let video = format!("[0:{}]{base}[base]", v.index);
     match burn {
-        Burn::Picture { index, .. } => format!(
-            "{video};[{subtitle_input}:{index}]scale={}:-2[subs];[base][subs]overlay=x=(W-w)/2:y=H-h:eof_action=pass,format=yuv420p{after}[v]",
-            v.width
-        ),
+        Burn::Picture { index, .. } => {
+            format!("{video};[{subtitle_input}:{index}]scale={}:-2[subs];[base][subs]overlay=x=(W-w)/2:y=H-h:eof_action=pass,format=yuv420p{after}[v]", v.width)
+        }
         Burn::Text { .. } => format!("{video};[base][{subtitle_input}:v:0]overlay=x=0:y=H-h:eof_action=pass,format=yuv420p{after}[v]"),
     }
 }
@@ -507,17 +506,7 @@ mod tests {
                 level: 31,
                 profile: "high".into(),
             }),
-            audio: Some(AudioPlan {
-                stream: 2,
-                index: 1,
-                source_codec: "ac3".into(),
-                codec: "aac".into(),
-                action: audio,
-                channels: 2,
-                kbps: 160,
-                boost: 100,
-                rate: 48000,
-            }),
+            audio: Some(AudioPlan { stream: 2, index: 1, source_codec: "ac3".into(), codec: "aac".into(), action: audio, channels: 2, kbps: 160, boost: 100, rate: 48000 }),
             subtitle: None,
         }
     }

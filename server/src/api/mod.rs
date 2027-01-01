@@ -37,20 +37,13 @@ const BODY_LIMIT: usize = 64 * 1024 * 1024;
 const STRANGER_BODY_LIMIT: usize = 16 * 1024;
 
 pub fn service(app: Shared) -> Router {
-    let compressible = DefaultPredicate::new()
-        .and(NotForContentType::new("video/"))
-        .and(NotForContentType::new("audio/"))
-        .and(NotForContentType::new("application/octet-stream"));
+    let compressible = DefaultPredicate::new().and(NotForContentType::new("video/")).and(NotForContentType::new("audio/")).and(NotForContentType::new("application/octet-stream"));
     let compress = tower_http::compression::CompressionLayer::new().quality(tower_http::CompressionLevel::Fastest).compress_when(compressible);
     Router::new().fallback(entry).layer(compress).with_state(app)
 }
 
 fn header_or_query(headers: &HeaderMap, query: &[(String, String)], name: &str) -> Option<String> {
-    query
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(name))
-        .map(|(_, v)| v.clone())
-        .or_else(|| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned))
+    query.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone()).or_else(|| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned))
 }
 
 async fn entry(State(app): State<Shared>, ConnectInfo(Peer(peer)): ConnectInfo<Peer>, request: Request) -> Response {
@@ -74,10 +67,7 @@ async fn entry(State(app): State<Shared>, ConnectInfo(Peer(peer)): ConnectInfo<P
     if let Some(origin) = origin {
         h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
         h.insert(header::VARY, HeaderValue::from_static("Origin, X-Plex-Token"));
-        h.insert(
-            header::ACCESS_CONTROL_EXPOSE_HEADERS,
-            HeaderValue::from_static("Location, Date, X-Plex-Container-Start, X-Plex-Container-Total-Size, X-Plex-Protocol"),
-        );
+        h.insert(header::ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static("Location, Date, X-Plex-Container-Start, X-Plex-Container-Total-Size, X-Plex-Protocol"));
     }
     response
 }
@@ -93,9 +83,7 @@ fn preflight(headers: &HeaderMap) -> Response {
 }
 
 fn is_open(path: &str) -> bool {
-    matches!(path, "/identity" | "/web" | "/favicon.ico" | "/robots.txt" | "/symplex/setup" | "/symplex/sign-in")
-        || path.starts_with("/web/")
-        || path.starts_with("/:/resources/")
+    matches!(path, "/identity" | "/web" | "/favicon.ico" | "/robots.txt" | "/symplex/setup" | "/symplex/sign-in") || path.starts_with("/web/") || path.starts_with("/:/resources/")
 }
 
 /// The value of `LocationVisibility` that shows file paths to people who are not in charge.

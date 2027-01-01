@@ -5,8 +5,8 @@ use super::command::{self, Burn, Encoding, Job};
 use super::decide::{Action, Conversion, Protocol};
 use super::hardware::Accel;
 use super::layout::Layout;
-use super::tools::FFMPEG;
 use super::tonemap;
+use super::tools::FFMPEG;
 use crate::app::Shared;
 use crate::http::Fail;
 use crate::model::Id;
@@ -377,7 +377,8 @@ impl Session {
             Some(BurnSource::Picture { file, index }) => Some(Burn::Picture { file: file.clone(), index: *index }),
             Some(BurnSource::Text(track)) => Some(Burn::Text { list: burn::write_list(track, &self.dir, dir, seek)? }),
         };
-        let job = Job { input: &spec.input, video_start: spec.video_start, keyframes: spec.keyframes.as_deref(), conversion: &spec.conversion, burn: burn.as_ref(), encoding: &encoding };
+        let job =
+            Job { input: &spec.input, video_start: spec.video_start, keyframes: spec.keyframes.as_deref(), conversion: &spec.conversion, burn: burn.as_ref(), encoding: &encoding };
         Ok(command::segmented(&job, &spec.layout, first, dir))
     }
 
@@ -496,15 +497,7 @@ impl Session {
 }
 
 pub fn spawn(args: &[OsString], dir: &Path) -> std::io::Result<Child> {
-    Command::new(&*FFMPEG)
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .kill_on_drop(true)
-        .spawn()
+    Command::new(&*FFMPEG).args(args).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).kill_on_drop(true).spawn()
 }
 
 /// Reads the run's progress reports until it ends. Reading them through a pipe also means ffmpeg cannot outlive the server for long.
@@ -622,7 +615,8 @@ pub fn progressive(app: &Shared, session: &Arc<Session>, offset: f64) -> Result<
         Some(BurnSource::Text(track)) => Some(Burn::Text { list: burn::write_list(track, &session.dir, &session.dir, offset)? }),
     };
     let encoding = Encoding { accel: live.accel, ..spec.encoding.clone() };
-    let job = Job { input: &spec.input, video_start: spec.video_start, keyframes: spec.keyframes.as_deref(), conversion: &spec.conversion, burn: burn.as_ref(), encoding: &encoding };
+    let job =
+        Job { input: &spec.input, video_start: spec.video_start, keyframes: spec.keyframes.as_deref(), conversion: &spec.conversion, burn: burn.as_ref(), encoding: &encoding };
     let mut child = spawn(&command::progressive(&job, offset), &session.dir)?;
     let pid = child.id().map_or(0, |p| p as i32);
     std::fs::write(session.dir.join("ffmpeg.pid"), pid.to_string())?;

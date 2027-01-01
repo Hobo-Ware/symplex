@@ -152,8 +152,7 @@ fn set_value(i: &mut Item, field: &str, value: &str, language: &str) {
 
 /// Supplied names move to the front in their order, the others keep following them.
 fn edit_tags(app: &App, lib: &mut Library, item: &mut Item, kind: u16, edit: &TagEdit) {
-    let (mut mine, others): (Vec<Tagging>, Vec<Tagging>) =
-        std::mem::take(&mut item.tags).into_iter().partition(|t| lib.tags.get(&t.tag).is_some_and(|g| g.kind == kind));
+    let (mut mine, others): (Vec<Tagging>, Vec<Tagging>) = std::mem::take(&mut item.tags).into_iter().partition(|t| lib.tags.get(&t.tag).is_some_and(|g| g.kind == kind));
     let mut chosen: Vec<Tagging> = Vec::new();
     for (name, role) in edit.set.values() {
         let tag = app.store.tag_id(lib, &NewTag::named(kind, name));
@@ -200,9 +199,7 @@ fn reparent(app: &App, lib: &mut Library, item: &mut Item, to: &NewParent) {
     let fits = |p: &Item| p.kind == wanted && p.section == item.section;
     let found = match to {
         NewParent::Id(id) => lib.items.get(id).filter(|p| fits(p)).map(|p| p.id),
-        NewParent::Title(title) => {
-            lib.of_kind(item.section, wanted).iter().copied().find(|p| lib.items[p].title.eq_ignore_ascii_case(title))
-        }
+        NewParent::Title(title) => lib.of_kind(item.section, wanted).iter().copied().find(|p| lib.items[p].title.eq_ignore_ascii_case(title)),
     };
     match (found, to) {
         (Some(parent), _) => item.parent = parent,

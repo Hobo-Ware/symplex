@@ -135,11 +135,7 @@ pub async fn sign_in(app: &Shared, req: &Req) -> R {
     let found = {
         let lib = app.store.lib.read();
         let tokens = app.tokens.read();
-        tokens
-            .users
-            .values()
-            .find(|u| account_name(&lib, u.id).eq_ignore_ascii_case(&name))
-            .and_then(|u| u.password_hash.clone().map(|h| (u.id, h)))
+        tokens.users.values().find(|u| account_name(&lib, u.id).eq_ignore_ascii_case(&name)).and_then(|u| u.password_hash.clone().map(|h| (u.id, h)))
     };
     // An unknown name is checked against a spare hash, so that it takes as long as a wrong password.
     let right = tokio::task::spawn_blocking(move || {

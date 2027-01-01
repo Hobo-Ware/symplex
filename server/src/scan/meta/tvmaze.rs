@@ -54,18 +54,21 @@ fn details(show: &Value, seasons: &Value, episodes: &Value) -> Details {
         posters: Some(image(show)).into_iter().filter(|u| !u.is_empty()).collect(),
         ..Default::default()
     };
-    out.guids = [show["id"].as_u64().map(|n| format!("tvmaze://{n}")), show["externals"]["imdb"].as_str().map(|i| format!("imdb://{i}")), show["externals"]["thetvdb"].as_u64().map(|i| format!("tvdb://{i}"))]
-        .into_iter()
-        .flatten()
-        .collect();
+    out.guids = [
+        show["id"].as_u64().map(|n| format!("tvmaze://{n}")),
+        show["externals"]["imdb"].as_str().map(|i| format!("imdb://{i}")),
+        show["externals"]["thetvdb"].as_u64().map(|i| format!("tvdb://{i}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     out.backgrounds = list(&embedded["images"]).filter(|i| i["type"] == "background").map(|i| text(&i["resolutions"]["original"]["url"])).take(5).collect();
     out.cast = list(&embedded["cast"])
         .take(20)
         .map(|c| Person { name: text(&c["person"]["name"]), role: text(&c["character"]["name"]), thumb: text(&c["person"]["image"]["medium"]) })
         .collect();
-    out.seasons = list(seasons)
-        .filter_map(|s| Some(Season { number: s["number"].as_i64()? as i32, summary: plain_text(s["summary"].as_str().unwrap_or("")), poster: image(s) }))
-        .collect();
+    out.seasons =
+        list(seasons).filter_map(|s| Some(Season { number: s["number"].as_i64()? as i32, summary: plain_text(s["summary"].as_str().unwrap_or("")), poster: image(s) })).collect();
     let mut specials = 0;
     out.episodes = list(episodes)
         .map(|e| {
@@ -113,7 +116,7 @@ impl Provider for TvMaze {
                     })
                 })
                 .collect();
-            out.sort_by(|a, b| b.score.cmp(&a.score));
+            out.sort_by_key(|c| std::cmp::Reverse(c.score));
             Ok(out)
         })
     }

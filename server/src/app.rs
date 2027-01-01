@@ -137,7 +137,11 @@ impl App {
             activities: Mutex::new(Vec::new()),
             tokens: RwLock::new(tokens),
             refreshing: Mutex::default(),
-            http: reqwest::Client::builder().user_agent(concat!("SymPlex/", env!("CARGO_PKG_VERSION"))).connect_timeout(std::time::Duration::from_secs(5)).timeout(std::time::Duration::from_secs(20)).build()?,
+            http: reqwest::Client::builder()
+                .user_agent(concat!("SymPlex/", env!("CARGO_PKG_VERSION")))
+                .connect_timeout(std::time::Duration::from_secs(5))
+                .timeout(std::time::Duration::from_secs(20))
+                .build()?,
             path_map: path_map.iter().filter_map(|p| p.split_once('=')).map(|(a, b)| (a.to_owned(), b.to_owned())).collect(),
             play: Default::default(),
             scan: Default::default(),
@@ -187,11 +191,8 @@ impl App {
 /// The settings that Plex's Docker image takes from the environment on its first run.
 fn first_run_choices(prefs: &Prefs) -> std::io::Result<()> {
     let choices = [("ADVERTISE_IP", "customConnections"), ("ALLOWED_NETWORKS", "allowedNetworks")];
-    let new: Vec<(String, String)> = choices
-        .iter()
-        .filter(|(_, id)| prefs.raw(id).is_none())
-        .filter_map(|(name, id)| Some(((*id).to_owned(), std::env::var(name).ok().filter(|v| !v.is_empty())?)))
-        .collect();
+    let new: Vec<(String, String)> =
+        choices.iter().filter(|(_, id)| prefs.raw(id).is_none()).filter_map(|(name, id)| Some(((*id).to_owned(), std::env::var(name).ok().filter(|v| !v.is_empty())?))).collect();
     if new.is_empty() { Ok(()) } else { prefs.set(&new) }
 }
 

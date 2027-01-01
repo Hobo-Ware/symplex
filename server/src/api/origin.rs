@@ -23,7 +23,8 @@ fn is_local_name(host: &str) -> bool {
 pub fn may_skip_sign_in(headers: &HeaderMap, own_addresses: &str) -> bool {
     let authority = text(headers, "host").unwrap_or("").to_ascii_lowercase();
     let host = host_of(&authority);
-    let known = is_local_name(host) || own_addresses.to_ascii_lowercase().split(',').any(|a| !host.is_empty() && host_of(a.trim().split("://").last().unwrap_or("").trim_end_matches('/')) == host);
+    let known = is_local_name(host)
+        || own_addresses.to_ascii_lowercase().split(',').any(|a| !host.is_empty() && host_of(a.trim().split("://").last().unwrap_or("").trim_end_matches('/')) == host);
     if !known {
         return false;
     }

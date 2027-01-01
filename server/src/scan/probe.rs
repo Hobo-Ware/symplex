@@ -104,7 +104,15 @@ fn set(s: &mut Stream, key: &str, value: impl Into<String>) {
 
 fn video_extras(s: &mut Stream, v: &Value) {
     let pixels = text(v, "pix_fmt");
-    let depth = number(v, "bits_per_raw_sample").unwrap_or_else(|| if pixels.contains("p12") { 12 } else if pixels.contains("p10") { 10 } else { 8 });
+    let depth = number(v, "bits_per_raw_sample").unwrap_or_else(|| {
+        if pixels.contains("p12") {
+            12
+        } else if pixels.contains("p10") {
+            10
+        } else {
+            8
+        }
+    });
     set(s, "ma:bitDepth", depth.to_string());
     set(s, "ma:chromaLocation", text(v, "chroma_location").replace("unspecified", ""));
     let chroma = [("420", "4:2:0"), ("422", "4:2:2"), ("444", "4:4:4")].iter().find(|(k, _)| pixels.contains(k)).map_or("", |(_, v)| v);

@@ -307,9 +307,7 @@ async fn session_file(app: &Shared, req: &Req, key: &str, rendition: &str, name:
     session.touch();
     match (spec.conversion.protocol, rendition, name) {
         (Protocol::Hls, "base", "index.m3u8") => Ok(bytes_reply(StatusCode::OK, PLAYLIST_TYPE, playlist::index(&spec.layout, fragmented, &child_query(req)))),
-        (_, "base", "subtitles.m3u8") if spec.sidecar.is_some() => {
-            Ok(bytes_reply(StatusCode::OK, PLAYLIST_TYPE, playlist::subtitle_index(spec.layout.end(), &child_query(req))))
-        }
+        (_, "base", "subtitles.m3u8") if spec.sidecar.is_some() => Ok(bytes_reply(StatusCode::OK, PLAYLIST_TYPE, playlist::subtitle_index(spec.layout.end(), &child_query(req)))),
         (_, "base", "subtitles.vtt") => {
             let sidecar = spec.sidecar.as_ref().ok_or(Fail::MISSING)?;
             Ok(bytes_reply(StatusCode::OK, "text/vtt; charset=utf-8", sidecar.vtt.clone()))

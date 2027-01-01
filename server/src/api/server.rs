@@ -10,8 +10,7 @@ use base64::Engine;
 use http::Method;
 use std::sync::LazyLock;
 
-static SETTINGS: LazyLock<Vec<serde_json::Value>> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../../data/settings.json")).expect("settings.json is valid"));
+static SETTINGS: LazyLock<Vec<serde_json::Value>> = LazyLock::new(|| serde_json::from_str(include_str!("../../data/settings.json")).expect("settings.json is valid"));
 
 const ROOT: &[(&str, i64)] = &[
     ("actions", 1),
@@ -55,8 +54,7 @@ pub const AGENTS: &[Agent] = &[
     Agent { id: 3, group: 3, identifier: "tv.plex.agents.music", title: "Plex Music", kinds: &[8, 9, 10] },
     Agent { id: 5, group: 4, identifier: "tv.plex.agents.none", title: "Plex Personal Media", kinds: &[1, 2, 3, 4, 8, 9, 10, 13, 14, 20, 21, 22] },
 ];
-const LOCAL_AGENT: Agent =
-    Agent { id: 6, group: 0, identifier: "tv.plex.agents.localmedia", title: "Plex Local Media", kinds: &[1, 2, 3, 4, 8, 9, 10, 13, 14, 20, 21, 22] };
+const LOCAL_AGENT: Agent = Agent { id: 6, group: 0, identifier: "tv.plex.agents.localmedia", title: "Plex Local Media", kinds: &[1, 2, 3, 4, 8, 9, 10, 13, 14, 20, 21, 22] };
 
 pub fn capabilities(app: &App) -> El {
     El::container()
@@ -129,14 +127,9 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             let el = capabilities(app).a("hubSearch", true).a("itemClusters", true).a("mediaProviders", true).a("multiuser", true).a("transcoderPhoto", true);
             req.list(el, "Directory", ROOT.iter().map(|(k, n)| El::new("Directory").a("count", *n).a("key", *k).a("title", *k)).collect())
         }
-        ["identity"] => req.reply(
-            El::container()
-                .a("size", 0)
-                .a("apiVersion", "1.2.5")
-                .a("claimed", app.is_claimed())
-                .a("machineIdentifier", app.machine_id.clone())
-                .a("version", API_VERSION),
-        ),
+        ["identity"] => {
+            req.reply(El::container().a("size", 0).a("apiVersion", "1.2.5").a("claimed", app.is_claimed()).a("machineIdentifier", app.machine_id.clone()).a("version", API_VERSION))
+        }
         [":", "prefs", rest @ ..] => preferences(app, req, rest),
         [":", "settings"] if is_get => {
             req.admin()?;
@@ -253,9 +246,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             req.reply(El::container().a("size", 0).a("token", token))
         }
         ["player", "timeline", "poll"] | ["photo", ":", "transcode"] => Err(Fail::BAD),
-        ["updater", "status"] if is_get => {
-            req.reply(El::container().a("size", 0).a("canInstall", false).a("checkedAt", -1).a("status", 0))
-        }
+        ["updater", "status"] if is_get => req.reply(El::container().a("size", 0).a("canInstall", false).a("checkedAt", -1).a("status", 0)),
         ["updater", "check" | "apply"] => empty(),
         ["services", "browse", rest @ ..] if is_get => {
             req.admin()?;
@@ -291,11 +282,7 @@ pub fn builtin_groups() -> Vec<El> {
     AGENTS
         .iter()
         .map(|a| {
-            let item = El::new("MetadataAgentProviderGroupItem")
-                .a("id", a.group)
-                .a("metadataAgentProviderGroupId", a.group)
-                .a("metadataAgentProviderId", a.id)
-                .a("order", 1000.0);
+            let item = El::new("MetadataAgentProviderGroupItem").a("id", a.group).a("metadataAgentProviderGroupId", a.group).a("metadataAgentProviderId", a.id).a("order", 1000.0);
             El::new("MetadataAgentProviderGroup")
                 .a("id", a.group)
                 .a("title", a.title)
@@ -355,11 +342,7 @@ fn accounts(app: &App, req: &Req, only: Option<Id>) -> R {
 }
 
 fn setting_el(app: &App, d: &prefs::Definition) -> El {
-    let el = El::new("Setting")
-        .a("id", d.id.clone())
-        .a("label", d.label.clone())
-        .a("summary", d.summary.clone())
-        .a("type", d.kind.clone());
+    let el = El::new("Setting").a("id", d.id.clone()).a("label", d.label.clone()).a("summary", d.summary.clone()).a("type", d.kind.clone());
     let value = app.prefs.get(&d.id);
     let secret = d.id.starts_with("SymPlex") && prefs::is_secret(&d.id);
     let el = typed(el, "default", &d.kind, &prefs::plain(&d.default));
@@ -522,24 +505,13 @@ fn library_provider(app: &App, req: &Req) -> El {
         El::new("Feature").a("type", "manage"),
         El::new("Feature").a("type", "queryParser"),
     ];
-    El::new("MediaProvider")
-        .a("identifier", LIBRARY_ID)
-        .a("title", "Library")
-        .a("types", "video,audio,photo")
-        .a("protocols", "stream,download")
-        .list("Feature", features)
+    El::new("MediaProvider").a("identifier", LIBRARY_ID).a("title", "Library").a("types", "video,audio,photo").a("protocols", "stream,download").list("Feature", features)
 }
 
 fn browse(app: &App, req: &Req, at: Option<&str>) -> R {
     let engine = base64::engine::general_purpose::STANDARD;
     let key = |p: &str| format!("/services/browse/{}", engine.encode(p));
-    let decoded = match at.or(req.get("path")) {
-        None => None,
-        Some(k) => Some(match engine.decode(k).ok().and_then(|b| String::from_utf8(b).ok()) {
-            Some(p) => p,
-            None => k.to_owned(),
-        }),
-    };
+    let decoded = at.or(req.get("path")).map(|k| engine.decode(k).ok().and_then(|b| String::from_utf8(b).ok()).unwrap_or_else(|| k.to_owned()));
     let entry = |p: &std::path::Path, title: String| {
         let path = app.stored_path(&p.to_string_lossy());
         El::new("Path").a("key", key(&path)).a("title", title).a("path", path)
@@ -548,7 +520,7 @@ fn browse(app: &App, req: &Req, at: Option<&str>) -> R {
     match &decoded {
         None => {
             list.push(entry(std::path::Path::new("/"), "/".into()));
-            let mut roots: Vec<std::path::PathBuf> = ["HOME"].iter().filter_map(|v| std::env::var_os(v)).map(Into::into).collect();
+            let mut roots: Vec<std::path::PathBuf> = ["HOME"].iter().filter_map(std::env::var_os).map(Into::into).collect();
             for parent in ["/Volumes", "/mnt", "/media"] {
                 roots.extend(std::fs::read_dir(parent).into_iter().flatten().flatten().map(|e| e.path()));
             }
@@ -627,16 +599,8 @@ fn butler(app: &Shared, req: &Req, rest: &[&str]) -> R {
                 .iter()
                 .map(|t| {
                     let on = t.setting.filter(|s| prefs::definition(s).is_some()).map_or(t.on, |s| app.prefs.flag(s));
-                    let el = El::new("ButlerTask")
-                        .a("name", t.name)
-                        .a("interval", t.every_days)
-                        .a("scheduleRandomized", t.randomized)
-                        .a("enabled", on);
-                    if t.name == "BackupDatabase" {
-                        el.a("title", "Backup Database").a("description", "Save a copy of the library database in the backup folder")
-                    } else {
-                        el
-                    }
+                    let el = El::new("ButlerTask").a("name", t.name).a("interval", t.every_days).a("scheduleRandomized", t.randomized).a("enabled", on);
+                    if t.name == "BackupDatabase" { el.a("title", "Backup Database").a("description", "Save a copy of the library database in the backup folder") } else { el }
                 })
                 .collect();
             req.reply(El::new("ButlerTasks").list("ButlerTask", list))
@@ -646,4 +610,3 @@ fn butler(app: &Shared, req: &Req, rest: &[&str]) -> R {
         _ => Err(Fail::MISSING),
     }
 }
-

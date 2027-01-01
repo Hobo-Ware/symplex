@@ -94,7 +94,8 @@ async fn matches_for(app: &Shared, req: &Req, id: &str) -> R {
     if let Some(artist) = req.get("parentTitle").filter(|a| !a.is_empty()) {
         q.parent = artist.to_owned();
     }
-    q.language = req.get("language").and_then(|l| l.split(['-', '_']).next()).filter(|l| l.len() == 2 && l.bytes().all(|b| b.is_ascii_lowercase())).map_or(q.language, str::to_owned);
+    q.language =
+        req.get("language").and_then(|l| l.split(['-', '_']).next()).filter(|l| l.len() == 2 && l.bytes().all(|b| b.is_ascii_lowercase())).map_or(q.language, str::to_owned);
     if let Some(wanted) = req.get("agent").filter(|a| !a.is_empty()) {
         agent = wanted.to_owned();
     }
@@ -103,7 +104,7 @@ async fn matches_for(app: &Shared, req: &Req, id: &str) -> R {
 
 /// `/library/matches`, for something that is not in the library yet.
 async fn matches_of(app: &Shared, req: &Req) -> R {
-    let asked = req.get("type").and_then(|t| kind::parse(t)).unwrap_or(kind::MOVIE);
+    let asked = req.get("type").and_then(kind::parse).unwrap_or(kind::MOVIE);
     let (wanted, title) = match asked {
         kind::EPISODE | kind::SEASON => (kind::SHOW, req.get("grandparentTitle").or_else(|| req.get("parentTitle")).or_else(|| req.get("title"))),
         kind::TRACK => (kind::ALBUM, req.get("parentTitle").or_else(|| req.get("title"))),

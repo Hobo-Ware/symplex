@@ -343,15 +343,8 @@ impl Store {
             }
             return id;
         }
-        let tag = Tag {
-            id: next(&self.ids.tag),
-            kind: new.kind,
-            name: new.name.into(),
-            thumb: new.thumb.into(),
-            key: new.key.into(),
-            created_at: util::now(),
-            ..Default::default()
-        };
+        let tag =
+            Tag { id: next(&self.ids.tag), kind: new.kind, name: new.name.into(), thumb: new.thumb.into(), key: new.key.into(), created_at: util::now(), ..Default::default() };
         let id = tag.id;
         lib.tag_index.insert(key, id);
         let copy = tag.clone();
@@ -366,14 +359,7 @@ impl Store {
             return;
         }
         let index = lib.tags_of(item, new.kind).count() as i32;
-        item.tags.push(Tagging {
-            id: next(&self.ids.tagging),
-            tag,
-            index,
-            text: new.text.into(),
-            created_at: util::now(),
-            ..Default::default()
-        });
+        item.tags.push(Tagging { id: next(&self.ids.tagging), tag, index, text: new.text.into(), created_at: util::now(), ..Default::default() });
     }
 
     pub fn clear_tags(&self, lib: &Library, item: &mut Item, kind: u16) {

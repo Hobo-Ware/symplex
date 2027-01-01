@@ -148,11 +148,7 @@ impl Req {
         if !self.shows_files {
             el.hide_files();
         }
-        Ok(if self.wants_json {
-            bytes_reply(status, "application/json", el.to_json())
-        } else {
-            bytes_reply(status, "text/xml;charset=utf-8", el.to_xml())
-        })
+        Ok(if self.wants_json { bytes_reply(status, "application/json", el.to_json()) } else { bytes_reply(status, "text/xml;charset=utf-8", el.to_xml()) })
     }
 
     pub fn list(&self, mut el: El, key: &'static str, items: Vec<El>) -> R {

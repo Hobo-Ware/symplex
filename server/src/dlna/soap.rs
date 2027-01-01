@@ -145,8 +145,12 @@ type Action = (&'static str, &'static [(&'static str, bool, &'static str)]);
 /// A state variable: name, data type and whether changes are sent to subscribers.
 type Variable = (&'static str, &'static str, bool);
 
-const LISTING: [(&str, bool, &str); 4] =
-    [("Result", false, "A_ARG_TYPE_Result"), ("NumberReturned", false, "A_ARG_TYPE_Count"), ("TotalMatches", false, "A_ARG_TYPE_Count"), ("UpdateID", false, "A_ARG_TYPE_UpdateID")];
+const LISTING: [(&str, bool, &str); 4] = [
+    ("Result", false, "A_ARG_TYPE_Result"),
+    ("NumberReturned", false, "A_ARG_TYPE_Count"),
+    ("TotalMatches", false, "A_ARG_TYPE_Count"),
+    ("UpdateID", false, "A_ARG_TYPE_UpdateID"),
+];
 
 const DIRECTORY_ACTIONS: &[Action] = &[
     ("GetSearchCapabilities", &[("SearchCaps", false, "SearchCapabilities")]),

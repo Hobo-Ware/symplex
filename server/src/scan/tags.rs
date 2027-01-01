@@ -30,9 +30,10 @@ pub fn audio(path: &Path) -> Audio {
     out.album_artist = text(tag, ItemKey::AlbumArtist);
     out.track = tag.track().map(|n| n as i32);
     out.disc = tag.disk().map(|n| n as i32);
-    out.year = tag.year().map(|n| n as i32).or_else(|| {
-        [ItemKey::OriginalReleaseDate, ItemKey::RecordingDate, ItemKey::Year].into_iter().find_map(|k| text(tag, k).get(..4)?.parse().ok())
-    });
+    out.year = tag
+        .year()
+        .map(|n| n as i32)
+        .or_else(|| [ItemKey::OriginalReleaseDate, ItemKey::RecordingDate, ItemKey::Year].into_iter().find_map(|k| text(tag, k).get(..4)?.parse().ok()));
     out.genres = tag.get_strings(&ItemKey::Genre).flat_map(|g| g.split([';', '\0'])).map(|g| g.trim().to_owned()).filter(|g| !g.is_empty()).collect();
     out.label = text(tag, ItemKey::Label);
     if out.label.is_empty() {

@@ -221,9 +221,7 @@ fn recent_hub(ctx: &Ctx, s: &Section) -> Hub {
     let id = s.id;
     match s.kind {
         kind::SHOW => Hub::new(format!("tv.recentlyadded.{id}"), "tv.recentlyadded", "mixed", title, format!("/hubs/home/recentlyAdded?type=2&sectionID={id}"), ids),
-        kind::ARTIST => {
-            Hub::new(format!("music.recent.added.{id}"), "music.recent.added", "album", title, format!("/library/sections/{id}/all?type=9&sort=addedAt:desc"), ids)
-        }
+        kind::ARTIST => Hub::new(format!("music.recent.added.{id}"), "music.recent.added", "album", title, format!("/library/sections/{id}/all?type=9&sort=addedAt:desc"), ids),
         kind::PHOTO => Hub::new(format!("photo.recent.{id}"), "photo.recent", "photo", title, format!("/hubs/home/recentlyAdded?type=13&sectionID={id}"), ids),
         _ => Hub::new(format!("movie.recentlyadded.{id}"), "movie.recentlyadded", "movie", title, format!("/library/sections/{id}/all?sort=addedAt:desc"), ids),
     }
@@ -260,8 +258,7 @@ fn recently_added_shows(ctx: &Ctx, s: &Section) -> Vec<Id> {
         let i = &lib.items[show];
         let newest = freshness(ctx, *show);
         let day = newest - 86400;
-        let fresh_seasons: Vec<Id> =
-            i.children.iter().copied().filter(|c| lib.items[c].children.iter().any(|e| lib.items[e].added_at >= day)).collect();
+        let fresh_seasons: Vec<Id> = i.children.iter().copied().filter(|c| lib.items[c].children.iter().any(|e| lib.items[e].added_at >= day)).collect();
         let pick = match fresh_seasons[..] {
             [season] => {
                 let fresh: Vec<Id> = lib.items[&season].children.iter().copied().filter(|e| lib.items[e].added_at >= day).collect();
@@ -281,8 +278,7 @@ fn recently_added_for(req: &Req, ctx: &Ctx) -> Vec<Id> {
     let only: Option<Id> = req.num("sectionID");
     let mut sections = home_sections(req, ctx);
     sections.sort_by_key(|s| s.id);
-    let mut ids: Vec<Id> =
-        sections.into_iter().filter(|s| s.kind == wanted && only.is_none_or(|o| o == s.id)).flat_map(|s| recently_added(ctx, s)).collect();
+    let mut ids: Vec<Id> = sections.into_iter().filter(|s| s.kind == wanted && only.is_none_or(|o| o == s.id)).flat_map(|s| recently_added(ctx, s)).collect();
     ids.sort_by_key(|i| std::cmp::Reverse(freshness(ctx, *i)));
     ids
 }
@@ -334,15 +330,8 @@ fn section_hubs(app: &App, ctx: &Ctx, s: &Section) -> Vec<Hub> {
             },
             recent_hub(ctx, s),
             make("tv.startwatching", "tv.startwatching", "show", "Start Watching".into(), kind::SHOW, "type=2&viewedOrInProgressLeafCount=0".into()).shuffled(),
-            make(
-                "tv.rediscover",
-                "tv.rediscover",
-                "show",
-                "Rediscover".into(),
-                kind::SHOW,
-                "type=2&lastViewedAt<=-6w&lastViewedAt>=-5y&unwatchedLeaves=1&viewCount>=1".into(),
-            )
-            .shuffled(),
+            make("tv.rediscover", "tv.rediscover", "show", "Rediscover".into(), kind::SHOW, "type=2&lastViewedAt<=-6w&lastViewedAt>=-5y&unwatchedLeaves=1&viewCount>=1".into())
+                .shuffled(),
             make("tv.toprated", "tv.toprated", "show", "Top Rated TV".into(), kind::SHOW, "type=2&unwatchedLeaves=1&audienceRating>=7.0&sort=audienceRating:desc".into())
                 .shuffled(),
             make(
@@ -390,7 +379,14 @@ fn section_hubs(app: &App, ctx: &Ctx, s: &Section) -> Vec<Hub> {
             years.dedup();
             let mut out = vec![
                 recent_hub(ctx, s),
-                make("photo.recent.favorites", "photo.recent.favorites", "photo", "Recently Favorited Photos".into(), kind::PHOTO, "type=13,12&userRating=10&sort=updatedAt:desc".into()),
+                make(
+                    "photo.recent.favorites",
+                    "photo.recent.favorites",
+                    "photo",
+                    "Recently Favorited Photos".into(),
+                    kind::PHOTO,
+                    "type=13,12&userRating=10&sort=updatedAt:desc".into(),
+                ),
             ];
             if let Some(year) = years.get(day_seed(ctx, id) % years.len().max(1)) {
                 let decade = year - year.rem_euclid(10);
@@ -416,14 +412,8 @@ fn section_hubs(app: &App, ctx: &Ctx, s: &Section) -> Vec<Hub> {
                 recent_hub(ctx, s),
             ];
             if let Some(g) = busiest_tag(ctx, s, tag::GENRE, 3) {
-                let mut h = make(
-                    "movie.genre",
-                    "movie.genre",
-                    "movie",
-                    format!("Top Movies in {}", g.name),
-                    kind::MOVIE,
-                    format!("unwatched=1&genre={}&audienceRating>=7.0", g.id),
-                );
+                let mut h =
+                    make("movie.genre", "movie.genre", "movie", format!("Top Movies in {}", g.name), kind::MOVIE, format!("unwatched=1&genre={}&audienceRating>=7.0", g.id));
                 h.identifier = format!("{}.{}", h.identifier, g.id);
                 out.push(h);
             }
@@ -431,15 +421,9 @@ fn section_hubs(app: &App, ctx: &Ctx, s: &Section) -> Vec<Hub> {
             let (kind, field) = people[day_seed(ctx, id) % 2];
             if let Some(p) = busiest_tag(ctx, s, kind, 2) {
                 let title = if field == "actor" { format!("Top Movies with {}", p.name) } else { format!("Top Movies by {}", p.name) };
-                let mut h = make(
-                    "movie.by.actor.or.director",
-                    "movie.by.actor.or.director",
-                    "movie",
-                    title,
-                    kind::MOVIE,
-                    format!("unwatched=1&{field}={}&sort=audienceRating:desc", p.id),
-                )
-                .shuffled();
+                let mut h =
+                    make("movie.by.actor.or.director", "movie.by.actor.or.director", "movie", title, kind::MOVIE, format!("unwatched=1&{field}={}&sort=audienceRating:desc", p.id))
+                        .shuffled();
                 h.identifier = format!("{}.{}", h.identifier, p.id);
                 out.push(h);
             }
@@ -481,14 +465,7 @@ fn artist_hubs(ctx: &Ctx, i: &Item) -> Vec<Hub> {
     query::sort(ctx, &mut albums, "year:desc");
     vec![
         Hub::new("artist.mostplayedtracks", "artist.mostplayedtracks", "track", "Most Played", format!("{base}&type=10&sort=viewCount:desc&viewCount>=10"), played),
-        Hub::new(
-            "artist.mostpopulartracks",
-            "artist.mostpopulartracks",
-            "track",
-            "Most Popular Tracks",
-            format!("{base}&type=10&sort=ratingCount:desc&group=title"),
-            popular,
-        ),
+        Hub::new("artist.mostpopulartracks", "artist.mostpopulartracks", "track", "Most Popular Tracks", format!("{base}&type=10&sort=ratingCount:desc&group=title"), popular),
         Hub::new("artist.albums", "artist.albums", "album", "Albums", format!("{base}&type=9&sort=year:desc"), albums),
         Hub::new(
             "music.videos.popular.new",
@@ -502,15 +479,7 @@ fn artist_hubs(ctx: &Ctx, i: &Item) -> Vec<Hub> {
 }
 
 pub fn similar(ctx: &Ctx, i: &Item) -> Vec<Id> {
-    const WEIGHTS: &[(u16, f64)] = &[
-        (tag::COLLECTION, 6.0),
-        (tag::DIRECTOR, 3.0),
-        (tag::SIMILAR, 3.0),
-        (tag::STYLE, 1.5),
-        (tag::WRITER, 2.0),
-        (tag::ROLE, 1.5),
-        (tag::GENRE, 1.0),
-    ];
+    const WEIGHTS: &[(u16, f64)] = &[(tag::COLLECTION, 6.0), (tag::DIRECTOR, 3.0), (tag::SIMILAR, 3.0), (tag::STYLE, 1.5), (tag::WRITER, 2.0), (tag::ROLE, 1.5), (tag::GENRE, 1.0)];
     let mut wanted: rustc_hash::FxHashMap<Id, f64> = Default::default();
     for (kind, weight) in WEIGHTS {
         for (_, t) in ctx.lib.tags_of(i, *kind) {
@@ -552,7 +521,8 @@ pub fn related(ctx: &Ctx, i: &Item) -> Vec<Hub> {
         let Some(c) = ctx.lib.collection_of(t, i.section).filter(|c| seen.insert(c.id)) else { continue };
         let ids: Vec<Id> = ctx.lib.collection_items(c).into_iter().filter(|x| *x != i.id).collect();
         if !ids.is_empty() {
-            let mut h = Hub::new(format!("collection.related.{}", c.id), "collection.related", kind::name(i.kind), title_of(c), format!("/library/collections/{}/children", c.id), ids);
+            let mut h =
+                Hub::new(format!("collection.related.{}", c.id), "collection.related", kind::name(i.kind), title_of(c), format!("/library/collections/{}/children", c.id), ids);
             h.random = false;
             out.push(h);
         }
@@ -621,9 +591,7 @@ pub fn on_deck(ctx: &Ctx, app: &App, section: Option<Id>) -> Vec<Id> {
             }
         }
     }
-    let dismissed = |at: i64, id: Id| {
-        lib.watch(ctx.account, &lib.items[&id]).and_then(|w| w.extra.get("pv:dismissedAt")?.parse::<i64>().ok()).is_some_and(|d| d >= at)
-    };
+    let dismissed = |at: i64, id: Id| lib.watch(ctx.account, &lib.items[&id]).and_then(|w| w.extra.get("pv:dismissedAt")?.parse::<i64>().ok()).is_some_and(|d| d >= at);
     found.retain(|(at, id)| *at >= oldest && !dismissed(*at, *id));
     found.sort_by(|a, b| b.cmp(a));
     found.into_iter().take(limit).map(|(_, id)| id).collect()

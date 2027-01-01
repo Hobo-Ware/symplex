@@ -9,8 +9,7 @@ use crate::render::{View, art_url, title_of};
 use crate::util;
 use std::sync::LazyLock;
 
-static LIBRARY_PREFS: LazyLock<serde_json::Value> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../../data/library_prefs.json")).expect("library_prefs.json is valid"));
+static LIBRARY_PREFS: LazyLock<serde_json::Value> = LazyLock::new(|| serde_json::from_str(include_str!("../../data/library_prefs.json")).expect("library_prefs.json is valid"));
 
 fn setting(def: &serde_json::Value, value: Option<&str>) -> El {
     let text = |k: &str| def[k].as_str().unwrap_or("").to_owned();
@@ -137,7 +136,8 @@ pub fn tag_el(t: &Tag) -> El {
 pub fn tags(app: &Shared, req: &Req) -> R {
     let kind: u16 = req.num("type").ok_or(Fail::BAD)?;
     let lib = app.store.lib.read();
-    let used: Option<rustc_hash::FxHashSet<Id>> = req.user.sections.as_ref().map(|_| lib.items.values().filter(|i| i.section != 0 && req.user.can_see(i.section)).flat_map(|i| i.tags.iter().map(|t| t.tag)).collect());
+    let used: Option<rustc_hash::FxHashSet<Id>> =
+        req.user.sections.as_ref().map(|_| lib.items.values().filter(|i| i.section != 0 && req.user.can_see(i.section)).flat_map(|i| i.tags.iter().map(|t| t.tag)).collect());
     let mut found: Vec<&Tag> = lib.tags.values().filter(|t| t.kind == kind && used.as_ref().is_none_or(|u| u.contains(&t.id))).collect();
     found.sort_by_key(|t| t.id);
     req.list(El::container().a("identifier", LIBRARY_ID), "Directory", found.into_iter().map(tag_el).collect())
@@ -202,11 +202,7 @@ pub fn folder(req: &Req, lib: &Library, s: &Section, el: El) -> R {
     dirs.sort_by_cached_key(|d| util::fold(&d.path));
     let mut list: Vec<El> = dirs
         .into_iter()
-        .map(|d| {
-            El::new("Directory")
-                .a("key", format!("/library/sections/{}/folder?parent={}", s.id, d.id))
-                .a("title", d.path.rsplit('/').next().unwrap_or("").to_owned())
-        })
+        .map(|d| El::new("Directory").a("key", format!("/library/sections/{}/folder?parent={}", s.id, d.id)).a("title", d.path.rsplit('/').next().unwrap_or("").to_owned()))
         .collect();
     let here: Vec<Id> = match parent {
         Some(p) => vec![p],
@@ -218,8 +214,7 @@ pub fn folder(req: &Req, lib: &Library, s: &Section, el: El) -> R {
         k => k,
     };
     let view = View::list(lib, req.user.id);
-    let mut files: Vec<&Item> =
-        lib.of_kind(s.id, leaf).iter().map(|i| &lib.items[i]).filter(|i| i.parts().any(|p| p.directory.is_some_and(|d| here.contains(&d)))).collect();
+    let mut files: Vec<&Item> = lib.of_kind(s.id, leaf).iter().map(|i| &lib.items[i]).filter(|i| i.parts().any(|p| p.directory.is_some_and(|d| here.contains(&d)))).collect();
     files.sort_by_key(|i| i.parts().next().map(|p| util::fold(&p.file)));
     list.extend(files.into_iter().map(|i| view.item(i)));
     req.list(el, "Metadata", list)
@@ -235,9 +230,7 @@ pub fn categories(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
         }
     }
     let mut genres: Vec<&Tag> = ids.iter().filter_map(|t| ctx.lib.tags.get(t)).collect();
-    const DRAWN: &[&str] = &[
-        "action", "animation", "comedy", "crime", "documentary", "drama", "history", "horror", "musical", "romance", "science-fiction", "thriller", "western",
-    ];
+    const DRAWN: &[&str] = &["action", "animation", "comedy", "crime", "documentary", "drama", "history", "horror", "musical", "romance", "science-fiction", "thriller", "western"];
     let mut others: Vec<Id> = genres.iter().filter(|t| !DRAWN.contains(&util::slugify(&t.name).as_str())).map(|t| t.id).collect();
     others.sort_unstable();
     let picture_of = |t: &Tag| match others.iter().position(|o| *o == t.id) {
@@ -255,11 +248,7 @@ pub fn categories(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
                 .a("title", t.name.to_string())
         })
         .collect();
-    let kind = El::new("Type")
-        .a("key", format!("/library/sections/{}/categories", s.id))
-        .a("type", "directory")
-        .a("title", "Categories")
-        .a("active", true);
+    let kind = El::new("Type").a("key", format!("/library/sections/{}/categories", s.id)).a("type", "directory").a("title", "Categories").a("active", true);
     req.list(el.json_object("Meta", El::new("Meta").list("Type", vec![kind])), "Directory", list)
 }
 
@@ -268,7 +257,9 @@ pub fn timeline(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
     ids.sort_by_key(|i| std::cmp::Reverse((ctx.lib.items[i].changed_at, *i)));
     let latest = ids.iter().map(|i| ctx.lib.items[i].created_at).max().unwrap_or(0);
     let view = View { photo_backdrop: false, ..View::list(ctx.lib, ctx.account) };
-    let list = ids.iter().map(|i| {
+    let list = ids
+        .iter()
+        .map(|i| {
             let i = &ctx.lib.items[i];
             if i.refreshed_at == 0 { view.item(i).a("metadataState", "created").a("state", 0) } else { view.item(i).a("state", 5) }
         })
@@ -316,8 +307,7 @@ pub fn common(req: &Req, lib: &Library, s: &Section, el: El) -> R {
     let view = View { senses: false, ..View::list(lib, req.user.id) };
     let mut shared: Option<El> = None;
     let mut mixed: Vec<&'static str> = Vec::new();
-    const FIELDS: &[&str] =
-        &["title", "ratingKey", "titleSort", "tagline", "rating", "summary", "year", "studio", "originallyAvailableAt", "originalTitle", "contentRating"];
+    const FIELDS: &[&str] = &["title", "ratingKey", "titleSort", "tagline", "rating", "summary", "year", "studio", "originallyAvailableAt", "originalTitle", "contentRating"];
     for id in &ids {
         let el = view.item(&lib.items[id]);
         match &shared {
@@ -415,7 +405,8 @@ fn tree(lib: &Library, i: &Item, only: Option<&Item>) -> El {
                             .streams
                             .iter()
                             .map(|s| {
-                                let mut x = El::new("MediaStream").a("id", s.id).opt("index", s.index).a("type", s.kind).opt("channels", s.channels).a("codec", s.codec.to_string());
+                                let mut x =
+                                    El::new("MediaStream").a("id", s.id).opt("index", s.index).a("type", s.kind).opt("channels", s.channels).a("codec", s.codec.to_string());
                                 x = x.non_empty("language", &s.language);
                                 for (k, v) in s.extra.iter() {
                                     if let Some(name) = k.strip_prefix("ma:") {

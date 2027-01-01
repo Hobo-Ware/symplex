@@ -84,7 +84,16 @@ fn session_el(live: &Live, viewer: Option<&str>) -> El {
             .a("width", info.width)
             .a("height", height)
             .a("bitrate", info.kbps())
-            .a("videoResolution", if height > 720 { "1080" } else if height > 576 { "720" } else { "sd" });
+            .a(
+                "videoResolution",
+                if height > 720 {
+                    "1080"
+                } else if height > 576 {
+                    "720"
+                } else {
+                    "sd"
+                },
+            );
         part.add_list("Stream", streams(&info));
     }
     media.add_list("Part", vec![part]);
@@ -239,11 +248,7 @@ fn master(req: &Req, live: &Arc<Live>, session: &str) -> R {
     let Stage::Ready(info) = live.stage() else { return Err(Fail::MISSING) };
     let query = req.get("X-Plex-Token").map_or_else(String::new, |t| format!("?X-Plex-Token={}", util::url_encode(t)));
     let resolution = if info.width > 0 { format!(",RESOLUTION={}x{}", info.width, info.height) } else { String::new() };
-    let body = format!(
-        "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH={}{resolution}\nsession/{}/base/index.m3u8{query}\n",
-        info.kbps() * 1000,
-        util::url_encode(session)
-    );
+    let body = format!("#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH={}{resolution}\nsession/{}/base/index.m3u8{query}\n", info.kbps() * 1000, util::url_encode(session));
     Ok(bytes_reply(StatusCode::OK, PLAYLIST, body))
 }
 

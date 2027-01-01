@@ -34,11 +34,8 @@ pub fn place(a: &Airing) -> (String, String) {
     let show = clean(&a.show);
     let named = |number: String| {
         let title = clean(&a.title);
-        let mut stem = if a.title.is_empty() || a.title == a.aired || a.title.starts_with("Episode ") {
-            format!("{show} - {number}")
-        } else {
-            format!("{show} - {number} - {title}")
-        };
+        let mut stem =
+            if a.title.is_empty() || a.title == a.aired || a.title.starts_with("Episode ") { format!("{show} - {number}") } else { format!("{show} - {number} - {title}") };
         while stem.len() > LONGEST_STEM {
             stem.pop();
         }

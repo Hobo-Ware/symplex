@@ -38,14 +38,7 @@ fn folders(app: &App, req: &Req) -> Result<Vec<String>, Fail> {
 fn locations(app: &App, old: &[Location], paths: Vec<String>) -> Vec<Location> {
     paths
         .into_iter()
-        .map(|p| {
-            old.iter().find(|l| *l.path == *p).cloned().unwrap_or_else(|| Location {
-                id: next(&app.store.ids.location),
-                path: p.into(),
-                available: true,
-                scanned_at: 0,
-            })
-        })
+        .map(|p| old.iter().find(|l| *l.path == *p).cloned().unwrap_or_else(|| Location { id: next(&app.store.ids.location), path: p.into(), available: true, scanned_at: 0 }))
         .collect()
 }
 
@@ -173,8 +166,7 @@ pub fn empty_trash(app: &Shared, req: &Req, id: Id) -> R {
     let mut lib = app.store.lib.write();
     lib.section(id).filter(|s| req.user.can_see(s.id)).ok_or(Fail::MISSING)?;
     let trashed = |m: &Media| m.deleted_at.is_some() || m.parts.iter().any(|p| p.deleted_at.is_some());
-    let stale: Vec<Id> =
-        lib.items.values().filter(|i| i.section == id && (i.deleted_at.is_some() || i.media.iter().any(trashed))).map(|i| i.id).collect();
+    let stale: Vec<Id> = lib.items.values().filter(|i| i.section == id && (i.deleted_at.is_some() || i.media.iter().any(trashed))).map(|i| i.id).collect();
     for item in stale {
         let Some(mut i) = lib.items.get(&item).cloned() else { continue };
         let had_media = !i.media.is_empty();

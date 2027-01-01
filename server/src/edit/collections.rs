@@ -116,9 +116,7 @@ pub fn sync(app: &App, lib: &mut Library, section: Id, before: &[Id], after: &[I
     for tag in changed.copied().collect::<Vec<_>>() {
         let id = match in_section(lib, section, tag) {
             Some(id) => Some(id),
-            None if after.contains(&tag) => {
-                lib.tags.get(&tag).map(|t| t.name.to_string()).map(|name| start(app, lib, section, &name, content, Some(tag)))
-            }
+            None if after.contains(&tag) => lib.tags.get(&tag).map(|t| t.name.to_string()).map(|name| start(app, lib, section, &name, content, Some(tag))),
             None => None,
         };
         if let Some(id) = id {

@@ -20,8 +20,7 @@ pub struct Definition {
     pub choices: Option<String>,
 }
 
-pub static DEFINITIONS: LazyLock<Vec<Definition>> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../data/prefs.json")).expect("prefs.json is valid"));
+pub static DEFINITIONS: LazyLock<Vec<Definition>> = LazyLock::new(|| serde_json::from_str(include_str!("../data/prefs.json")).expect("prefs.json is valid"));
 
 pub fn definition(id: &str) -> Option<&'static Definition> {
     DEFINITIONS.iter().find(|d| d.id.eq_ignore_ascii_case(id))

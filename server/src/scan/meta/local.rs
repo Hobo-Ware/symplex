@@ -37,9 +37,8 @@ fn leaves(xml: &str) -> Vec<(String, String)> {
             Ok(Event::CData(t)) => text.push_str(&String::from_utf8_lossy(&t)),
             Ok(Event::GeneralRef(r)) => {
                 let name = String::from_utf8_lossy(&r).into_owned();
-                match quick_xml::escape::unescape(&format!("&{name};")) {
-                    Ok(c) => text.push_str(&c),
-                    Err(_) => {}
+                if let Ok(c) = quick_xml::escape::unescape(&format!("&{name};")) {
+                    text.push_str(&c);
                 }
             }
             Ok(Event::End(_)) => {

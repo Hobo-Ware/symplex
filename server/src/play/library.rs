@@ -29,11 +29,7 @@ pub fn by_part(app: &App, req: &Req, part: Id) -> Result<Source, Fail> {
     let lib = app.store.lib.read();
     let owner = *lib.part_owner.get(&part).ok_or(Fail::MISSING)?;
     let item = item_for(&lib, req, owner)?;
-    item.media
-        .iter()
-        .enumerate()
-        .find_map(|(m, media)| media.parts.iter().position(|p| p.id == part).and_then(|p| source(item, m, p)))
-        .ok_or(Fail::MISSING)
+    item.media.iter().enumerate().find_map(|(m, media)| media.parts.iter().position(|p| p.id == part).and_then(|p| source(item, m, p))).ok_or(Fail::MISSING)
 }
 
 /// The item at `id`, or the first playable one below it, such as the first episode of a season.

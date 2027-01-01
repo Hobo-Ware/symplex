@@ -80,9 +80,8 @@ pub fn remove_with_empty_parents(app: &App, lib: &mut Library, id: Id) {
     }
     app.store.delete(lib, id);
     announce(app, &item, REMOVED);
-    let hollow = lib.items.get(&item.parent).is_some_and(|p| {
-        p.children.is_empty() && p.media.is_empty() && matches!(p.kind, kind::SHOW | kind::SEASON | kind::ARTIST | kind::ALBUM)
-    });
+    let hollow =
+        lib.items.get(&item.parent).is_some_and(|p| p.children.is_empty() && p.media.is_empty() && matches!(p.kind, kind::SHOW | kind::SEASON | kind::ARTIST | kind::ALBUM));
     if hollow {
         remove_with_empty_parents(app, lib, item.parent);
     }
@@ -261,9 +260,7 @@ pub async fn split(app: &Shared, req: &Req, id: Id) -> R {
         announce(app, &original, UPDATED);
         bundles
     };
-    let copied = tokio::task::spawn_blocking(move || {
-        bundles.iter().filter(|(from, _)| from.is_dir()).try_for_each(|(from, to)| copy_tree(from, to))
-    });
+    let copied = tokio::task::spawn_blocking(move || bundles.iter().filter(|(from, _)| from.is_dir()).try_for_each(|(from, to)| copy_tree(from, to)));
     if let Ok(Err(e)) = copied.await {
         tracing::warn!("could not copy artwork for a split item: {e}");
     }
@@ -272,8 +269,7 @@ pub async fn split(app: &Shared, req: &Req, id: Id) -> R {
 
 pub fn set_prefs(app: &Shared, req: &Req, ids: &[Id]) -> R {
     req.admin()?;
-    let changes: Vec<(&str, &str)> =
-        req.query.iter().filter(|(k, _)| !k.starts_with("X-Plex-")).map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let changes: Vec<(&str, &str)> = req.query.iter().filter(|(k, _)| !k.starts_with("X-Plex-")).map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let mut lib = app.store.lib.write();
     let mut found = false;
     for id in ids {

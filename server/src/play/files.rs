@@ -81,9 +81,7 @@ fn disposition(name: &str) -> Option<HeaderValue> {
 }
 
 fn http_date(secs: i64) -> String {
-    jiff::Timestamp::from_second(secs)
-        .map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).strftime("%a, %d %b %Y %H:%M:%S GMT").to_string())
-        .unwrap_or_default()
+    jiff::Timestamp::from_second(secs).map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).strftime("%a, %d %b %Y %H:%M:%S GMT").to_string()).unwrap_or_default()
 }
 
 /// Sends a file from disk with ranges and validators, without reading it into memory.

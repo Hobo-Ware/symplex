@@ -10,8 +10,7 @@ use crate::util;
 use http::Method;
 use std::sync::LazyLock;
 
-static FIELDS: LazyLock<serde_json::Value> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../../data/fields.json")).expect("fields.json is valid"));
+static FIELDS: LazyLock<serde_json::Value> = LazyLock::new(|| serde_json::from_str(include_str!("../../data/fields.json")).expect("fields.json is valid"));
 
 pub fn media_container() -> El {
     El::container().a("allowSync", true).a("identifier", LIBRARY_ID)
@@ -140,9 +139,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
 pub fn section_el(app: &App, s: &Section) -> El {
     let refreshing = app.refreshing.lock().contains_key(&s.id);
     let mut el = El::new("Directory").a("allowSync", false);
-    el = el
-        .a("art", section_art(s, "art"))
-        .a("composite", format!("/library/sections/{}/composite/{}", s.id, s.updated_at));
+    el = el.a("art", section_art(s, "art")).a("composite", format!("/library/sections/{}/composite/{}", s.id, s.updated_at));
     el.a("filters", true)
         .a("refreshing", refreshing)
         .a("thumb", section_art(s, "thumb"))
@@ -310,11 +307,7 @@ pub fn meta(s: &Section, req: &Req) -> El {
                         .collect()
                 })
                 .unwrap_or_default();
-            json_to_el("Type", t, s.id)
-                .a("active", on)
-                .list("Filter", list_of("Filter", &t["Filter"], s.id))
-                .list("Sort", sorts)
-                .list("Field", list_of("Field", &t["Field"], s.id))
+            json_to_el("Type", t, s.id).a("active", on).list("Filter", list_of("Filter", &t["Filter"], s.id)).list("Sort", sorts).list("Field", list_of("Field", &t["Field"], s.id))
         })
         .collect();
     let field_types = FIELDS["fieldTypes"]
@@ -392,10 +385,8 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
                 let c = lib.items[&id].sort_key.chars().next().filter(|c| c.is_alphabetic()).map_or("#".into(), |c| c.to_uppercase().to_string());
                 *counts.entry(c).or_default() += 1;
             }
-            let dirs = counts
-                .into_iter()
-                .map(|(c, n)| El::new("Directory").a("size", n).a("key", if c == "#" { "%23".to_owned() } else { util::url_encode(&c) }).a("title", c))
-                .collect();
+            let dirs =
+                counts.into_iter().map(|(c, n)| El::new("Directory").a("size", n).a("key", if c == "#" { "%23".to_owned() } else { util::url_encode(&c) }).a("title", c)).collect();
             req.list(section_container(s, Some("By First Letter"), "secondary"), "Directory", dirs)
         }
         ["recentlyAdded"] | ["newest"] | ["recentlyViewed"] | ["unwatched"] | ["onDeck"] => {
@@ -412,11 +403,7 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
                 "unwatched" => ("Unplayed", s.kind, ""),
                 _ => ("On Deck", leaf, ""),
             };
-            let mut ids: Vec<Id> = if rest[0] == "onDeck" {
-                super::hubs::on_deck(&ctx, app, Some(s.id))
-            } else {
-                lib.of_kind(s.id, base).to_vec()
-            };
+            let mut ids: Vec<Id> = if rest[0] == "onDeck" { super::hubs::on_deck(&ctx, app, Some(s.id)) } else { lib.of_kind(s.id, base).to_vec() };
             match rest[0] {
                 "unwatched" if matches!(s.kind, kind::ARTIST | kind::PHOTO) => ids.clear(),
                 "unwatched" => ids.retain(|i| ctx.view_count(&lib.items[i]) == 0),
@@ -469,7 +456,7 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
             let mut el = with_section_id(section_container(s, Some("By Folder"), "secondary"), s);
             el.set("allowSync", true);
             details::folder(req, lib, s, el)
-        },
+        }
         ["categories"] => details::categories(req, &ctx, s, section_container(s, Some(""), "secondary")),
         ["timeline"] => details::timeline(req, &ctx, s, section_container(s, None, "secondary")),
         ["albums"] => {
@@ -557,13 +544,10 @@ fn section_menu(s: &Section) -> Vec<El> {
         ("place", "Places"),
         ("cluster", "By Cluster"),
     ];
-    const PLAIN: &[&str] =
-        &["unwatched", "newest", "recentlyAdded", "recentlyViewed", "recentlyViewedShows", "onDeck", "albums", "folder", "cluster"];
+    const PLAIN: &[&str] = &["unwatched", "newest", "recentlyAdded", "recentlyViewed", "recentlyViewedShows", "onDeck", "albums", "folder", "cluster"];
     let (entries, searches): (_, &[(&str, &str)]) = match s.kind {
         kind::SHOW => (SHOW, &[("search?type=2", "Search Shows..."), ("search?type=4", "Search Episodes...")]),
-        kind::ARTIST => {
-            (ARTIST, &[("search?type=8", "Search Artists..."), ("search?type=9", "Search Albums..."), ("search?type=10", "Search Tracks...")])
-        }
+        kind::ARTIST => (ARTIST, &[("search?type=8", "Search Artists..."), ("search?type=9", "Search Albums..."), ("search?type=10", "Search Tracks...")]),
         kind::PHOTO => (PHOTO, &[]),
         _ => (MOVIE, &[("search?type=1", "Search...")]),
     };
@@ -580,11 +564,7 @@ fn section_menu(s: &Section) -> Vec<El> {
 }
 
 fn facet(s: &Section, field: &str, key: String, title: String, thumb: Option<String>) -> El {
-    El::new("Directory")
-        .a("fastKey", format!("/library/sections/{}/all?{field}={key}", s.id))
-        .opt("thumb", thumb)
-        .a("key", key)
-        .a("title", title)
+    El::new("Directory").a("fastKey", format!("/library/sections/{}/all?{field}={key}", s.id)).opt("thumb", thumb).a("key", key).a("title", title)
 }
 
 fn facet_title(field: &str) -> String {
@@ -653,10 +633,7 @@ fn facets(req: &Req, ctx: &Ctx, s: &Section, field: &str) -> R {
                     .map(|n| {
                         let once = util::url_encode(n);
                         let (fast, key) = if field == "studio" { (n.to_owned(), util::url_encode(&once)) } else { (once.clone(), once) };
-                        El::new("Directory")
-                            .a("fastKey", format!("/library/sections/{}/all?{field}={fast}", s.id))
-                            .a("key", key)
-                            .a("title", n.to_owned())
+                        El::new("Directory").a("fastKey", format!("/library/sections/{}/all?{field}={fast}", s.id)).a("key", key).a("title", n.to_owned())
                     })
                     .collect()
             }
@@ -857,7 +834,12 @@ fn parent_container(lib: &Library, i: &Item, group: u8) -> El {
     let grand = lib.parent(i);
     let mut el = media_container();
     let art = |x: &Item, what: &str, has: &Str| (!has.is_empty()).then(|| render::art_url(x, what));
-    el = el.opt("art", art(i, "art", &i.art).or_else(|| grand.and_then(|g| art(g, "art", &g.art))).or_else(|| (i.kind != kind::MOVIE && i.kind != kind::PHOTO).then(|| lib.section(i.section).map(|s| section_art(s, "art"))).flatten()));
+    el = el.opt(
+        "art",
+        art(i, "art", &i.art)
+            .or_else(|| grand.and_then(|g| art(g, "art", &g.art)))
+            .or_else(|| (i.kind != kind::MOVIE && i.kind != kind::PHOTO).then(|| lib.section(i.section).map(|s| section_art(s, "art"))).flatten()),
+    );
     if let Some(g) = grand {
         el = el
             .non_empty("grandparentContentRating", &g.content_rating)

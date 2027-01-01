@@ -25,8 +25,8 @@ regex!(ABSOLUTE, r"[ ._]-[ ._](\d{1,4})(?:v\d)?(?:$|[ ._\[\(])");
 regex!(NUMBERS, r"\d+");
 
 pub const VIDEO: &[&str] = &[
-    "3g2", "3gp", "asf", "avi", "divx", "evo", "f4v", "flv", "m2t", "m2ts", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "mts", "ogm", "ogv", "ts", "vob",
-    "webm", "wmv", "wtv", "iso", "img",
+    "3g2", "3gp", "asf", "avi", "divx", "evo", "f4v", "flv", "m2t", "m2ts", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "mts", "ogm", "ogv", "ts", "vob", "webm", "wmv", "wtv",
+    "iso", "img",
 ];
 pub const AUDIO: &[&str] = &["aac", "aif", "aiff", "alac", "ape", "dsf", "flac", "m4a", "m4b", "mp3", "oga", "ogg", "opus", "wav", "wma", "wv"];
 pub const PHOTO: &[&str] = &["avif", "bmp", "gif", "heic", "heif", "jpeg", "jpg", "png", "tif", "tiff", "webp", "cr2", "nef", "arw", "dng"];

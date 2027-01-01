@@ -118,7 +118,16 @@ impl Live {
         match viewers.iter_mut().find(|v| v.name == name) {
             Some(v) if v.account != account => return false,
             Some(v) => v.seen = Instant::now(),
-            None => viewers.push(Viewer { id: util::random_token(16), number: NEXT_NUMBER.fetch_add(1, Ordering::Relaxed), name: name.to_owned(), account, player: player.clone(), state: "playing", seen: Instant::now(), sessions: Vec::new() }),
+            None => viewers.push(Viewer {
+                id: util::random_token(16),
+                number: NEXT_NUMBER.fetch_add(1, Ordering::Relaxed),
+                name: name.to_owned(),
+                account,
+                player: player.clone(),
+                state: "playing",
+                seen: Instant::now(),
+                sessions: Vec::new(),
+            }),
         }
         true
     }
@@ -296,15 +305,7 @@ fn start(app: &Shared, about: About, lease: Lease) -> std::io::Result<Arc<Live>>
     let dir = app.dirs.transcode.join(format!("session-live-{id}"));
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join("server.pid"), std::process::id().to_string())?;
-    let live = Arc::new(Live {
-        id,
-        about,
-        dir,
-        stage: watch::channel(Stage::Starting).0,
-        viewers: Mutex::default(),
-        task: Mutex::default(),
-        lease: Mutex::default(),
-    });
+    let live = Arc::new(Live { id, about, dir, stage: watch::channel(Stage::Starting).0, viewers: Mutex::default(), task: Mutex::default(), lease: Mutex::default() });
     let (feed, packets) = (lease.feed.clone(), lease.listen());
     *live.lease.lock() = Some(lease);
     let app = app.clone();

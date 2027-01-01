@@ -198,7 +198,7 @@ impl Provider for Trakt {
                     }
                 }
             }
-            out.sort_by(|a, b| b.score.cmp(&a.score));
+            out.sort_by_key(|c| std::cmp::Reverse(c.score));
             Ok(out)
         })
     }

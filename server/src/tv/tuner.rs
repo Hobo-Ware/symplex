@@ -66,17 +66,7 @@ pub async fn identify(uri: &str) -> Result<Found, String> {
     let body = fetch::bytes(&uri, PLAYLIST_LIMIT, PLAYLIST_ASK).await?;
     let channels = playlist(&String::from_utf8_lossy(&body)).ok_or("this is neither an HDHomeRun tuner nor an M3U playlist")?;
     let id = crate::util::sha1_hex(&uri)[..8].to_uppercase();
-    Ok(Found {
-        grabber: M3U,
-        id,
-        uri,
-        make: "M3U".into(),
-        model: "Playlist".into(),
-        model_number: "M3U".into(),
-        tuners: PLAYLIST_TUNERS,
-        sources: "IPTV".into(),
-        channels,
-    })
+    Ok(Found { grabber: M3U, id, uri, make: "M3U".into(), model: "Playlist".into(), model_number: "M3U".into(), tuners: PLAYLIST_TUNERS, sources: "IPTV".into(), channels })
 }
 
 #[derive(Deserialize, Default)]

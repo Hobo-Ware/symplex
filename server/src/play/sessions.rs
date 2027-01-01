@@ -194,7 +194,21 @@ impl Sessions {
                 owners.pop_front();
             }
             let seen = Seen::default();
-            list.push(Playing { id: id.to_owned(), number: *last, account, item, state: "stopped", time: 0, queue_item: None, key: String::new(), player: player.clone(), seen, ended: None, heard: Instant::now(), told: Told::Nothing });
+            list.push(Playing {
+                id: id.to_owned(),
+                number: *last,
+                account,
+                item,
+                state: "stopped",
+                time: 0,
+                queue_item: None,
+                key: String::new(),
+                player: player.clone(),
+                seen,
+                ended: None,
+                heard: Instant::now(),
+                told: Told::Nothing,
+            });
             list.len() - 1
         });
         let playing = &mut list[index];
@@ -513,7 +527,8 @@ mod tests {
     fn listeners_hear_each_change_once() {
         use signals::Playing::*;
         let mut told = Told::Nothing;
-        let heard: Vec<_> = ["buffering", "playing", "playing", "buffering", "paused", "paused", "playing", "stopped", "stopped"].iter().filter_map(|s| news(&mut told, s)).collect();
+        let heard: Vec<_> =
+            ["buffering", "playing", "playing", "buffering", "paused", "paused", "playing", "stopped", "stopped"].iter().filter_map(|s| news(&mut told, s)).collect();
         assert_eq!(heard, [Started, Paused, Resumed, Stopped]);
     }
 

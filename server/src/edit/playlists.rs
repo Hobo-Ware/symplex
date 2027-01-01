@@ -159,15 +159,7 @@ fn store(app: &App, lib: &mut Library, id: Id, mut rows: Vec<Generator>) {
 
 fn row(app: &App, item: Option<Id>, source: &str, order: f64) -> Generator {
     let now = util::now();
-    Generator {
-        id: next(&app.store.ids.generator),
-        item,
-        uri: source.into(),
-        order,
-        created_at: now,
-        updated_at: now,
-        ..Default::default()
-    }
+    Generator { id: next(&app.store.ids.generator), item, uri: source.into(), order, created_at: now, updated_at: now, ..Default::default() }
 }
 
 /// Appends the playable things behind `ids` that are not listed yet; answers (requested, added).
@@ -463,12 +455,8 @@ pub async fn upload(app: &Shared, req: &Req) -> R {
     let title = file.file_stem().and_then(|s| s.to_str()).unwrap_or("Playlist");
     let mut lib = app.store.lib.write();
     let found: Vec<Id> = {
-        let files: rustc_hash::FxHashMap<&str, Id> = lib
-            .items
-            .values()
-            .filter(|i| section.is_none_or(|s| i.section == s) && req.user.can_see(i.section))
-            .flat_map(|i| i.parts().map(move |p| (&*p.file, i.id)))
-            .collect();
+        let files: rustc_hash::FxHashMap<&str, Id> =
+            lib.items.values().filter(|i| section.is_none_or(|s| i.section == s) && req.user.can_see(i.section)).flat_map(|i| i.parts().map(move |p| (&*p.file, i.id))).collect();
         wanted.iter().filter_map(|w| files.get(w.as_str()).copied()).collect()
     };
     let guid = format!("file://{path}");

@@ -287,11 +287,7 @@ fn cache_file(app: &Shared, key: &str, format: Format) -> PathBuf {
 fn reply(req: &Req, key: &str, format: Format, body: Bytes, cache_control: &'static str) -> R {
     let tag = format!("\"{key}\"");
     let unchanged = req.headers.get(header::IF_NONE_MATCH).is_some_and(|v| v.to_str().is_ok_and(|v| v.contains(&tag)));
-    let mut response = if unchanged {
-        bytes_reply(StatusCode::NOT_MODIFIED, format.mime(), Bytes::new())
-    } else {
-        bytes_reply(StatusCode::OK, format.mime(), body)
-    };
+    let mut response = if unchanged { bytes_reply(StatusCode::NOT_MODIFIED, format.mime(), Bytes::new()) } else { bytes_reply(StatusCode::OK, format.mime(), body) };
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache_control));
     if let Ok(tag) = HeaderValue::from_str(&tag) {
         response.headers_mut().insert(header::ETAG, tag);

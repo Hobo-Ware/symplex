@@ -7,7 +7,8 @@ use rust_embed::RustEmbed;
 #[allow_missing = true]
 struct Files;
 
-const NOT_BUILT: &str = "<!doctype html><title>SymPlex</title><p>The web app is not part of this build. Run <code>bun run build</code> in <code>web/</code>, then build the server again.</p>";
+const NOT_BUILT: &str =
+    "<!doctype html><title>SymPlex</title><p>The web app is not part of this build. Run <code>bun run build</code> in <code>web/</code>, then build the server again.</p>";
 const SECURITY: &str = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'";
 
 pub fn is_page_request(req: &Req) -> bool {

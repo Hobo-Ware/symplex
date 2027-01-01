@@ -87,7 +87,9 @@ fn details(found: &Value, movie: bool) -> Details {
     let (title, original, date) = if movie { ("title", "original_title", "release_date") } else { ("name", "original_name", "first_air_date") };
     let credits = &found["credits"];
     let certification = if movie {
-        list(&found["release_dates"]["results"]).find(|r| r["iso_3166_1"] == "US").and_then(|r| list(&r["release_dates"]).map(|d| text(&d["certification"])).find(|c| !c.is_empty()))
+        list(&found["release_dates"]["results"])
+            .find(|r| r["iso_3166_1"] == "US")
+            .and_then(|r| list(&r["release_dates"]).map(|d| text(&d["certification"])).find(|c| !c.is_empty()))
     } else {
         list(&found["content_ratings"]["results"]).find(|r| r["iso_3166_1"] == "US").map(|r| text(&r["rating"]))
     };
@@ -152,7 +154,7 @@ impl Provider for Tmdb {
                     })
                 })
                 .collect();
-            out.sort_by(|a, b| b.score.cmp(&a.score));
+            out.sort_by_key(|c| std::cmp::Reverse(c.score));
             Ok(out)
         })
     }

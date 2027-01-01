@@ -47,8 +47,7 @@ fn put_part(app: &App, item: &mut Item, part_id: Id, probe: Option<&Probe>) {
         return;
     };
     let part = &mut media.parts[at];
-    let old: FxHashMap<(u8, Option<i32>, Str), (Id, Stream)> =
-        part.streams.drain(..).map(|s| ((s.kind, s.index, s.url.clone()), (s.id, s))).collect();
+    let old: FxHashMap<(u8, Option<i32>, Str), (Id, Stream)> = part.streams.drain(..).map(|s| ((s.kind, s.index, s.url.clone()), (s.id, s))).collect();
     part.streams = probe
         .streams
         .iter()

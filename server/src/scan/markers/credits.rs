@@ -240,7 +240,8 @@ pub fn find(frames: &[Frame]) -> Vec<Roll> {
         let quiet = inside.iter().filter(|f| f.card || f.blank).count();
         let end = last + 1;
         // Lettering from the very first frame looked at may be a dark scene with a sign, or credits far longer than usual.
-        let solid = first > 1 && inside.len() >= SHORTEST && cards >= FEWEST_CARDS && held >= FEWEST_HELD && worded >= FEWEST_HELD && worded * 3 >= cards && quiet * 10 >= inside.len() * 7;
+        let solid =
+            first > 1 && inside.len() >= SHORTEST && cards >= FEWEST_CARDS && held >= FEWEST_HELD && worded >= FEWEST_HELD && worded * 3 >= cards && quiet * 10 >= inside.len() * 7;
         let to_the_end = total - end <= TAIL || frames[end..].iter().all(|f| f.blank);
         let long_enough = to_the_end || inside.len() >= SHORTEST_BEFORE_A_SCENE;
         if !solid || !long_enough || total - end > AFTERWARDS || out.last().is_some_and(|r| r.end > first) {
@@ -301,7 +302,7 @@ mod tests {
         let lettering = card(0, 30);
         let mut out = vec![0u8; WIDTH * HEIGHT];
         for (i, value) in out.iter_mut().enumerate() {
-            if (i % WIDTH / 16) % 3 == 0 {
+            if (i % WIDTH / 16).is_multiple_of(3) {
                 *value = lettering[i];
             }
         }

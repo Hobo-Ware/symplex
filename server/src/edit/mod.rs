@@ -160,17 +160,13 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
             Ok(section) if delete => managed::unpin(app, req, section, None),
             _ => Err(Fail::MISSING),
         },
-        ["hubs", "sections", section, "manage", "move"] if put => {
-            number(section).and_then(|s| managed::reorder(app, req, s, req.need("identifier")?))
-        }
+        ["hubs", "sections", section, "manage", "move"] if put => number(section).and_then(|s| managed::reorder(app, req, s, req.need("identifier")?)),
         ["hubs", "sections", section, "manage", identifier] => match number(section) {
             Ok(section) if put => managed::update(app, req, section, identifier),
             Ok(section) if delete => managed::unpin(app, req, section, Some(identifier)),
             _ => Err(Fail::MISSING),
         },
-        ["hubs", "sections", section, "manage", identifier, "move"] if put => {
-            number(section).and_then(|s| managed::reorder(app, req, s, identifier))
-        }
+        ["hubs", "sections", section, "manage", identifier, "move"] if put => number(section).and_then(|s| managed::reorder(app, req, s, identifier)),
         ["playlists"] if req.method == Method::POST => playlists::create(app, req),
         ["playlists"] | ["playlists", "all"] if get => playlists::list(app, req),
         ["playlists", "upload"] if req.method == Method::POST => playlists::upload(app, req).await,

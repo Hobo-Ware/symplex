@@ -35,11 +35,7 @@ pub fn automatic(channels: &[Channel], stations: &[Station]) -> Map {
     channels
         .iter()
         .filter_map(|c| {
-            let found = ids
-                .get(c.guide_id.as_str())
-                .or_else(|| numbers.get(&c.identifier))
-                .or_else(|| names.get(&plain(&c.name)))
-                .or_else(|| ids.get(c.identifier.as_str()))?;
+            let found = ids.get(c.guide_id.as_str()).or_else(|| numbers.get(&c.identifier)).or_else(|| names.get(&plain(&c.name))).or_else(|| ids.get(c.identifier.as_str()))?;
             Some((c.identifier.clone(), (*found).clone()))
         })
         .collect()
@@ -51,7 +47,8 @@ mod tests {
 
     #[test]
     fn id_beats_number_beats_name() {
-        let station = |id: &str, names: &[&str], number: &str| Station { id: id.into(), names: names.iter().map(|n| (*n).into()).collect(), number: number.into(), icon: String::new() };
+        let station =
+            |id: &str, names: &[&str], number: &str| Station { id: id.into(), names: names.iter().map(|n| (*n).into()).collect(), number: number.into(), icon: String::new() };
         let channel = |identifier: &str, name: &str, guide_id: &str| Channel { identifier: identifier.into(), name: name.into(), guide_id: guide_id.into(), ..Default::default() };
         let stations = [station("a", &["News"], "2.1"), station("b", &["7.1 Sport"], ""), station("c", &["Film One"], "")];
         let channels = [channel("2.1", "Film One", ""), channel("7.1", "x", ""), channel("9", "FILM-ONE HD", ""), channel("10", "News", "c"), channel("11", "Nothing", "")];

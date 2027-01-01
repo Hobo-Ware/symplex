@@ -63,7 +63,7 @@ pub fn scrobble(app: &Shared, req: &Req, watched: bool) -> R {
 
 fn rating(value: &str) -> Result<Option<f64>, Fail> {
     match value.parse::<f64>() {
-        Ok(r) if r < 0.0 && r >= -1.0 => Ok(None),
+        Ok(r) if (-1.0..0.0).contains(&r) => Ok(None),
         Ok(r) if (0.0..=10.0).contains(&r) => Ok(Some(r)),
         _ => Err(Fail::BAD),
     }

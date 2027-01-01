@@ -60,7 +60,7 @@ impl Ids {
 pub fn reference(lib: &Library, i: &Item) -> Option<Reference> {
     let own = Ids::of(lib, i);
     match i.kind {
-        kind::MOVIE | kind::SHOW => (!own.is_empty()).then(|| Reference { kind: i.kind, ids: own, show: None }),
+        kind::MOVIE | kind::SHOW => (!own.is_empty()).then_some(Reference { kind: i.kind, ids: own, show: None }),
         kind::SEASON => {
             let show = Ids::of(lib, lib.parent(i)?);
             (!show.is_empty()).then_some(Reference { kind: i.kind, ids: Ids::default(), show: Some((show, i.index?, 0)) })

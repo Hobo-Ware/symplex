@@ -75,7 +75,13 @@ pub fn is_hdr(i: &Item) -> bool {
 }
 
 pub fn stream_values(i: &Item, field: &str) -> Vec<String> {
-    let kind = if field.starts_with("audio") { 2 } else if field.starts_with("subtitle") { 3 } else { 1 };
+    let kind = if field.starts_with("audio") {
+        2
+    } else if field.starts_with("subtitle") {
+        3
+    } else {
+        1
+    };
     let mut out: Vec<String> = i
         .parts()
         .flat_map(|p| &p.streams)
@@ -148,12 +154,8 @@ impl<'a> Ctx<'a> {
             "mediaHeight" => int(i.media.iter().filter_map(|m| m.height).max().map(i64::from)),
             "mediaSize" => int(i.parts().map(|p| p.size).max()),
             "mediaBitrate" => num(i.media.iter().filter_map(|m| m.bitrate).max().map(|b| b as f64 / 1000.0)),
-            "resolution" => Value::Texts(
-                i.media.iter().filter_map(|m| Some(resolution_of(m.height?, m.width?).to_owned())).collect(),
-            ),
-            "videoCodec" | "audioCodec" | "subtitleCodec" | "audioLanguage" | "subtitleLanguage" | "audioLayout" => {
-                Value::Texts(stream_values(i, field))
-            }
+            "resolution" => Value::Texts(i.media.iter().filter_map(|m| Some(resolution_of(m.height?, m.width?).to_owned())).collect()),
+            "videoCodec" | "audioCodec" | "subtitleCodec" | "audioLanguage" | "subtitleLanguage" | "audioLayout" => Value::Texts(stream_values(i, field)),
             "location" => Value::Texts(i.media.iter().filter_map(|m| m.location).map(|l| l.to_string()).collect()),
             "source" => Value::Texts(Vec::new()),
             _ => Value::Number(None),
@@ -229,26 +231,63 @@ pub struct Filter {
 
 fn known(field: &str) -> bool {
     const PLAIN: &[&str] = &[
-        "id", "title", "titleSort", "originalTitle", "editionTitle", "studio", "contentRating", "summary", "tagline", "year", "decade",
-        "index", "absoluteIndex", "rating", "audienceRating", "ratingCount", "duration", "originallyAvailableAt", "addedAt", "updatedAt",
-        "userRating", "lastRatedAt", "skipCount", "lastSkippedAt", "viewCount", "lastViewedAt", "viewOffset", "unwatched", "inProgress",
-        "unwatchedLeaves", "unviewedLeafCount", "leafCount", "childCount", "unmatched", "duplicate", "trash", "hdr", "dovi", "hdr10plus",
-        "atmos", "mediaHeight", "mediaSize", "mediaBitrate", "resolution", "videoCodec", "audioCodec", "subtitleCodec", "audioLanguage",
-        "subtitleLanguage", "audioLayout", "location",
+        "id",
+        "title",
+        "titleSort",
+        "originalTitle",
+        "editionTitle",
+        "studio",
+        "contentRating",
+        "summary",
+        "tagline",
+        "year",
+        "decade",
+        "index",
+        "absoluteIndex",
+        "rating",
+        "audienceRating",
+        "ratingCount",
+        "duration",
+        "originallyAvailableAt",
+        "addedAt",
+        "updatedAt",
+        "userRating",
+        "lastRatedAt",
+        "skipCount",
+        "lastSkippedAt",
+        "viewCount",
+        "lastViewedAt",
+        "viewOffset",
+        "unwatched",
+        "inProgress",
+        "unwatchedLeaves",
+        "unviewedLeafCount",
+        "leafCount",
+        "childCount",
+        "unmatched",
+        "duplicate",
+        "trash",
+        "hdr",
+        "dovi",
+        "hdr10plus",
+        "atmos",
+        "mediaHeight",
+        "mediaSize",
+        "mediaBitrate",
+        "resolution",
+        "videoCodec",
+        "audioCodec",
+        "subtitleCodec",
+        "audioLanguage",
+        "subtitleLanguage",
+        "audioLayout",
+        "location",
     ];
     PLAIN.contains(&field) || tag_field(field).is_some()
 }
 
 fn parse_test(key: &str, value: &str) -> Option<Test> {
-    const OPS: &[(&str, Op)] = &[
-        (">>", Op::Above),
-        ("<<", Op::Below),
-        ("!=", Op::NotExactly),
-        ("!", Op::Not),
-        ("=", Op::Exactly),
-        (">", Op::AtLeast),
-        ("<", Op::AtMost),
-    ];
+    const OPS: &[(&str, Op)] = &[(">>", Op::Above), ("<<", Op::Below), ("!=", Op::NotExactly), ("!", Op::Not), ("=", Op::Exactly), (">", Op::AtLeast), ("<", Op::AtMost)];
     let (name, op) = OPS.iter().find_map(|(s, op)| key.strip_suffix(s).map(|n| (n, *op))).unwrap_or((key, Op::Is));
     let (level, field) = match name.rsplit_once('.') {
         Some((l, f)) => (Some(l.to_owned()), f),
@@ -257,11 +296,7 @@ fn parse_test(key: &str, value: &str) -> Option<Test> {
     if !known(field) {
         return None;
     }
-    let values = if matches!(field, "title" | "summary" | "tagline" | "originalTitle") {
-        vec![util::fold(value)]
-    } else {
-        value.split(',').map(str::to_owned).collect()
-    };
+    let values = if matches!(field, "title" | "summary" | "tagline" | "originalTitle") { vec![util::fold(value)] } else { value.split(',').map(str::to_owned).collect() };
     Some(Test { level, field: field.to_owned(), op, values })
 }
 
@@ -374,21 +409,18 @@ fn run(t: &Test, ctx: &Ctx, i: &Item) -> bool {
         Value::Text(have) => {
             let lower = util::fold(have);
             let is_exact_field = t.field == "contentRating";
-            t.values
-                .iter()
-                .any(|v| {
-                    let v = util::fold(v);
-                    match t.op {
-                        Op::Is | Op::Not if is_exact_field => lower == v,
-                        Op::Is | Op::Not => lower.contains(&v),
-                        Op::Exactly | Op::NotExactly => lower == v,
-                        Op::AtMost => lower.starts_with(&v),
-                        Op::AtLeast => lower.ends_with(&v),
-                        Op::Below => lower < v,
-                        Op::Above => lower > v,
-                    }
-                })
-                != negative
+            t.values.iter().any(|v| {
+                let v = util::fold(v);
+                match t.op {
+                    Op::Is | Op::Not if is_exact_field => lower == v,
+                    Op::Is | Op::Not => lower.contains(&v),
+                    Op::Exactly | Op::NotExactly => lower == v,
+                    Op::AtMost => lower.starts_with(&v),
+                    Op::AtLeast => lower.ends_with(&v),
+                    Op::Below => lower < v,
+                    Op::Above => lower > v,
+                }
+            }) != negative
         }
         Value::Number(have) => {
             let is_date = t.field.ends_with("At");
@@ -465,13 +497,7 @@ fn sort_value(ctx: &Ctx, i: &Item, k: &SortKey) -> Key {
     };
     let Some(target) = target else {
         if k.field == "addedAt" {
-            return ctx
-                .lib
-                .leaves(i.id)
-                .iter()
-                .map(|l| ctx.lib.items[l].added_at)
-                .max()
-                .map_or(Key::Missing, |v| Key::Number(v as f64));
+            return ctx.lib.leaves(i.id).iter().map(|l| ctx.lib.items[l].added_at).max().map_or(Key::Missing, |v| Key::Number(v as f64));
         }
         return Key::Missing;
     };

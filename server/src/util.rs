@@ -1,9 +1,9 @@
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use sha1::{Digest, Sha1};
-use std::time::{SystemTime, UNIX_EPOCH};
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 use unicode_normalization::UnicodeNormalization;
 
 const URL_SAFE: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'~');
@@ -49,15 +49,11 @@ pub fn random_token(len: usize) -> String {
 }
 
 pub fn date_string(epoch: i64) -> String {
-    jiff::Timestamp::from_second(epoch)
-        .map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).date().to_string())
-        .unwrap_or_default()
+    jiff::Timestamp::from_second(epoch).map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).date().to_string()).unwrap_or_default()
 }
 
 pub fn long_date(epoch: i64) -> String {
-    jiff::Timestamp::from_second(epoch)
-        .map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).strftime("%b %-d, %Y").to_string())
-        .unwrap_or_default()
+    jiff::Timestamp::from_second(epoch).map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).strftime("%b %-d, %Y").to_string()).unwrap_or_default()
 }
 
 pub fn parse_date(s: &str) -> Option<i64> {
@@ -72,23 +68,14 @@ pub fn fold(s: &str) -> String {
     if s.is_ascii() {
         return s.to_ascii_lowercase();
     }
-    s.nfkd()
-        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+    s.nfkd().filter(|c| !unicode_normalization::char::is_combining_mark(*c)).flat_map(|c| c.to_lowercase()).collect()
 }
 
 pub fn words(s: &str) -> Vec<String> {
-    fold(s)
-        .split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .map(|w| w.replace('\'', ""))
-        .filter(|w| !w.is_empty())
-        .collect()
+    fold(s).split(|c: char| !c.is_alphanumeric() && c != '\'').map(|w| w.replace('\'', "")).filter(|w| !w.is_empty()).collect()
 }
 
-const ARTICLES: &[&str] = &[
-    "the ", "a ", "an ", "le ", "la ", "les ", "l'", "der ", "die ", "das ", "el ", "los ", "las ", "il ", "lo ", "gli ",
-];
+const ARTICLES: &[&str] = &["the ", "a ", "an ", "le ", "la ", "les ", "l'", "der ", "die ", "das ", "el ", "los ", "las ", "il ", "lo ", "gli "];
 
 pub fn default_title_sort(title: &str, language: &str) -> String {
     let allowed = if language.starts_with("en") || language == "xn" { &ARTICLES[..3] } else { ARTICLES };

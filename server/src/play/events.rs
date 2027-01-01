@@ -170,12 +170,7 @@ async fn next(mut feed: Feed) -> Option<(Result<Bytes, Infallible>, Feed)> {
 }
 
 pub fn stream(app: &Shared, req: &Req) -> R {
-    let feed = Feed {
-        audience: audience(app, &req.user, &req.query),
-        events: app.events.subscribe(),
-        closing: app.play.closing.subscribe(),
-        ping: tokio::time::interval(PING),
-    };
+    let feed = Feed { audience: audience(app, &req.user, &req.query), events: app.events.subscribe(), closing: app.play.closing.subscribe(), ping: tokio::time::interval(PING) };
     let mut response = Response::new(Body::from_stream(futures_util::stream::unfold(feed, next)));
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));

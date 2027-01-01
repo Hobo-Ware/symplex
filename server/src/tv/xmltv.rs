@@ -88,16 +88,8 @@ pub fn time(text: &str) -> Option<i64> {
         return None;
     }
     let part = |from: usize, to: usize| stamp.get(from..to).and_then(|p| p.parse::<i16>().ok());
-    let date = jiff::civil::DateTime::new(
-        part(0, 4)?,
-        part(4, 6)? as i8,
-        part(6, 8)? as i8,
-        part(8, 10)? as i8,
-        part(10, 12)? as i8,
-        part(12, 14).unwrap_or(0).min(59) as i8,
-        0,
-    )
-    .ok()?;
+    let date =
+        jiff::civil::DateTime::new(part(0, 4)?, part(4, 6)? as i8, part(6, 8)? as i8, part(8, 10)? as i8, part(10, 12)? as i8, part(12, 14).unwrap_or(0).min(59) as i8, 0).ok()?;
     let utc = date.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp().as_second();
     let offset = match zone.split_at_checked(1) {
         Some((sign @ ("+" | "-"), digits)) if digits.len() >= 4 => {

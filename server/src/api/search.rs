@@ -133,10 +133,7 @@ fn people<'a>(ctx: &Ctx<'a>, req: &Req, kind: u16, query: &str, section: Option<
             }
         }
     }
-    let mut out: Vec<Person> = counts
-        .into_iter()
-        .filter_map(|((t, s), count)| Some(Person { score: hits[&t], tag: lib.tags.get(&t)?, section: lib.section(s)?, count }))
-        .collect();
+    let mut out: Vec<Person> = counts.into_iter().filter_map(|((t, s), count)| Some(Person { score: hits[&t], tag: lib.tags.get(&t)?, section: lib.section(s)?, count })).collect();
     out.sort_by(|a, b| b.score.total_cmp(&a.score).then(b.count.cmp(&a.count)).then(a.tag.id.cmp(&b.tag.id)));
     out.truncate(limit);
     out
@@ -194,8 +191,7 @@ pub fn hubs(req: &Req, ctx: &Ctx) -> R {
     let limit = req.num("limit").unwrap_or(3);
     let section = req.num("sectionId");
     let view = View { section_info: false, ..full_view(ctx) };
-    let named: Vec<(u16, OnceLock<Vec<Person>>)> =
-        GROUPS.iter().filter_map(|g| if let Source::Tags(kind, _) = g.2 { Some((kind, OnceLock::new())) } else { None }).collect();
+    let named: Vec<(u16, OnceLock<Vec<Person>>)> = GROUPS.iter().filter_map(|g| if let Source::Tags(kind, _) = g.2 { Some((kind, OnceLock::new())) } else { None }).collect();
     let found = |kind: u16| -> &[Person] {
         named.iter().find(|(k, _)| *k == kind).map_or(&[], |(_, people_once)| people_once.get_or_init(|| people(ctx, req, kind, query, section, limit)))
     };
@@ -223,14 +219,7 @@ pub fn hubs(req: &Req, ctx: &Ctx) -> R {
             }
             Source::Nothing => {}
         }
-        let el = El::new("Hub")
-            .a("title", *title)
-            .a("type", *name)
-            .a("hubIdentifier", *name)
-            .a("context", "")
-            .a("size", list.len())
-            .a("more", false)
-            .list(key, list);
+        let el = El::new("Hub").a("title", *title).a("type", *name).a("hubIdentifier", *name).a("context", "").a("size", list.len()).a("more", false).list(key, list);
         (best, el)
     };
     let mut out: Vec<(f64, El)> = std::thread::scope(|threads| {
@@ -263,12 +252,15 @@ const SEARCHED: &[u8] = &[kind::MOVIE, kind::SHOW, kind::ARTIST, kind::ALBUM, ki
 
 fn best(ctx: &Ctx, req: &Req, query: &str, limit: usize) -> Vec<Found> {
     let kinds: Vec<u8> = match req.get("searchTypes") {
-        Some(t) => t.split(',').flat_map(|t| match t {
-            "movies" => vec![kind::MOVIE],
-            "tv" => vec![kind::SHOW, kind::EPISODE],
-            "music" => vec![kind::ARTIST, kind::ALBUM, kind::TRACK],
-            t => kind::parse(t).into_iter().collect(),
-        }).collect(),
+        Some(t) => t
+            .split(',')
+            .flat_map(|t| match t {
+                "movies" => vec![kind::MOVIE],
+                "tv" => vec![kind::SHOW, kind::EPISODE],
+                "music" => vec![kind::ARTIST, kind::ALBUM, kind::TRACK],
+                t => kind::parse(t).into_iter().collect(),
+            })
+            .collect(),
         None => SEARCHED.to_vec(),
     };
     let mut all: Vec<Found> = kinds.iter().flat_map(|k| items(ctx, req, *k, query, None, limit)).collect();
@@ -359,10 +351,7 @@ pub fn autocomplete(req: &Req, ctx: &Ctx, s: &Section) -> R {
         .find_map(|f| req.query.iter().find(|(k, _)| k.trim_end_matches(['!', '<', '>', '=']).rsplit('.').next() == Some(f)).map(|(_, v)| (f, v.as_str())));
     let Some((field, text)) = field else { return Err(Fail::BAD) };
     let list: Vec<El> = match crate::query::tag_field(field) {
-        Some(k) => people(ctx, req, k, text, Some(s.id), 20)
-            .iter()
-            .map(|p| El::new("Directory").a("key", p.tag.id.to_string()).a("title", p.tag.name.to_string()))
-            .collect(),
+        Some(k) => people(ctx, req, k, text, Some(s.id), 20).iter().map(|p| El::new("Directory").a("key", p.tag.id.to_string()).a("title", p.tag.name.to_string())).collect(),
         None => items(ctx, req, req.get("type").and_then(kind::parse).unwrap_or(s.kind), text, Some(s.id), 20)
             .iter()
             .map(|f| El::new("Directory").a("key", f.id.to_string()).a("title", ctx.lib.items[&f.id].title.to_string()))

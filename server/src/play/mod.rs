@@ -55,14 +55,14 @@ pub fn is_socket(path: &str) -> bool {
     path == "/:/websockets/notifications"
 }
 
+pub(crate) use command::{Resize, live_video};
 pub use events::upgrade;
+pub(crate) use files::{Range, content_type, parse_range};
+pub(crate) use hardware::{Accel, detect as detect_accel};
 pub use layout::{duration_despite_clock, probe_duration};
 pub use remote::shown;
 pub use sessions::{Player, TERMINATED, watched_by};
-pub(crate) use command::{Resize, live_video};
 pub(crate) use tonemap::cube as tonemap_cube;
-pub(crate) use files::{Range, content_type, parse_range};
-pub(crate) use hardware::{Accel, detect as detect_accel};
 pub(crate) use tools::{FFMPEG, FFPROBE};
 
 pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {

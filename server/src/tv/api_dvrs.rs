@@ -126,11 +126,11 @@ async fn create(app: &Shared, req: &Req) -> R {
 /// Drops the guides no DVR refers to any more.
 fn forget_unused(app: &Shared, lineups: &[String]) {
     let used = app.tv.config.read().lineups();
-    for lineup in lineups.iter().filter(|l| !used.contains(l)).cloned() {
-        if let Some(cancelled) = app.tv.loads.lock().get(&lineup) {
+    for lineup in lineups.iter().filter(|l| !used.contains(l)) {
+        if let Some(cancelled) = app.tv.loads.lock().get(lineup) {
             cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        let app = app.clone();
+        let (app, lineup) = (app.clone(), lineup.clone());
         tokio::task::spawn_blocking(move || app.tv.guide(&app).forget(&lineup));
     }
 }

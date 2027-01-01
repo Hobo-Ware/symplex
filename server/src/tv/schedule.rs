@@ -79,7 +79,7 @@ fn trim(accepted: &mut [Planned], tuners: &HashMap<u32, u32>, want: &mut Want, d
 
 /// Ordered by start; each programme appears once.
 pub fn plan(mut wants: Vec<Want>, tuners: &HashMap<u32, u32>) -> Vec<Planned> {
-    wants.sort_by(|a, b| (!a.active, a.rank, a.start, a.subscription).cmp(&(!b.active, b.rank, b.start, b.subscription)));
+    wants.sort_by_key(|w| (!w.active, w.rank, w.start, w.subscription));
     let mut accepted: Vec<Planned> = Vec::new();
     let mut placed = HashSet::new();
     let mut refused: Vec<Want> = Vec::new();

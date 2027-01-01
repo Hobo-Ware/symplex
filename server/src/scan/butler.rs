@@ -195,12 +195,8 @@ async fn backup(app: &Shared) {
         let _ = std::fs::remove_file(&target);
         let conn = rusqlite::Connection::open(source).map_err(|e| e.to_string())?;
         conn.execute("VACUUM INTO ?1", [target.to_string_lossy()]).map_err(|e| e.to_string())?;
-        let mut old: Vec<PathBuf> = std::fs::read_dir(&dir)
-            .map_err(|e| e.to_string())?
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with(BACKUP_PREFIX))
-            .map(|e| e.path())
-            .collect();
+        let mut old: Vec<PathBuf> =
+            std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(BACKUP_PREFIX)).map(|e| e.path()).collect();
         old.sort();
         for path in old.iter().rev().skip(BACKUPS_KEPT) {
             let _ = std::fs::remove_file(path);
@@ -259,11 +255,10 @@ pub async fn nightly(app: Shared) {
             continue;
         }
         ran_on = day;
-        let last: Vec<(String, String)> = runner::read_db(&app, |t| {
-            t.prepare("SELECT key, value FROM kv WHERE scope = 'butler'")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
-        })
-        .await
-        .unwrap_or_default();
+        let last: Vec<(String, String)> =
+            runner::read_db(&app, |t| t.prepare("SELECT key, value FROM kv WHERE scope = 'butler'")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+                .await
+                .unwrap_or_default();
         for task in TASKS.iter().filter(|t| enabled(&app, t.name)) {
             let ran = last.iter().find(|(k, _)| k == task.name).and_then(|(_, v)| v.parse::<i64>().ok()).unwrap_or(0);
             if util::now() - ran > task.every_days * DAY - DAY / 2 {

@@ -442,8 +442,7 @@ fn take_ratings(app: &App, account: Id, lists: &[Value]) {
         let item = match r["type"].as_str() {
             Some("movie") => find(&index.movies, &r["movie"]["ids"]),
             Some("show") => find(&index.shows, &r["show"]["ids"]),
-            Some("episode") => find(&index.shows, &r["show"]["ids"])
-                .and_then(|s| episode(&lib, s, r["episode"]["season"].as_i64()?, r["episode"]["number"].as_i64()?)),
+            Some("episode") => find(&index.shows, &r["show"]["ids"]).and_then(|s| episode(&lib, s, r["episode"]["season"].as_i64()?, r["episode"]["number"].as_i64()?)),
             _ => None,
         };
         if let (Some(id), Some(rating)) = (item, r["rating"].as_f64()) {

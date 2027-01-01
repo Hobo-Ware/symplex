@@ -130,11 +130,7 @@ pub async fn section_image(app: &Shared, req: &Req, id: Id, _what: &str) -> R {
     let source = {
         let lib = app.store.lib.read();
         let s = lib.section(id).ok_or(Fail::MISSING)?;
-        lib.of_kind(id, s.kind)
-            .iter()
-            .filter_map(|i| lib.items.get(i))
-            .find_map(|i| resolve(app, i, &i.thumb))
-            .ok_or(Fail::MISSING)?
+        lib.of_kind(id, s.kind).iter().filter_map(|i| lib.items.get(i)).find_map(|i| resolve(app, i, &i.thumb)).ok_or(Fail::MISSING)?
     };
     revalidated(req, load(app, source).await?)
 }
@@ -188,17 +184,15 @@ pub fn choices(app: &App, i: &Item, what: &str) -> Vec<crate::el::El> {
         let key = format!("/library/collections/{}/composite/{}?width=400&height=600", i.id, i.updated_at);
         crate::el::El::new("Photo").a("key", key.clone()).a("ratingKey", "default://").a("thumb", key).a("selected", current.is_empty())
     });
-    let listed = found
-        .into_iter()
-        .map(|u| {
-            let key = if u.starts_with("http") { crate::play::shown(&u) } else { format!("/library/metadata/{}/file?url={}", i.id, crate::util::url_encode(&u)) };
-            let provider = (!u.starts_with("upload://")).then(|| provider_of(&u));
-            crate::el::El::new(if folder == "themes" { "Track" } else { "Photo" })
-                .a("key", key.clone())
-                .a("ratingKey", u.clone())
-                .a("thumb", key)
-                .a("selected", u == current)
-                .opt("provider", provider)
-        });
+    let listed = found.into_iter().map(|u| {
+        let key = if u.starts_with("http") { crate::play::shown(&u) } else { format!("/library/metadata/{}/file?url={}", i.id, crate::util::url_encode(&u)) };
+        let provider = (!u.starts_with("upload://")).then(|| provider_of(&u));
+        crate::el::El::new(if folder == "themes" { "Track" } else { "Photo" })
+            .a("key", key.clone())
+            .a("ratingKey", u.clone())
+            .a("thumb", key)
+            .a("selected", u == current)
+            .opt("provider", provider)
+    });
     composite.into_iter().chain(listed).collect()
 }

@@ -109,11 +109,7 @@ fn directives(text: &str) -> impl Iterator<Item = (&str, Vec<(String, String)>)>
         let open = rest.find('(')?;
         let close = open + rest[open..].find(')')?;
         let name = rest[..open].trim_matches(|c: char| c == '+' || c.is_whitespace());
-        let args = rest[open + 1..close]
-            .split('&')
-            .filter_map(|p| p.split_once('='))
-            .map(|(k, v)| (k.trim().to_owned(), util::path_decode(v.trim())))
-            .collect();
+        let args = rest[open + 1..close].split('&').filter_map(|p| p.split_once('=')).map(|(k, v)| (k.trim().to_owned(), util::path_decode(v.trim()))).collect();
         rest = &rest[close + 1..];
         Some((name, args))
     })
@@ -151,11 +147,7 @@ impl Profile {
                     let more = codecs();
                     let matching = self.targets.iter_mut().filter(|t| t.media == media && t.context == context && (protocol.is_empty() || t.protocol == protocol));
                     for target in matching {
-                        for (have, new) in [
-                            (&mut target.codecs.video, &more.video),
-                            (&mut target.codecs.audio, &more.audio),
-                            (&mut target.codecs.subtitle, &more.subtitle),
-                        ] {
+                        for (have, new) in [(&mut target.codecs.video, &more.video), (&mut target.codecs.audio, &more.audio), (&mut target.codecs.subtitle, &more.subtitle)] {
                             let fresh: Vec<String> = new.iter().filter(|c| !have.contains(c)).cloned().collect();
                             have.extend(fresh);
                         }
@@ -199,11 +191,7 @@ impl Profile {
     }
 
     pub fn smallest(&self, scope: Scope, codec: &str, name: &str) -> Option<i64> {
-        self.limits
-            .iter()
-            .filter(|l| l.rule == Rule::AtMost && l.name == name && l.covers(scope, codec))
-            .filter_map(|l| l.value.parse().ok())
-            .min()
+        self.limits.iter().filter(|l| l.rule == Rule::AtMost && l.name == name && l.covers(scope, codec)).filter_map(|l| l.value.parse().ok()).min()
     }
 }
 

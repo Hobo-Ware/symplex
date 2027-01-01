@@ -139,7 +139,11 @@ fn wants(app: &Shared, config: &Config, now: i64) -> (Vec<Want>, Vec<Airing>) {
             continue;
         }
         tried.push(&g.airing);
-        if g.partial || g.status != Status::Complete { in_part.insert(g.airing.guid.as_str()) } else { recorded.insert(g.airing.guid.as_str()) };
+        if g.partial || g.status != Status::Complete {
+            in_part.insert(g.airing.guid.as_str())
+        } else {
+            recorded.insert(g.airing.guid.as_str())
+        };
     }
     for (rank, rule) in config.ranked().into_iter().enumerate() {
         let (before, after) = (padding(&rule.prefs, "start"), padding(&rule.prefs, "end"));
@@ -344,10 +348,7 @@ fn sources(app: &Shared, grab: &Grab) -> Vec<Source> {
     let config = app.tv.config.read();
     let listed = config.listed(app.tv.guide(app), None);
     let others = options(&listed, &grab.airing, &Map::new());
-    std::iter::once((grab.device, grab.channel.clone()))
-        .chain(others)
-        .filter_map(|(device, channel)| Source::of(config.device(device)?, &channel))
-        .collect()
+    std::iter::once((grab.device, grab.channel.clone())).chain(others).filter_map(|(device, channel)| Source::of(config.device(device)?, &channel)).collect()
 }
 
 /// The entry under `/activities` for one recording.

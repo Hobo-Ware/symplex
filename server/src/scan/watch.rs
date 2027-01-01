@@ -30,11 +30,9 @@ fn wanted_roots(app: &Shared) -> Vec<Root> {
         return Vec::new();
     }
     let music = app.prefs.flag("watchMusicSections");
-    let locations: Vec<(Id, String)> = app.store.lib.read().sections.iter().filter(|s| music || s.kind != kind::ARTIST).flat_map(|s| s.locations.iter().map(|l| (s.id, l.path.to_string()))).collect();
-    locations
-        .into_iter()
-        .filter_map(|(section, stored)| Some(Root { section, real: std::fs::canonicalize(app.real_path(&stored)).ok()?, stored }))
-        .collect()
+    let locations: Vec<(Id, String)> =
+        app.store.lib.read().sections.iter().filter(|s| music || s.kind != kind::ARTIST).flat_map(|s| s.locations.iter().map(|l| (s.id, l.path.to_string()))).collect();
+    locations.into_iter().filter_map(|(section, stored)| Some(Root { section, real: std::fs::canonicalize(app.real_path(&stored)).ok()?, stored })).collect()
 }
 
 /// The library and folder to read again for a change at `path`; no folder means all of it.

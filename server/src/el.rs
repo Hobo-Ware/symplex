@@ -297,10 +297,7 @@ mod tests {
 
     #[test]
     fn json_uses_real_types() {
-        assert_eq!(
-            sample().to_json(),
-            r#"{"MediaContainer":{"size":1,"allowSync":true,"Metadata":[{"title":"Amélie \"A\" & <b>","rating":8.0,"fps":24.0}],"Meta":{"x":1}}}"#
-        );
+        assert_eq!(sample().to_json(), r#"{"MediaContainer":{"size":1,"allowSync":true,"Metadata":[{"title":"Amélie \"A\" & <b>","rating":8.0,"fps":24.0}],"Meta":{"x":1}}}"#);
     }
 
     #[test]

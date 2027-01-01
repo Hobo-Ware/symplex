@@ -21,11 +21,7 @@ pub fn mappings(device: &Device) -> Vec<El> {
             let station = device.mapping.get(&c.identifier)?;
             let enabled = if device.disabled.contains(&c.identifier) { "0" } else { "1" };
             Some(
-                El::new("ChannelMapping")
-                    .a("channelKey", station.clone())
-                    .a("deviceIdentifier", c.identifier.clone())
-                    .a("enabled", enabled)
-                    .a("lineupIdentifier", station.clone()),
+                El::new("ChannelMapping").a("channelKey", station.clone()).a("deviceIdentifier", c.identifier.clone()).a("enabled", enabled).a("lineupIdentifier", station.clone()),
             )
         })
         .collect()

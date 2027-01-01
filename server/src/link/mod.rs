@@ -5,11 +5,11 @@ mod ids;
 pub mod trakt;
 mod webhooks;
 
-pub use trakt::disconnect as disconnect_trakt;
 use crate::app::{App, Shared};
 use crate::http::{R, Req};
 use crate::model::Id;
 use tokio::sync::broadcast;
+pub use trakt::disconnect as disconnect_trakt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Playing {

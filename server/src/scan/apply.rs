@@ -93,14 +93,7 @@ pub fn known_files(lib: &Library, section: Id) -> Known {
         for m in &item.media {
             for p in m.parts.iter().filter(|p| !p.file.is_empty()) {
                 let sidecars = p.streams.iter().filter_map(|s| s.url.strip_prefix("file://")).map(str::to_owned).collect();
-                known.entry(p.file.to_string()).or_default().push(Ref {
-                    item: id,
-                    part: p.id,
-                    size: p.size,
-                    stamp: p.updated_at,
-                    gone: p.deleted_at.is_some(),
-                    sidecars,
-                });
+                known.entry(p.file.to_string()).or_default().push(Ref { item: id, part: p.id, size: p.size, stamp: p.updated_at, gone: p.deleted_at.is_some(), sidecars });
             }
         }
     }
@@ -123,8 +116,7 @@ pub fn compare(known: &Known, section: &Section, walk: &Walk, scope: Option<&str
                 plan.fresh.push(Fresh { location: folder.location, dir: folder.stored(), rel: folder.rel.clone(), name: f.name.clone(), size: f.size, mtime: f.mtime });
                 continue;
             };
-            let mut sidecars: Vec<String> =
-                folder.files.iter().filter(|x| names::is_sidecar(stem, &x.name)).map(|x| folder.path_of(&x.name)).collect();
+            let mut sidecars: Vec<String> = folder.files.iter().filter(|x| names::is_sidecar(stem, &x.name)).map(|x| folder.path_of(&x.name)).collect();
             sidecars.sort();
             for r in refs {
                 if r.gone {
@@ -256,7 +248,7 @@ impl<'a> Builder<'a> {
     /// Lets waiting requests read the library during a long scan.
     fn breathe(&mut self) {
         self.steps += 1;
-        if self.steps % 100 == 0 {
+        if self.steps.is_multiple_of(100) {
             RwLockWriteGuard::bump(&mut self.lib);
         }
     }

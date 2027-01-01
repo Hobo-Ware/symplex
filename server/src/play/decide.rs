@@ -236,7 +236,7 @@ impl Facts<'_> {
 
     fn video_value(&self, name: &str) -> Option<String> {
         let video = self.video?;
-        let value = match name {
+        match name {
             "video.width" => Some(self.size().0.to_string()),
             "video.height" => Some(self.size().1.to_string()),
             "video.bitrate" => Some(video.bitrate.map_or(self.kbps(), |b| b / 1000).to_string()),
@@ -249,8 +249,7 @@ impl Facts<'_> {
             "video.colorTrc" => attr(video, "ma:colorTrc").map(str::to_owned),
             "video.anamorphic" => Some(attr(video, "ma:anamorphic").unwrap_or("0").to_owned()),
             _ => None,
-        };
-        value
+        }
     }
 
     fn audio_value(&self, name: &str) -> Option<String> {
@@ -511,7 +510,9 @@ fn subtitle_plan(facts: &Facts, wish: &Wish, container: &str, codecs: &Codecs) -
 
 fn conversion(facts: &Facts, wish: &Wish, profile: &Profile) -> Result<Conversion, String> {
     let media = facts.media_kind();
-    let target = profile.target(media, wish.protocol.name(), if wish.offline { "static" } else { "streaming" }).ok_or_else(|| format!("the client listed no target for the {} protocol", wish.protocol.name()))?;
+    let target = profile
+        .target(media, wish.protocol.name(), if wish.offline { "static" } else { "streaming" })
+        .ok_or_else(|| format!("the client listed no target for the {} protocol", wish.protocol.name()))?;
     let container = match target.container.as_str() {
         "" if wish.protocol == Protocol::Dash => "mp4",
         "" => "mpegts",

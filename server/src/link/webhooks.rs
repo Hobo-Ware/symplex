@@ -1,4 +1,4 @@
-use super::{Playing, Player, Signal};
+use super::{Player, Playing, Signal};
 use crate::app::{App, Shared};
 use crate::model::*;
 use crate::render::View;

@@ -41,11 +41,7 @@ impl Row {
     }
 
     fn set_flags(&mut self, req: &Req) {
-        for (name, slot) in [
-            ("promotedToRecommended", &mut self.recommended),
-            ("promotedToOwnHome", &mut self.own),
-            ("promotedToSharedHome", &mut self.shared),
-        ] {
+        for (name, slot) in [("promotedToRecommended", &mut self.recommended), ("promotedToOwnHome", &mut self.own), ("promotedToSharedHome", &mut self.shared)] {
             if req.get(name).is_some() {
                 *slot = req.flag(name);
             }

@@ -52,6 +52,13 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 [dev-dependencies]
 tempfile = "3"
 
+[lints.clippy]
+chunks_exact_to_as_chunks = "allow"
+explicit_counter_loop = "allow"
+match_overlapping_arm = "allow"
+collapsible_if = "allow"
+type_complexity = "allow"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

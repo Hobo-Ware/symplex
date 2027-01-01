@@ -124,10 +124,7 @@ impl App {
         self.tokens.write().by_hash.insert(hash.clone(), account);
         let (client, name) = (client.to_owned(), name.to_owned());
         self.store.db.run(move |t| {
-            t.execute(
-                "INSERT OR REPLACE INTO local_tokens VALUES (?1,?2,?3,?4,?5,?5)",
-                rusqlite::params![hash, account, client, name, util::now()],
-            )?;
+            t.execute("INSERT OR REPLACE INTO local_tokens VALUES (?1,?2,?3,?4,?5,?5)", rusqlite::params![hash, account, client, name, util::now()])?;
             Ok(())
         });
         token

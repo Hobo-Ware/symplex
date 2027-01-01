@@ -82,7 +82,18 @@ pub struct Article {
 pub async fn article(app: &App, language: &str, title: &str, fresh: bool) -> Result<Article, Offline> {
     let url = net::url(
         &format!("https://{language}.wikipedia.org/w/api.php"),
-        &[("action", "query"), ("format", "json"), ("prop", "extracts|pageimages"), ("exintro", "1"), ("explaintext", "1"), ("piprop", "thumbnail"), ("pithumbsize", "1000"), ("pilicense", "any"), ("redirects", "1"), ("titles", title)],
+        &[
+            ("action", "query"),
+            ("format", "json"),
+            ("prop", "extracts|pageimages"),
+            ("exintro", "1"),
+            ("explaintext", "1"),
+            ("piprop", "thumbnail"),
+            ("pithumbsize", "1000"),
+            ("pilicense", "any"),
+            ("redirects", "1"),
+            ("titles", title),
+        ],
     );
     let found = net::json(app, Get { fresh, ..Get::url(&url) }).await?.unwrap_or_default();
     let page = found["query"]["pages"].as_object().and_then(|p| p.values().next());
@@ -165,7 +176,7 @@ impl Provider for Wikidata {
                 }
                 found = find(app, &text, q.fresh).await?.into_iter().filter(|id| !found.contains(id)).collect();
             }
-            out.sort_by(|a, b| b.score.cmp(&a.score));
+            out.sort_by_key(|c| std::cmp::Reverse(c.score));
             Ok(out)
         })
     }
@@ -184,7 +195,8 @@ impl Provider for Wikidata {
             let countries = ids(&film, "P495", 3);
             let studios = ids(&film, "P272", 1);
             let ratings = ids(&film, "P1657", 1);
-            let mut wanted: Vec<String> = [&directors, &writers, &producers, &actors, &roles, &genres, &countries, &studios, &ratings].into_iter().flatten().filter(|s| !s.is_empty()).cloned().collect();
+            let mut wanted: Vec<String> =
+                [&directors, &writers, &producers, &actors, &roles, &genres, &countries, &studios, &ratings].into_iter().flatten().filter(|s| !s.is_empty()).cloned().collect();
             wanted.sort();
             wanted.dedup();
             let named = entities(app, &wanted, "labels", &q.language, q.fresh).await?;

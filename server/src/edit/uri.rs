@@ -57,9 +57,7 @@ pub fn expand(lib: &Library, account: Id, uri: &str, depth: u8) -> Vec<Id> {
         ["library", "metadata", ids, "children"] => known(ids).flat_map(inside).collect(),
         ["library", "metadata", ids, "allLeaves"] => known(ids).flat_map(|id| lib.leaves(id)).collect(),
         ["library", "collections", id] | ["library", "collections", id, "children" | "items"] => known(id).flat_map(inside).collect(),
-        ["playlists", id] | ["playlists", id, "items"] if depth == 0 => {
-            known(id).flat_map(|id| super::playlists::entries(lib, account, id)).map(|(_, item)| item).collect()
-        }
+        ["playlists", id] | ["playlists", id, "items"] if depth == 0 => known(id).flat_map(|id| super::playlists::entries(lib, account, id)).map(|(_, item)| item).collect(),
         ["library", "sections", section, "all"] => {
             let Some(section) = section.parse().ok().and_then(|s: Id| lib.section(s)) else { return Vec::new() };
             crate::api::select(lib, &request(account, &path, &query), section.id, section.kind)

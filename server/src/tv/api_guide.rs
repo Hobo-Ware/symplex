@@ -192,14 +192,7 @@ pub fn programme(provider: &str, a: &Airing, channel: Option<(usize, &Listed)>, 
         .a("addedAt", a.start)
         .a("onAir", on_air);
     el.add_list("Genre", a.genres.iter().map(|g| El::new("Genre").a("tag", g.clone())).collect());
-    let mut media = El::new("Media")
-        .a("id", a.id)
-        .a("beginsAt", a.start)
-        .a("endsAt", a.stop)
-        .a("duration", length)
-        .a("protocol", "livetv")
-        .a("onAir", on_air)
-        .a("premiere", false);
+    let mut media = El::new("Media").a("id", a.id).a("beginsAt", a.start).a("endsAt", a.stop).a("duration", length).a("protocol", "livetv").a("onAir", on_air).a("premiere", false);
     if let Some((number, l)) = channel {
         let title = l.title();
         media = media

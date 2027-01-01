@@ -17,7 +17,7 @@ fn text(v: &Value) -> String {
 }
 
 fn quoted(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', " ").replace('"', " "))
+    format!("\"{}\"", s.replace(['\\', '"'], " "))
 }
 
 fn valid_id(id: &str) -> bool {
@@ -108,7 +108,7 @@ impl Provider for MusicBrainz {
                     })
                 })
                 .collect();
-            out.sort_by(|a, b| b.score.cmp(&a.score));
+            out.sort_by_key(|c| std::cmp::Reverse(c.score));
             Ok(out)
         })
     }

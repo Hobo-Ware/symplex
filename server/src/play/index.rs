@@ -124,7 +124,11 @@ fn matroska(file: &mut File) -> Option<Vec<f64>> {
         };
         let content = at + header as u64;
         match kind {
-            id::SEEK_HEAD => places.extend(Elements(&piece(file, content, size)?).filter(|(id, _)| *id == id::SEEK).filter_map(|(_, seek)| Some((number_in(seek, id::SEEK_ID)?, number_in(seek, id::SEEK_POSITION)?)))),
+            id::SEEK_HEAD => places.extend(
+                Elements(&piece(file, content, size)?)
+                    .filter(|(id, _)| *id == id::SEEK)
+                    .filter_map(|(_, seek)| Some((number_in(seek, id::SEEK_ID)?, number_in(seek, id::SEEK_POSITION)?))),
+            ),
             id::INFO => info = Some(piece(file, content, size)?),
             id::TRACKS => tracks = Some(piece(file, content, size)?),
             id::CUES => cues = Some(piece(file, content, size)?),
@@ -140,7 +144,8 @@ fn matroska(file: &mut File) -> Option<Vec<f64>> {
     let tracks = tracks.or_else(|| elsewhere(id::TRACKS))?;
     let cues = cues.or_else(|| elsewhere(id::CUES))?;
     let scale = info.or_else(|| elsewhere(id::INFO)).and_then(|i| number_in(&i, id::TIMESTAMP_SCALE)).unwrap_or(1_000_000) as f64 / 1e9;
-    let video = Elements(&tracks).filter(|(id, _)| *id == id::TRACK_ENTRY).find(|(_, t)| number_in(t, id::TRACK_TYPE) == Some(1)).and_then(|(_, t)| number_in(t, id::TRACK_NUMBER))?;
+    let video =
+        Elements(&tracks).filter(|(id, _)| *id == id::TRACK_ENTRY).find(|(_, t)| number_in(t, id::TRACK_TYPE) == Some(1)).and_then(|(_, t)| number_in(t, id::TRACK_NUMBER))?;
     let points = Elements(&cues).filter(|(id, _)| *id == id::CUE_POINT);
     let of_video = points.filter(|(_, p)| Elements(p).any(|(id, place)| id == id::CUE_POSITIONS && number_in(place, id::CUE_TRACK) == Some(video)));
     Some(of_video.filter_map(|(_, p)| number_in(p, id::CUE_TIME)).map(|t| t as f64 * scale).collect())
