@@ -49,7 +49,7 @@ Works with HDHomeRun tuners and with channel lists (M3U, over HTTP, RTSP or UDP)
 
 ## DLNA
 
-Off until you switch it on under Settings, Network. DLNA has no sign-in: everyone on your network can then see and play what it shares. That is every library, unless you list library numbers in `SymPlexDlnaLibraries`. It uses port 32469 (`--dlna-port` changes it) and finds televisions with multicast, which does not pass Docker's default network. In Docker, run the container with `--network host`.
+Off until you switch it on under Settings, Network. DLNA has no sign-in: everyone on your network can then see and play what it shares. That is every library, unless you list libraries in `SymPlexDlnaLibraries`. It uses port 32469 (`--dlna-port` changes it) and finds televisions with multicast, which does not pass Docker's default network. In Docker, run the container with `--network host`.
 
 ## HTTPS
 
@@ -64,5 +64,5 @@ They live in `Preferences.xml` next to Plex's own and are all optional.
 | `SymPlexTmdbToken` | Your TMDB API key or read access token, asked after Trakt |
 | `SymPlexTraktClientId` | Client ID of your Trakt app: turns on Trakt for details and pictures, and lets people connect their accounts |
 | `SymPlexTraktClientSecret` | Only for older Trakt apps that have a secret |
-| `SymPlexDlnaLibraries` | Numbers of the libraries DLNA shares, with commas between them. Empty means all |
+| `SymPlexDlnaLibraries` | Numbers or names of the libraries DLNA shares, with commas between them. Empty means all |
 | `SymPlexWebhooks` | Addresses that receive webhooks |
