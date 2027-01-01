@@ -56,6 +56,7 @@ pub fn is_socket(path: &str) -> bool {
 }
 
 pub(crate) use command::{Resize, live_video};
+pub(crate) use decide::survives_copying;
 pub use events::upgrade;
 pub(crate) use files::{Range, content_type, parse_range};
 pub(crate) use hardware::{Accel, detect as detect_accel};

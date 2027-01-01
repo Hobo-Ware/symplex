@@ -440,6 +440,11 @@ fn video_plan(facts: &Facts, wish: &Wish, profile: &Profile, codecs: &Codecs, co
 
 const ENCODERS: &[(&str, i64, i64)] = &[("aac", 6, 80), ("ac3", 6, 96), ("eac3", 6, 80), ("mp3", 2, 96), ("opus", 6, 64), ("flac", 8, 500)];
 
+/// AAC in a transport stream carries its setup in every packet. Other containers need it up front, and ffmpeg ends a copy at the first damaged packet.
+pub fn survives_copying(container: &str, codec: &str) -> bool {
+    !(codec == "aac" && container == "mpegts")
+}
+
 fn audio_plan(facts: &Facts, wish: &Wish, profile: &Profile, codecs: &Codecs, container: &str) -> Option<AudioPlan> {
     let audio = facts.audio?;
     let scope = audio_scope(facts);
@@ -465,6 +470,7 @@ fn audio_plan(facts: &Facts, wish: &Wish, profile: &Profile, codecs: &Codecs, co
         && !crowded
         && contains(&codecs.audio, &source_codec)
         && holds(container, &source_codec)
+        && survives_copying(&facts.source.media.container, &source_codec)
         && fits(wish.channels)
         && fits(profile.smallest(scope, &source_codec, "audio.channels"))
         && facts.broken_limit(profile, scope, &source_codec).is_none()

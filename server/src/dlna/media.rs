@@ -248,7 +248,9 @@ async fn arguments(app: &Shared, file: &File, path: &Path, from: f64, work: &Pat
         args.extend(video);
     }
     // After a seek, copied sound would begin at the keyframe before the picture does.
-    if matches!(file.audio_codec.as_str(), "ac3" | "aac" | "mp3") && (copied || from == 0.0) {
+    let broadcast = path.extension().is_some_and(|e| ["ts", "m2ts", "mts"].iter().any(|ts| e.eq_ignore_ascii_case(ts)));
+    let sturdy = crate::play::survives_copying(if broadcast { "mpegts" } else { "" }, &file.audio_codec);
+    if sturdy && matches!(file.audio_codec.as_str(), "ac3" | "aac" | "mp3") && (copied || from == 0.0) {
         add(&mut args, &["-c:a", "copy"]);
     } else {
         add(&mut args, &["-c:a", "ac3", "-b:a", "192k", "-ac", "2"]);
