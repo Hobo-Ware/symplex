@@ -239,4 +239,18 @@ mod tests {
         let v = disposition("A \"B\" (2008).mp4").unwrap();
         assert_eq!(v.to_str().unwrap(), "attachment; filename=\"A _B_ (2008).mp4\"; filename*=UTF-8''A%20%22B%22%20%282008%29%2Emp4");
     }
+
+    #[test]
+    fn damaged_range_headers_stay_inside_the_file() {
+        for seed in ["bytes=0-499", "bytes=-500", "bytes=500-", "bytes=0-0,2-3", "bytes=18446744073709551615-18446744073709551615"] {
+            for data in crate::util::mangled(seed.as_bytes(), 600) {
+                let header = String::from_utf8_lossy(&data);
+                for length in [0, 1, 1000, u64::MAX] {
+                    if let Range::Span(from, to) = parse_range(&header, length) {
+                        assert!(from <= to && to < length, "{header:?} of {length} gave {from}-{to}");
+                    }
+                }
+            }
+        }
+    }
 }

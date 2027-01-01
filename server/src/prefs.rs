@@ -173,4 +173,12 @@ mod tests {
         assert_eq!(again.get("FriendlyName"), "Attic \"1\"");
         assert!(!again.flag("GdmEnabled"));
     }
+
+    #[test]
+    fn damaged_settings_never_panic() {
+        let seed = br#"<?xml version="1.0" encoding="utf-8"?><Preferences FriendlyName="Den &amp; more" OnDeckWindow="16" X="&#x41;"/>"#;
+        for data in crate::util::mangled(seed, 3000) {
+            parse(&String::from_utf8_lossy(&data));
+        }
+    }
 }

@@ -105,6 +105,43 @@ pub fn slugify(title: &str) -> String {
     words(title).join("-")
 }
 
+/// Seeded damage, for tests that feed parsers what they were never meant to read. The same rounds come out every run.
+#[cfg(test)]
+pub fn mangled(seed: &[u8], rounds: usize) -> impl Iterator<Item = Vec<u8>> + '_ {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut below = move |limit: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % limit.max(1) as u64) as usize
+    };
+    (0..rounds).map(move |_| {
+        let mut data = seed.to_vec();
+        for _ in 0..1 + below(8) {
+            if data.is_empty() {
+                data.push(below(256) as u8);
+            }
+            let at = below(data.len());
+            let run = (1 + below(16)).min(data.len() - at);
+            match below(8) {
+                0 => data[at] ^= 1 << below(8),
+                1 => data[at] = below(256) as u8,
+                2 => data[at..at + run].fill(0xff),
+                3 => data[at..at + run].fill(0),
+                4 => data.truncate(at),
+                5 => drop(data.drain(at..at + run)),
+                6 => {
+                    let copy = data[at..at + run].repeat(1 + below(64));
+                    let to = below(data.len());
+                    drop(data.splice(to..to, copy));
+                }
+                _ => data[at] = b"<>\"'&#,:;=-+{}[]\n\r \0/\\."[below(22)],
+            }
+        }
+        data
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

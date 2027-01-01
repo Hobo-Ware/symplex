@@ -587,4 +587,13 @@ mod tests {
         assert_eq!(parse_when("-30d", 100 * 86400), Some((70 * 86400) as f64 + 0.5));
         assert_eq!(parse_when("1970-01-02", 0), Some(86400.0));
     }
+
+    #[test]
+    fn damaged_filter_text_never_panics() {
+        let seed = b"type=1&push=1&title=a,b&or=1&year>>=2000&pop=1&addedAt<<=-2w&sort=titleSort:desc&limit=5&group=title&unwatched=1&X=%e2%82%ac";
+        for data in crate::util::mangled(seed, 3000) {
+            let query = crate::http::parse_query(&String::from_utf8_lossy(&data));
+            Filter::parse(&query);
+        }
+    }
 }

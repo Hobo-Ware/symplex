@@ -65,3 +65,27 @@ fn open(path: &Path, password: &str) -> Result<TlsAcceptor, Box<dyn std::error::
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(TlsAcceptor::from(Arc::new(config)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A throwaway certificate and key, made on the spot so that none is kept in the repository.
+    fn made_up(folder: &Path) -> Option<Vec<u8>> {
+        let openssl = |args: &str| std::process::Command::new("openssl").args(args.split(' ')).current_dir(folder).output().is_ok_and(|o| o.status.success());
+        let made = openssl("req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout key.pem -out cert.pem -days 1 -subj /CN=test")
+            && openssl("pkcs12 -export -inkey key.pem -in cert.pem -out store.p12 -passout pass:secret");
+        made.then(|| std::fs::read(folder.join("store.p12")).ok()).flatten()
+    }
+
+    #[test]
+    fn damaged_certificate_files_never_panic() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("damaged.p12");
+        let seed = made_up(folder.path()).unwrap_or_else(|| b"\x30\x82\x04\x00\x02\x01\x03\x30\x82\x03\x00".repeat(20));
+        for data in crate::util::mangled(&seed, 300) {
+            std::fs::write(&file, data).unwrap();
+            let _ = open(&file, "secret");
+        }
+    }
+}

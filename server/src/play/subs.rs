@@ -240,4 +240,21 @@ mod tests {
         assert_eq!(decode(&encode("é€", "utf-16").0), "é€");
         assert_eq!(encode("é€", "latin1").0, b"\xe9?");
     }
+
+    #[test]
+    fn damaged_subtitles_never_panic_and_convert() {
+        let srt = "1\n00:00:01,000 --> 00:00:02,000\n<i>One</i>\n\n2\n00:00:03,000 --> 00:00:04,000\nTwo\n";
+        let vtt = "WEBVTT\n\nSTYLE\n::cue {}\n\nid\n00:01.000 --> 00:02.000 align:start\n<v Bob>Hi &amp; bye\n";
+        let ass = "[Script Info]\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,D,,0,0,0,,{\\b1}One\\NTwo\n";
+        let wide: Vec<u8> = [0xff, 0xfe].into_iter().chain(srt.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        for seed in [srt.as_bytes(), vtt.as_bytes(), ass.as_bytes(), &wide] {
+            for data in crate::util::mangled(seed, 800) {
+                let mut cues = parse(&decode(&data));
+                shift(&mut cues, -1500);
+                for format in [Format::Srt, Format::Vtt, Format::Ass] {
+                    write(&cues, format);
+                }
+            }
+        }
+    }
 }

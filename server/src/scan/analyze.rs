@@ -219,4 +219,19 @@ mod tests {
         std::fs::write(file.path(), crc(header(64))).unwrap();
         assert!(!oversized(file.path()));
     }
+
+    #[test]
+    fn damaged_pictures_never_panic_when_sized() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        for format in [image::ImageFormat::Png, image::ImageFormat::Jpeg, image::ImageFormat::Gif, image::ImageFormat::WebP, image::ImageFormat::Bmp, image::ImageFormat::Tiff] {
+            let mut seed = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(8, 8).write_to(&mut seed, format).unwrap();
+            for data in crate::util::mangled(seed.get_ref(), 200) {
+                std::fs::write(file.path(), data).unwrap();
+                if !oversized(file.path()) {
+                    let _ = image::ImageReader::open(file.path()).unwrap().with_guessed_format().unwrap().decode();
+                }
+            }
+        }
+    }
 }

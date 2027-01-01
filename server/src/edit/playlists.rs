@@ -518,4 +518,12 @@ mod tests {
         assert_eq!(uri::address(&stored).unwrap().1, "type=1&year%3E%3E=2007");
         assert!(library_form("/library/metadata/1").is_err());
     }
+
+    #[test]
+    fn damaged_m3u_files_never_panic() {
+        let seed = "\u{feff}#EXTM3U\n#EXTINF:1,x\n../Music/a.mp3\nfile:///data/c%20d.mp3\nsub\\e.mp3\n";
+        for data in crate::util::mangled(seed.as_bytes(), 3000) {
+            m3u_paths(&String::from_utf8_lossy(&data), "/data/lists");
+        }
+    }
 }

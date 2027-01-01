@@ -366,4 +366,17 @@ mod tests {
         assert!(read("<tv><channel id=\"a\">".as_bytes(), none).is_err());
         assert!(read("".as_bytes(), none).is_err());
     }
+
+    #[test]
+    fn damaged_guides_never_panic() {
+        let seed = br#"<?xml version="1.0"?><!DOCTYPE tv SYSTEM "xmltv.dtd"><tv><channel id="a.tv"><display-name>A &amp; B</display-name><icon src="i.png"/></channel>
+            <programme start="19700101000100 +0000" stop="19700101003000 +0000" channel="a.tv"><title>Caf&#233; <![CDATA[<Live>]]></title>
+            <episode-num system="onscreen">S01E02</episode-num><rating><value>PG</value></rating><previously-shown/></programme></tv>"#;
+        for data in crate::util::mangled(seed, 3000) {
+            let _ = read(data.as_slice(), |_| Ok(()));
+        }
+        for data in crate::util::mangled(b"20261231180000 +0100", 3000) {
+            time(&String::from_utf8_lossy(&data));
+        }
+    }
 }

@@ -235,4 +235,12 @@ mod tests {
         assert_eq!(normalise("/srv/tv.m3u"), "/srv/tv.m3u");
         assert!(may_stream("HTTP://a/b") && !may_stream("file:///x") && !may_stream("concat:a|b"));
     }
+
+    #[test]
+    fn damaged_channel_lists_never_panic() {
+        let seed = b"#EXTM3U\n#EXTINF:-1 tvg-id=\"a\" tvg-chno=\"5\" tvg-logo=\"http://h/l.png\" group-title=\"a,b\",News HD\nhttp://h/1.ts\n#EXTINF:-1,x\nudp://239.0.0.1:1\n";
+        for data in crate::util::mangled(seed, 3000) {
+            playlist(&String::from_utf8_lossy(&data));
+        }
+    }
 }
