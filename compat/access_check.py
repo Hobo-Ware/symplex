@@ -194,6 +194,21 @@ def main():
         finally:
             server.terminate()
             server.wait(10)
+
+    with tempfile.TemporaryDirectory() as data:
+        server = start(data)
+        try:
+            owner = ask("POST", "/symplex/setup", body={"name": "Ann", "password": "longenough"})[1]["token"]
+            made = [ask("POST", "/symplex/users", owner, {"name": name, "password": "kimkimkim", "sections": []})[1] for name in ("Kim", "Lee")]
+            people = ask("GET", "/symplex/users", owner)
+            check("people added to a brand-new server get numbers of their own", people[0] == 200 and len({p["id"] for p in people[1]["users"]}) == 3, (made, people))
+            signed_in = ask("POST", "/symplex/sign-in", body={"name": "Ann", "password": "longenough"})
+            check("its owner can still sign in", signed_in[0] == 200, signed_in)
+            kim = ask("POST", "/symplex/sign-in", body={"name": "Kim", "password": "kimkimkim"})[1]["token"]
+            check("and nobody else manages it", ask("GET", "/symplex/users", owner)[0] == 200 and ask("GET", "/symplex/users", kim)[0] == 403)
+        finally:
+            server.terminate()
+            server.wait(10)
     print(f"{len(failed)} failed")
     raise SystemExit(bool(failed))
 
