@@ -1,4 +1,4 @@
-//! Fetching pictures named by address, without letting that reach anything on the local network.
+//! Fetching pictures named by address, without letting that reach anything on the local network but the TV guide's own server.
 
 use super::photo;
 use crate::app::{App, Shared};
@@ -83,12 +83,12 @@ pub fn size_limit(app: &App) -> usize {
 }
 
 /// Connects only to the public address that was checked, so a name cannot change its answer in between.
-async fn request(url: &Url) -> Result<reqwest::Response, Fail> {
+async fn request(app: &Shared, url: &Url) -> Result<reqwest::Response, Fail> {
     let name = url.host_str().ok_or(Fail::MISSING)?;
     let bare = name.trim_matches(['[', ']']);
     let port = url.port_or_known_default().ok_or(Fail::MISSING)?;
     let found: Vec<SocketAddr> = tokio::net::lookup_host((bare, port)).await.map_err(|_| Fail::MISSING)?.collect();
-    if found.is_empty() || !found.iter().all(|a| is_public(a.ip())) {
+    if found.is_empty() || !found.iter().all(|a| is_public(a.ip())) && !crate::tv::is_guide_server(app, url).await {
         return Err(Fail::MISSING);
     }
     let client = reqwest::Client::builder()
@@ -107,14 +107,14 @@ pub async fn fetch(app: &Shared, url: Url) -> Result<Bytes, Fail> {
         return Ok(found.into());
     }
     let mut url = url;
-    let mut reply = request(&url).await?;
+    let mut reply = request(app, &url).await?;
     for _ in 0..REDIRECTS {
         if !reply.status().is_redirection() {
             break;
         }
         let next = reply.headers().get(http::header::LOCATION).and_then(|l| l.to_str().ok()).and_then(|l| url.join(l).ok());
         url = next.filter(|u| matches!(u.scheme(), "http" | "https")).ok_or(Fail::MISSING)?;
-        reply = request(&url).await?;
+        reply = request(app, &url).await?;
     }
     let picture = reply.headers().get(http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("image/"));
     if !reply.status().is_success() || !picture {

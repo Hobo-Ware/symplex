@@ -63,6 +63,18 @@ async fn ready(app: &Shared) {
     app.tv.loaded.get_or_init(|| async { *app.tv.config.write() = config::load(app).await }).await;
 }
 
+/// Whether an address belongs to a guide or tuner the owner added. Those serve logos and stills, often from the home network.
+pub async fn is_guide_server(app: &Shared, url: &reqwest::Url) -> bool {
+    ready(app).await;
+    let config = app.tv.config.read();
+    let guides = config.dvrs.iter().flat_map(|d| &d.lineups).filter_map(|l| Some(config::lineup_parts(l)?.0));
+    guides.chain(config.devices.iter().map(|d| d.uri.clone())).filter_map(|known| reqwest::Url::parse(&known).ok()).any(|known| is_same_server(&known, url))
+}
+
+fn is_same_server(a: &reqwest::Url, b: &reqwest::Url) -> bool {
+    matches!(b.scheme(), "http" | "https") && a.origin() == b.origin()
+}
+
 /// Runs the recorder and keeps the guide fresh.
 pub fn start(app: &Shared) {
     let app = app.clone();
@@ -231,4 +243,18 @@ fn bracketed(req: &Req, name: &str) -> config::Map {
 /// Every query value that is not addressed to the server itself.
 fn plain_values(req: &Req) -> config::Map {
     req.query.iter().filter(|(k, _)| !k.starts_with("X-Plex-") && k != "Accept").cloned().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_guides_own_server_counts() {
+        let same = |a: &str, b: &str| is_same_server(&a.parse().unwrap(), &b.parse().unwrap());
+        assert!(same("http://10.0.0.5:8080/guide.xml", "http://10.0.0.5:8080/logos/1.png"));
+        assert!(!same("http://10.0.0.5:8080/guide.xml", "http://10.0.0.5/admin"));
+        assert!(!same("http://10.0.0.5:8080/guide.xml", "http://10.0.0.6:8080/a.png"));
+        assert!(!same("file:///guide.xml", "file:///etc/passwd"));
+    }
 }

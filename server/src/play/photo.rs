@@ -365,7 +365,12 @@ async fn own_picture(app: &Shared, req: &Req, address: &str) -> Result<Bytes, Fa
 pub async fn transcode(app: &Shared, req: &Req) -> R {
     let address = req.get("url").filter(|u| !u.is_empty()).ok_or(Fail::BAD)?;
     let recipe = recipe(|name| req.get(name)).ok_or(Fail::BAD)?;
-    let source = match remote::classify(address, req.headers.get(header::HOST).and_then(|h| h.to_str().ok())).ok_or(Fail::MISSING)? {
+    let host = req.headers.get(header::HOST).and_then(|h| h.to_str().ok());
+    let guide = match reqwest::Url::parse(address) {
+        Ok(url) if crate::tv::is_guide_server(app, &url).await => Some(remote::Address::Elsewhere(url)),
+        _ => None,
+    };
+    let source = match guide.or_else(|| remote::classify(address, host)).ok_or(Fail::MISSING)? {
         remote::Address::Own(path) => own_picture(app, req, &path).await?,
         remote::Address::Elsewhere(url) => remote::fetch(app, url).await?,
     };
