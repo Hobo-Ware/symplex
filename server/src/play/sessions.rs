@@ -21,7 +21,7 @@ const FORGOTTEN: Duration = Duration::from_secs(300);
 const RESUME_FROM: i64 = 60_000;
 /// Percent of a video that counts as watched when the setting is unset.
 const WATCHED_PERCENT: i64 = 90;
-const TERMINATED: i64 = 2006;
+pub const TERMINATED: i64 = 2006;
 const MOST_PLAYERS: usize = 256;
 
 /// What earlier reports of one playback have shown.
@@ -76,14 +76,14 @@ fn watched_at(kind: u8, duration: i64, percent: i64) -> i64 {
 }
 
 #[derive(Clone)]
-struct Player {
+pub struct Player {
     address: IpAddr,
     identifier: String,
     fields: Vec<(&'static str, String)>,
 }
 
 impl Player {
-    fn of(req: &Req) -> Player {
+    pub fn of(req: &Req) -> Player {
         let header = |name: &str| req.plex(name).unwrap_or_default();
         let platform = header("Platform");
         let profile = match header("Client-Profile-Name") {
@@ -422,19 +422,23 @@ fn entry(app: &Shared, playing: &Playing) -> Option<El> {
         None => flag_selected(&mut video),
     }
     let name = lib.accounts.iter().find(|a| a.id == playing.account).map(|a| a.name.to_string()).unwrap_or_default();
-    let user = El::new("User").a("id", playing.account.to_string()).non_empty("title", &name);
-    let mut player = El::new("Player").a("address", playing.player.address.to_string()).a("machineIdentifier", playing.player.identifier.clone());
-    for (field, value) in &playing.player.fields {
-        player = player.a(field, value.clone());
-    }
-    let local = playing.player.local();
-    let player = player.a("state", playing.state).a("local", local).a("relayed", false).a("secure", false).a("userID", i64::from(playing.account));
-    let session = El::new("Session").a("id", playing.id.clone()).a("bandwidth", kbps).a("location", if local { "lan" } else { "wan" });
-    let mut video = video.json_object("User", user).json_object("Player", player).json_object("Session", session);
+    let mut video = watched_by(video, (playing.account, &name), &playing.player, playing.state, &playing.id, kbps);
     if let Some(found) = conversion {
         video = video.json_object("TranscodeSession", notify::describe(&found));
     }
     Some(video)
+}
+
+pub fn watched_by(video: El, (account, name): (Id, &str), player: &Player, state: &str, session: &str, kbps: i64) -> El {
+    let user = El::new("User").a("id", account.to_string()).non_empty("title", name);
+    let local = player.local();
+    let mut on = El::new("Player").a("address", player.address.to_string()).a("machineIdentifier", player.identifier.clone());
+    for (field, value) in &player.fields {
+        on = on.a(field, value.clone());
+    }
+    let on = on.a("state", state.to_owned()).a("local", local).a("relayed", false).a("secure", false).a("userID", i64::from(account));
+    let session = El::new("Session").a("id", session.to_owned()).a("bandwidth", kbps).a("location", if local { "lan" } else { "wan" });
+    video.json_object("User", user).json_object("Player", on).json_object("Session", session)
 }
 
 fn owner_only(req: &Req) -> Result<(), Fail> {
@@ -443,7 +447,8 @@ fn owner_only(req: &Req) -> Result<(), Fail> {
 
 pub fn status(app: &Shared, req: &Req) -> R {
     owner_only(req)?;
-    let entries: Vec<El> = app.play.sessions.current().iter().filter_map(|p| entry(app, p)).collect();
+    let mut entries: Vec<El> = app.play.sessions.current().iter().filter_map(|p| entry(app, p)).collect();
+    entries.extend(crate::tv::watching(app));
     if entries.is_empty() {
         return req.reply(El::container().a("size", 0));
     }
@@ -454,6 +459,9 @@ pub fn terminate(app: &Shared, req: &Req) -> R {
     let id = req.get("sessionId").filter(|s| !s.is_empty()).ok_or(Fail::BAD)?;
     owner_only(req)?;
     let reason = req.get("reason").filter(|r| !r.is_empty()).unwrap_or("The server owner stopped this playback.");
+    if crate::tv::stop_watching(app, id, reason) {
+        return empty();
+    }
     let playing = app.play.sessions.end(id, reason).ok_or(Fail::MISSING)?;
     let conversion = conversion(app, &playing);
     announce(app, &playing, "stopped", conversion.as_ref());

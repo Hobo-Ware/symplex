@@ -8,6 +8,7 @@ use super::{number, ready};
 use crate::app::Shared;
 use crate::el::El;
 use crate::http::{Fail, R, Req, bytes_reply, empty};
+use crate::play::{Player, TERMINATED, watched_by};
 use crate::util;
 use http::{Method, StatusCode};
 use std::sync::Arc;
@@ -115,7 +116,7 @@ pub async fn tune(app: &Shared, req: &Req, dvr: &str, channel: &str) -> R {
         (about, sources)
     };
     let viewer = viewer_name(req);
-    match live::tune(app, &sources, about, &viewer, req.user.id).await {
+    match live::tune(app, &sources, about, &viewer, req.user.id, &Player::of(req)).await {
         Ok((live, viewer)) => {
             let el = El::container().a("status", 0).a("message", "");
             req.list(el, "Metadata", vec![session_el(&live, Some(&viewer))])
@@ -160,6 +161,18 @@ async fn file(req: &Req, live: &Live, name: &str) -> R {
     }
     let data = tokio::fs::read(live.file(name)).await.map_err(|_| Fail::MISSING)?;
     Ok(bytes_reply(StatusCode::OK, "video/MP2T", data))
+}
+
+pub fn watching(app: &Shared) -> Vec<El> {
+    let names: std::collections::HashMap<_, _> = app.store.lib.read().accounts.iter().map(|a| (a.id, a.name.to_string())).collect();
+    let entries = live::all(app).into_iter().flat_map(|live| {
+        let kbps = if let Stage::Ready(info) = live.stage() { info.kbps() } else { 0 };
+        live.viewers(|v| {
+            let name = names.get(&v.account).map_or("", String::as_str);
+            watched_by(session_el(&live, None), (v.account, name), &v.player, v.state, &v.id, kbps).a("sessionKey", v.number.to_string())
+        })
+    });
+    entries.collect()
 }
 
 pub async fn sessions(app: &Shared, req: &Req, path: &[&str]) -> R {
@@ -261,7 +274,7 @@ pub async fn universal(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         match path {
             ["decision"] => decision(req, &live),
             ["start.m3u8"] => {
-                live::adopt(&live, &viewer_name(req), req.user.id, &session);
+                live::adopt(&live, &viewer_name(req), req.user.id, &Player::of(req), &session);
                 master(req, &live, &session)
             }
             _ => Err(Fail::BAD),
@@ -271,15 +284,17 @@ pub async fn universal(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
 
 /// Playback reports keep a viewer's channel open, and `stopped` gives the tuner back. Reports about anything else are left alone.
 pub fn timeline(app: &Shared, req: &Req) -> Option<R> {
-    let id = ["key", "ratingKey"].iter().filter_map(|k| req.get(k)).find_map(|v| {
-        let id = v.strip_prefix(SESSION_PATH).unwrap_or(v).split('/').next()?;
-        live::get(app, id).map(|l| l.id.clone())
-    })?;
     let name = viewer_name(req);
+    let named = || ["key", "ratingKey"].iter().filter_map(|k| req.get(k)).filter_map(|v| v.strip_prefix(SESSION_PATH).unwrap_or(v).split('/').next());
+    if let Some(reason) = named().find_map(|id| live::dismissal(app, id, &name, req.user.id)) {
+        return Some(req.reply(El::container().a("size", 0).a("terminationCode", TERMINATED).a("terminationText", reason)));
+    }
+    let id = named().find_map(|id| live::get(app, id).map(|l| l.id.clone()))?;
     if req.get("state") == Some("stopped") {
         live::leave(app, &name, req.user.id, None);
     } else if let Some(live) = live::get(app, &id) {
         live.touch(&name, req.user.id, false);
+        live.report(&name, req.user.id, if req.get("state") == Some("paused") { "paused" } else { "playing" });
     }
     Some(req.reply(El::container().a("size", 0)))
 }

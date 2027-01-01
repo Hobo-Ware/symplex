@@ -75,6 +75,16 @@ fn is_same_server(a: &reqwest::Url, b: &reqwest::Url) -> bool {
     matches!(b.scheme(), "http" | "https") && a.origin() == b.origin()
 }
 
+/// Everyone watching a channel, as entries of `/status/sessions`.
+pub fn watching(app: &Shared) -> Vec<El> {
+    api_watch::watching(app)
+}
+
+/// Ends one person's live playback. False when the session is not one of these.
+pub fn stop_watching(app: &Shared, session: &str, reason: &str) -> bool {
+    live::dismiss(app, session, reason)
+}
+
 /// Runs the recorder and keeps the guide fresh.
 pub fn start(app: &Shared) {
     let app = app.clone();

@@ -4,18 +4,21 @@ use super::guide::Airing;
 use super::stream::{self, Feed, Lease, Purpose, Source};
 use crate::app::Shared;
 use crate::model::Id;
-use crate::play::{Accel, FFMPEG, FFPROBE};
+use crate::play::{Accel, FFMPEG, FFPROBE, Player};
+use crate::util;
 use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{broadcast, watch};
 use tokio::task::AbortHandle;
 
+const MOST_DISMISSED: usize = 32;
 /// Players reload a live playlist every few seconds, paused or not, so one this quiet has left.
 const IDLE_VIEWER: Duration = Duration::from_secs(45);
 const SEGMENT_SECONDS: u32 = 2;
@@ -64,9 +67,17 @@ pub enum Stage {
     Over(String),
 }
 
-struct Viewer {
+/// Films count up from one, so live playbacks start far above them.
+static NEXT_NUMBER: AtomicU32 = AtomicU32::new(1_000_000);
+
+pub struct Viewer {
+    /// What `/status/sessions` calls this playback.
+    pub id: String,
+    pub number: u32,
     name: String,
-    account: Id,
+    pub account: Id,
+    pub player: Player,
+    pub state: &'static str,
     seen: Instant,
     /// Conversion session names a client uses for this channel.
     sessions: Vec<String>,
@@ -102,23 +113,23 @@ impl Live {
         self.viewers.lock().iter().map(|v| v.account).collect()
     }
 
-    fn watch(&self, name: &str, account: Id) -> bool {
+    fn watch(&self, name: &str, account: Id, player: &Player) -> bool {
         let mut viewers = self.viewers.lock();
         match viewers.iter_mut().find(|v| v.name == name) {
             Some(v) if v.account != account => return false,
             Some(v) => v.seen = Instant::now(),
-            None => viewers.push(Viewer { name: name.to_owned(), account, seen: Instant::now(), sessions: Vec::new() }),
+            None => viewers.push(Viewer { id: util::random_token(16), number: NEXT_NUMBER.fetch_add(1, Ordering::Relaxed), name: name.to_owned(), account, player: player.clone(), state: "playing", seen: Instant::now(), sessions: Vec::new() }),
         }
         true
     }
 
     /// Adds a viewer and gives the name it goes by here. Names come from clients, so two accounts may send the same.
-    fn join(&self, name: &str, account: Id) -> String {
-        if self.watch(name, account) {
+    fn join(&self, name: &str, account: Id, player: &Player) -> String {
+        if self.watch(name, account, player) {
             return name.to_owned();
         }
         let own = format!("{name}-{account}");
-        self.watch(&own, account);
+        self.watch(&own, account, player);
         own
     }
 
@@ -129,14 +140,33 @@ impl Live {
         found.map(|v| v.seen = Instant::now()).is_some()
     }
 
+    pub fn report(&self, name: &str, account: Id, state: &'static str) {
+        if let Some(v) = self.viewers.lock().iter_mut().find(|v| v.name == name && v.account == account) {
+            v.state = state;
+        }
+    }
+
+    pub fn viewers<T>(&self, show: impl FnMut(&Viewer) -> T) -> Vec<T> {
+        self.viewers.lock().iter().map(show).collect()
+    }
+
     pub fn file(&self, name: &str) -> PathBuf {
         self.dir.join(name)
     }
 }
 
+/// Someone the owner stopped, kept so that their player can be told why.
+struct Dismissed {
+    live: String,
+    name: String,
+    account: Id,
+    reason: String,
+}
+
 #[derive(Default)]
 pub struct Lives {
     all: Mutex<Vec<Arc<Live>>>,
+    dismissed: Mutex<VecDeque<Dismissed>>,
     reaper: Once,
 }
 
@@ -160,8 +190,8 @@ pub fn by_session(app: &Shared, session: &str) -> Option<Arc<Live>> {
 }
 
 /// Ties a client's conversion session name to its view of a channel.
-pub fn adopt(live: &Live, viewer: &str, account: Id, session: &str) {
-    let viewer = live.join(viewer, account);
+pub fn adopt(live: &Live, viewer: &str, account: Id, player: &Player, session: &str) {
+    let viewer = live.join(viewer, account, player);
     if let Some(v) = live.viewers.lock().iter_mut().find(|v| v.name == viewer) {
         if !v.sessions.iter().any(|s| s == session) {
             v.sessions.push(session.to_owned());
@@ -200,8 +230,32 @@ pub fn leave(app: &Shared, name: &str, account: Id, except: Option<&str>) {
     }
 }
 
+pub fn dismiss(app: &Shared, session: &str, reason: &str) -> bool {
+    for live in all(app) {
+        let (gone, emptied) = {
+            let mut viewers = live.viewers.lock();
+            let Some(at) = viewers.iter().position(|v| v.id == session) else { continue };
+            (viewers.remove(at), viewers.is_empty())
+        };
+        let mut dismissed = app.tv.lives.dismissed.lock();
+        dismissed.truncate(MOST_DISMISSED - 1);
+        dismissed.push_front(Dismissed { live: live.id.clone(), name: gone.name, account: gone.account, reason: reason.to_owned() });
+        drop(dismissed);
+        if emptied {
+            close(app, &live);
+        }
+        return true;
+    }
+    false
+}
+
+/// Why the owner stopped this viewer, if that is what happened.
+pub fn dismissal(app: &Shared, live: &str, name: &str, account: Id) -> Option<String> {
+    app.tv.lives.dismissed.lock().iter().find(|d| d.live == live && d.name == name && d.account == account).map(|d| d.reason.clone())
+}
+
 /// Puts a viewer on a channel: an existing session of it, or a new one on a free tuner.
-pub async fn tune(app: &Shared, sources: &[Source], about: About, viewer: &str, account: Id) -> Result<(Arc<Live>, String), Refusal> {
+pub async fn tune(app: &Shared, sources: &[Source], about: About, viewer: &str, account: Id, player: &Player) -> Result<(Arc<Live>, String), Refusal> {
     let running = |l: &Arc<Live>| l.about.dvr == about.dvr && l.about.key == about.key && !matches!(l.stage(), Stage::Over(_));
     let keep = all(app).into_iter().find(running).map(|l| l.id.clone());
     leave(app, viewer, account, keep.as_deref());
@@ -220,7 +274,7 @@ pub async fn tune(app: &Shared, sources: &[Source], about: About, viewer: &str, 
     app.tv.lives.reaper.call_once(|| {
         tokio::spawn(reap(app.clone()));
     });
-    let viewer = live.join(viewer, account);
+    let viewer = live.join(viewer, account, player);
     let mut stage = live.stage.subscribe();
     let settled = tokio::time::timeout(START_LIMIT, stage.wait_for(|s| *s != Stage::Starting)).await.map(|r| r.map(|s| s.clone()));
     match settled {
