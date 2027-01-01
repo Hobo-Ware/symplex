@@ -66,6 +66,14 @@ fn exif_time(value: &str, offset: i64) -> Option<i64> {
     at.to_zoned(jiff::tz::TimeZone::UTC).ok().map(|z| z.timestamp().as_second() - offset)
 }
 
+fn zone_seconds(zone: &str) -> Option<i64> {
+    let (sign, rest) = (if zone.starts_with('-') { -1 } else { 1 }, zone.get(1..)?);
+    let (h, m) = rest.split_once(':')?;
+    let hours = h.parse::<i64>().ok().filter(|h| (0..24).contains(h))?;
+    let minutes = m.parse::<i64>().ok().filter(|m| (0..60).contains(m))?;
+    Some(sign * (hours * 3600 + minutes * 60))
+}
+
 pub fn local_offset(at: i64) -> i64 {
     jiff::Timestamp::from_second(at).map_or(0, |t| jiff::tz::TimeZone::system().to_offset(t).seconds() as i64)
 }
@@ -86,11 +94,7 @@ pub fn photo(path: &Path) -> Photo {
     };
     let shown = |t: T| field(t).map(|f| f.display_value().to_string().trim_matches('"').to_owned()).filter(|s| !s.is_empty());
     if let Some(value) = ascii(T::DateTimeOriginal).or_else(|| ascii(T::DateTime)) {
-        let zone = ascii(T::OffsetTimeOriginal).and_then(|z| {
-            let (sign, rest) = (if z.starts_with('-') { -1 } else { 1 }, z.get(1..)?);
-            let (h, m) = rest.split_once(':')?;
-            Some(sign * (h.parse::<i64>().ok()? * 3600 + m.parse::<i64>().ok()? * 60))
-        });
+        let zone = ascii(T::OffsetTimeOriginal).and_then(|z| zone_seconds(&z));
         let naive = exif_time(&value, 0);
         out.utc_offset = zone.or_else(|| naive.map(local_offset)).unwrap_or(0);
         out.taken = naive.map(|n| n - out.utc_offset);
@@ -120,5 +124,54 @@ mod tests {
         assert_eq!(exif_time("2020:01:02 03:04:05", 0), Some(1577934245));
         assert_eq!(exif_time("2020:01:02 03:04:05", 3600), Some(1577930645));
         assert_eq!(exif_time("    :  :     :  :  ", 0), None);
+    }
+
+    fn tagged_mp3() -> Vec<u8> {
+        let frame = |id: &[u8], body: &[u8]| [id, &(body.len() as u32).to_be_bytes(), &[0, 0], body].concat();
+        let cover = [b"\0image/png\0\x03\0".as_slice(), b"\x89PNG\r\n\x1a\n"].concat();
+        let frames = [frame(b"TIT2", b"\x03Title"), frame(b"TPE1", b"\x03Artist"), frame(b"TRCK", b"\x003/9"), frame(b"TDRC", b"\x032001"), frame(b"APIC", &cover)].concat();
+        let size: Vec<u8> = [21, 14, 7, 0].iter().map(|by| (frames.len() >> by) as u8 & 0x7f).collect();
+        let sound = [[0xff, 0xfb, 0x90, 0x00].as_slice(), &[0; 413]].concat().repeat(4);
+        [b"ID3\x04\x00\x00".as_slice(), &size, &frames, &sound].concat()
+    }
+
+    fn tagged_jpeg() -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(8, 8).write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+        let entry = |tag: u16, kind: u16, count: u32, value: u32| [&tag.to_le_bytes()[..], &kind.to_le_bytes(), &count.to_le_bytes(), &value.to_le_bytes()].concat();
+        let header = b"II\x2a\0\x08\0\0\0\x02\0".to_vec();
+        let texts = 8 + 2 + 2 * 12 + 4;
+        let exif = [header, entry(0x0132, 2, 20, texts), entry(0x0112, 3, 1, 6), vec![0; 4], b"2020:01:02 03:04:05\0".to_vec()].concat();
+        let app = [b"\xff\xe1".as_slice(), &(exif.len() as u16 + 8).to_be_bytes(), b"Exif\0\0", &exif].concat();
+        let mut jpeg = out.into_inner();
+        jpeg.splice(2..2, app);
+        jpeg
+    }
+
+    #[test]
+    fn damaged_tags_never_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let (song, shot) = (dir.path().join("a.mp3"), dir.path().join("a.jpg"));
+        std::fs::write(&song, tagged_mp3()).unwrap();
+        std::fs::write(&shot, tagged_jpeg()).unwrap();
+        assert_eq!((audio(&song).title.as_str(), photo(&shot).width), ("Title", Some(8)), "the seeds must be readable");
+        assert!(photo(&shot).taken.is_some());
+        for data in crate::util::mangled(&tagged_mp3(), 600) {
+            std::fs::write(&song, data).unwrap();
+            audio(&song);
+            cover(&song);
+        }
+        for data in crate::util::mangled(&tagged_jpeg(), 600) {
+            std::fs::write(&shot, data).unwrap();
+            photo(&shot);
+        }
+    }
+
+    #[test]
+    fn a_camera_zone_no_place_has_is_ignored() {
+        assert_eq!(zone_seconds("+02:30"), Some(9000));
+        assert_eq!(zone_seconds("-01:00"), Some(-3600));
+        assert_eq!(zone_seconds("+9999999999999999:00"), None);
+        assert_eq!(zone_seconds("+01:99999999999999999"), None);
     }
 }
