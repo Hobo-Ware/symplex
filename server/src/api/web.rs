@@ -27,7 +27,7 @@ pub fn file(req: &Req) -> R {
     let name = req.path.trim_start_matches("/web/");
     let asset = name.starts_with("assets/");
     let found = Files::get(name).filter(|_| !name.is_empty());
-    if found.is_none() && (asset || name.rsplit('/').next().is_some_and(|last| last.contains('.') && last != "index.html")) {
+    if found.is_none() && (asset || !name.contains('/') && name.contains('.') && name != "index.html") {
         return Err(Fail::MISSING);
     }
     let is_page = found.is_none();
