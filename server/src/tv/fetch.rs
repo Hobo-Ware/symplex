@@ -25,7 +25,7 @@ pub fn is_web(source: &str) -> bool {
 /// An address as it may appear in a log: without the user name, password or query, which often hold keys.
 pub fn redacted(source: &str) -> String {
     match reqwest::Url::parse(source) {
-        Ok(url) if is_web(source) => format!("{}://{}/…", url.scheme(), url.host_str().unwrap_or("?")),
+        Ok(url) if url.has_host() => format!("{}://{}/…", url.scheme(), url.host_str().unwrap_or("?")),
         _ => "a local file".into(),
     }
 }
@@ -88,4 +88,18 @@ pub async fn bytes(source: &str, limit: usize, timeout: Duration) -> Result<Vec<
         Ok(out)
     };
     tokio::time::timeout(timeout, read).await.unwrap_or_else(|_| Err("it took too long".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_logged_address_names_the_host_and_nothing_secret() {
+        assert_eq!(redacted("http://me:pass@tv.example/list?key=1"), "http://tv.example/…");
+        assert_eq!(redacted("rtsp://me:pass@10.0.0.2:554/one"), "rtsp://10.0.0.2/…");
+        assert_eq!(redacted("udp://239.0.0.1:1234"), "udp://239.0.0.1/…");
+        assert_eq!(redacted("/media/guide.xml"), "a local file");
+        assert_eq!(redacted("file:///media/guide.xml"), "a local file");
+    }
 }
