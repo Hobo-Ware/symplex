@@ -28,8 +28,6 @@ pub fn details(app: &App, lib: &mut Library, item: &mut Item, d: &Details, langu
         year |= item.year.is_some();
         rating |= item.audience_rating.is_some();
     }
-    // Names of artists and albums stay as the files' own tags spell them, so later tracks join them.
-    // "Arcane" stays "Arcane" when the service calls it "Arcane: League of Legends".
     let subtitled = d.title.split_once(':').is_some_and(|(main, _)| main.eq_ignore_ascii_case(&item.title));
     if !matches!(item.kind, kind::ARTIST | kind::ALBUM | kind::TRACK) && !title && !subtitled && !d.title.is_empty() {
         item.title = d.title.as_str().into();

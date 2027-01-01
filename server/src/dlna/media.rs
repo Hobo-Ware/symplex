@@ -321,7 +321,6 @@ pub async fn picture(app: &Shared, item: u32, own: Option<&Path>, method: &Metho
         lib.items.get(&item).and_then(|i| crate::api::resolve(app, i, crate::api::stored_url(i, "thumb")))
     };
     let Ok(_turn) = DECODING.acquire().await else { return empty(StatusCode::SERVICE_UNAVAILABLE) };
-    // A photo asked for at full size comes from its own file when that can be decoded here, else from its thumbnail.
     let large = own.is_some();
     let mut whole = None;
     if let Some(path) = own {

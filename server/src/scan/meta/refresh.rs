@@ -73,7 +73,6 @@ fn known_guids(app: &App, item: &Item) -> Vec<String> {
 /// The provider's facts for one item: the chosen or remembered match, else the best search result.
 async fn lookup(app: &App, t: &Target, hints: &[String], options: &Options) -> Result<Option<Details>, Offline> {
     let found = ask(app, t, hints, options).await?;
-    // The old match is dropped only once the new one has answered.
     if found.is_some() && options.guid.is_some() {
         unmatch(app, t.item.id, options.name.as_deref());
         app.store.update(t.item.id, |_, item| {
@@ -231,7 +230,6 @@ async fn embedded(app: &App, item: &Item, file: &Path) -> Option<Kept> {
 }
 
 fn save(app: &App, t: &Target, d: &Details, chosen: Chosen, complete: bool) {
-    // What came from Plex itself is richer than the free services, so those only fill its gaps.
     let fill = t.item.guid.starts_with("plex://");
     app.store.update(t.item.id, |lib, item| {
         apply::details(app, lib, item, d, &t.language, fill);
@@ -256,7 +254,6 @@ async fn movie(app: &App, t: Target, options: &Options) -> Result<(), Offline> {
     let file = t.real_file(app);
     let dir = file.as_deref().and_then(Path::parent);
     let stem = file.as_deref().and_then(|f| f.file_stem()?.to_str());
-    // Shared names like poster.jpg only count in a folder that holds this film alone.
     let alone = dir.is_some_and(|d| {
         std::fs::read_dir(d).is_ok_and(|entries| {
             let films = entries.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| {
@@ -399,7 +396,6 @@ async fn album(app: &App, id: Id, options: &Options) -> Result<(), Offline> {
     if thumb.is_none() {
         thumb = first_of(app, &t.item, "posters", details.posters.clone()).await;
     }
-    // The files' own genres are what the owner chose.
     if app.store.lib.read().tags_of(&t.item, tag::GENRE).next().is_some() {
         details.genres.clear();
     }
@@ -559,7 +555,6 @@ fn forget(app: &App, id: Id, title: Option<&str>) {
             item.title = title.into();
             item.title_sort = util::default_title_sort(title, "en").into();
         }
-        // Stays unmatched: scans only look up items that were never refreshed.
         item.refreshed_at = util::now();
         item.updated_at = util::now();
     });

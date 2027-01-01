@@ -502,7 +502,6 @@ async fn run(app: &Shared, marker: Marker, ids: &[Id], cause: Cause, task: Optio
     }
     let turn = app.scan.markers.busy.lock();
     let _turn = match task {
-        // A maintenance task that is stopped while another run holds the turn must not wait for it.
         Some(task) => tokio::select! {
             turn = turn => turn,
             () = cancelled(task) => return false,

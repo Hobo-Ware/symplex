@@ -175,7 +175,6 @@ pub async fn last_video_time(path: &Path, duration: f64) -> Option<f64> {
     // Where to read from is a time on the file's own clock, which a recording may start hours in.
     let said = ffprobe_within(path, &["-show_entries", "format=start_time", "-of", "csv=p=0"], PEEK).await?;
     let begin: f64 = said.trim().parse().unwrap_or(0.0);
-    // The later points find the end of a film that stops far short of the length its index claims.
     for from in [duration - 20.0, duration - 240.0, duration * 0.5, duration * 0.25, 0.0] {
         let from = format!("{:.3}%", begin + from.max(0.0));
         let args = ["-select_streams", "v:0", "-read_intervals", &from, "-show_entries", "packet=pts_time:format=start_time", "-of", "compact"];

@@ -144,7 +144,6 @@ fn frame(picture: &[u8], now: &[[u64; WORDS]], (share, climb): (f32, isize), cli
             let piece = block(picture, x * ACROSS, top);
             blocks += 1;
             quiet += usize::from(calm(&piece));
-            // The lowest sixth is where subtitles sit.
             *lettered = top < height * 5 / 6 && lettering(&piece);
         }
         text += row.iter().filter(|l| **l).count();

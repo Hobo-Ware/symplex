@@ -347,7 +347,6 @@ impl<'a> Builder<'a> {
             self.out.created.push(id);
         }
         self.save(item);
-        // A season or show that was in the trash comes back with its new file.
         while let Some(parent) = self.lib.items.get(&above) {
             let (next, gone) = (parent.parent, parent.deleted_at.is_some());
             if gone {
@@ -716,7 +715,6 @@ impl<'a> Builder<'a> {
                             p.file = path.as_str().into();
                             p.updated_at = mtime;
                             p.directory = Some(directory);
-                            // Subtitle files are found by name, so look for them again.
                             if p.streams.iter().any(|s| !s.url.is_empty()) {
                                 m.analysis_version = 0;
                             }

@@ -166,7 +166,6 @@ fn number_list(first: i32, rest: &str) -> Vec<i32> {
     let ranged = rest.contains('-');
     for n in NUMBERS.find_iter(rest).filter_map(|m| m.as_str().parse::<i32>().ok()) {
         let last = *out.last().expect("never empty");
-        // A range longer than a season of daily episodes is a typo, not a file holding hundreds.
         if ranged && n > last && n - last < 50 {
             out.extend(last + 1..=n);
         } else if n != last {

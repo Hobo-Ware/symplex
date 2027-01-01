@@ -273,10 +273,8 @@ async fn look_up(app: &Shared, section_id: Id, force: bool, task: &Task, started
     let done = AtomicUsize::new(0);
     let done = &done;
     let unanswered = &AtomicBool::new(false);
-    // The services are paced per host, so this mostly overlaps picture work.
     futures_util::stream::iter(waiting)
         .for_each_concurrent(workers(), |id| async move {
-            // A newer scan goes first; it comes back here for what is left.
             if task.cancelled() || app.scan.queue.lock().get(&section_id).is_some_and(|q| !q.is_empty()) {
                 return;
             }

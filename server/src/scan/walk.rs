@@ -229,7 +229,6 @@ pub fn walk(locations: &[Location], scope: Option<&str>, options: &Options, has_
             walker.out.unreadable.push(root);
             continue;
         }
-        // Asked to look at one file, read the folder it is in.
         if (options.real)(&join(&root, &start)).is_file() {
             start = parent_of(&start).to_owned();
         }

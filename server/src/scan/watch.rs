@@ -48,7 +48,6 @@ fn affected(roots: &[Root], path: &Path, partial: bool) -> Vec<(Id, Option<Strin
             if !partial {
                 return Some((root.section, None));
             }
-            // The folder holding the change, or the nearest one that is still there.
             let mut keep = parts.len().saturating_sub(1);
             while keep > 0 && !parts[..keep].iter().fold(root.real.clone(), |dir, p| dir.join(p)).is_dir() {
                 keep -= 1;

@@ -185,7 +185,6 @@ impl Provider for Wikidata {
         Box::pin(async move {
             let Some(id) = resolve(app, guid, q.fresh).await? else { return Ok(None) };
             let mut all = entities(app, std::slice::from_ref(&id), "claims|labels|descriptions|sitelinks", &q.language, q.fresh).await?;
-            // The search already asked for this film, so its claims are usually cached under that request.
             let Some(film) = all.remove(&id).filter(|f| f.get("missing").is_none()) else { return Ok(None) };
             let directors = ids(&film, "P57", 4);
             let writers = ids(&film, "P58", 6);

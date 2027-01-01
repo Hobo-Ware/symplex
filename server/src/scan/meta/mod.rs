@@ -164,7 +164,6 @@ pub fn score(q: &Query, title: &str, year: Option<i32>) -> u32 {
         let starts = !want.is_empty() && (got.starts_with(&want) || want.starts_with(&got) && !got.is_empty());
         shared * 70 / longest + if starts { 20 } else { 0 }
     };
-    // "Arcane" is how people name "Arcane: League of Legends".
     if title.split_once(':').is_some_and(|(main, _)| joined(&util::words(main)) == joined(&want)) {
         score = score.max(88);
     }
