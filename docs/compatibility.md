@@ -15,7 +15,7 @@ Most of the remaining differences are about the machine (paths, platform, time z
 
 | Subject | SymPlex |
 | --- | --- |
-| Signing in | Local accounts. Tokens from plex.tv are not accepted |
+| Signing in | Local accounts. Tokens from plex.tv are not accepted. A television can show a short code that someone who is signed in types at `/web/tv` |
 | Requests from other websites | Refused unless they carry a token |
 | Plex Pass | Paid features are not advertised. What SymPlex can do is on for everyone |
 | Matching | IDs come from open sources, so new items do not get `plex://` IDs. Imported ones keep theirs |

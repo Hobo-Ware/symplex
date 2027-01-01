@@ -45,6 +45,15 @@ jobs:
         working-directory: native
       - run: bunx expo export --platform android
         working-directory: native
+      - run: bun run tv-web
+        working-directory: native
+      - run: bun tv-web/pack.ts dist-tv "$RUNNER_TEMP/tv-apps"
+        working-directory: native
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tv-apps
+          path: ${{ runner.temp }}/tv-apps
+          retention-days: 1
 
   server:
     needs: web
