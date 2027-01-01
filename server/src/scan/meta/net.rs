@@ -77,17 +77,26 @@ impl<'a> Get<'a> {
     }
 }
 
+/// One request at a time per address, so that the second one finds the answer of the first. Addresses share these by their hash.
+static ASKING: [tokio::sync::Mutex<()>; 256] = [const { tokio::sync::Mutex::const_new(()) }; 256];
+
+fn kept(file: &std::path::Path, life: Duration) -> Option<Vec<u8>> {
+    let age = std::fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok());
+    age.filter(|a| *a < life).and_then(|_| std::fs::read(file).ok())
+}
+
 /// `Ok(None)` means the service answered that there is no such thing.
 pub async fn bytes(app: &App, get: Get<'_>) -> Result<Option<Vec<u8>>, Offline> {
     let body = get.body.map(Value::to_string).unwrap_or_default();
     let key = util::sha1_hex(format!("{}\n{body}", without_key(get.url)));
-    let cached = app.dirs.cache.join("Metadata/Http").join(key);
+    let cached = app.dirs.cache.join("Metadata/Http").join(&key);
     let life = if get.fresh { FORCED_CACHE_LIFE } else { CACHE_LIFE };
-    let age = std::fs::metadata(&cached).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok());
-    if age.is_some_and(|a| a < life) {
-        if let Ok(found) = std::fs::read(&cached) {
-            return Ok((!found.is_empty()).then_some(found));
-        }
+    if let Some(found) = kept(&cached, life) {
+        return Ok((!found.is_empty()).then_some(found));
+    }
+    let _turn = ASKING[usize::from_str_radix(&key[..2], 16).unwrap_or(0)].lock().await;
+    if let Some(found) = kept(&cached, life) {
+        return Ok((!found.is_empty()).then_some(found));
     }
     let url = reqwest::Url::parse(get.url).map_err(|_| Offline)?;
     let host = url.host_str().ok_or(Offline)?.to_owned();

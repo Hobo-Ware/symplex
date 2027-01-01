@@ -48,9 +48,9 @@ fn genre(slug: &str) -> String {
     slug.split('-').map(|w| if w == "and" { w.to_owned() } else { word(w) }).collect::<Vec<_>>().join(" ")
 }
 
-/// The entry for a language, the main country's before regional ones.
+/// The entry for a language, the main country's before regional ones. Trakt leaves out a title that is the same as the original.
 fn translated<'a>(all: &'a Value, language: &str) -> Option<&'a Value> {
-    let fits = |t: &&Value| t["language"] == language && t["title"].as_str().is_some_and(|t| !t.is_empty());
+    let fits = |t: &&Value| t["language"] == language && ["title", "overview"].iter().any(|f| t[f].as_str().is_some_and(|t| !t.is_empty()));
     list(all).filter(fits).min_by_key(|t| t["country"].as_str().is_some_and(|c| c != language))
 }
 
@@ -267,5 +267,8 @@ mod tests {
         let german = episode(&e, "de").unwrap();
         assert_eq!((german.title.as_str(), german.summary.as_str(), german.released), ("Lügen", "A search.", parse_date("2017-12-01")));
         assert_eq!(episode(&e, "fr").unwrap().title, "Lies");
+        let same_title = json!({"season": 1, "number": 2, "title": "Lies", "overview": "A search.", "translations": [{"language": "de", "country": "de", "title": null, "overview": "Eine Suche."}]});
+        let german = episode(&same_title, "de").unwrap();
+        assert_eq!((german.title.as_str(), german.summary.as_str()), ("Lies", "Eine Suche."));
     }
 }
