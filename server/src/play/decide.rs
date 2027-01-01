@@ -445,10 +445,16 @@ pub fn survives_copying(container: &str, codec: &str) -> bool {
     !(codec == "aac" && container == "mpegts")
 }
 
+/// ffmpeg writes the header of an MP4 piece before any sound, and Dolby tracks can only be described after their first packet.
+fn holds_in_pieces(container: &str, codec: &str) -> bool {
+    holds(container, codec) && !(container == "mp4" && matches!(codec, "ac3" | "eac3"))
+}
+
 fn audio_plan(facts: &Facts, wish: &Wish, profile: &Profile, codecs: &Codecs, container: &str) -> Option<AudioPlan> {
     let audio = facts.audio?;
     let scope = audio_scope(facts);
     let source_codec = audio.codec.to_ascii_lowercase();
+    let holds = if wish.protocol == Protocol::Http { holds } else { holds_in_pieces };
     let channels = i64::from(audio.channels.unwrap_or(2).max(1));
     let asked = wish.channels.into_iter().chain(profile.smallest(scope, "*", "audio.channels")).min();
     let rate = number(audio, "ma:samplingRate").unwrap_or(48000);
@@ -595,6 +601,19 @@ mod tests {
         assert_eq!(c.video.unwrap().action, Action::Copy);
         let audio = c.audio.unwrap();
         assert_eq!((audio.action, audio.codec.as_str(), audio.channels), (Action::Encode, "aac", 6));
+    }
+
+    #[test]
+    fn dolby_goes_into_transport_pieces_and_not_into_mp4_ones() {
+        let sound = |container: &str| {
+            let target = format!(
+                "add-transcode-target(type=videoProfile&protocol=hls&container={container}&videoCodec=h264&audioCodec=aac,ac3)+add-direct-play-profile(type=videoProfile&container=mp4&videoCodec=h264&audioCodec=aac)"
+            );
+            let audio = run(Wish::default(), &target, false).conversion.unwrap().audio.unwrap();
+            (audio.action, audio.codec, audio.channels)
+        };
+        assert_eq!(sound("mpegts"), (Action::Copy, "ac3".into(), 6));
+        assert_eq!(sound("mp4"), (Action::Encode, "aac".into(), 6));
     }
 
     #[test]

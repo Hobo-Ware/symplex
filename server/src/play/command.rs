@@ -477,7 +477,8 @@ pub fn progressive(job: &Job, offset: f64) -> Vec<OsString> {
     };
     args.pair("-f", format);
     if format == "mp4" {
-        args.pair("-movflags", "frag_keyframe+empty_moov+default_base_moof");
+        let dolby = c.audio.as_ref().is_some_and(|a| matches!(a.codec.as_str(), "ac3" | "eac3"));
+        args.pair("-movflags", if dolby { "frag_keyframe+empty_moov+default_base_moof+delay_moov" } else { "frag_keyframe+empty_moov+default_base_moof" });
     }
     args.add(["pipe:1"]);
     args.0
