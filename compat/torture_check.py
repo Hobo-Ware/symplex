@@ -775,40 +775,54 @@ def transcode_folder(part, key):
     check("transcode folder deleted: a new session works", good, detail)
 
 
-def conversion_of(server, name):
-    """PIDs of this server's ffmpeg runs for one playback, told apart by their session folders."""
-    return [pid for pid, command in server.children() if "ffmpeg" in command.split()[0]]
+def finished_segments(server):
+    return sum(len(path.read_text().splitlines()) for path in server.transcode.rglob("list.csv"))
 
 
-def signalled_ffmpeg(part, key):
+def signalled_ffmpeg(part):
     server = part.server
+    long = part.work / "long"
+    long.mkdir()
+    film = long / "Long (2001)" / "Long (2001).mp4"
+    film.parent.mkdir()
+    media.clip(film, seconds=900, size="640x360", after=("-movflags", "+faststart"))
+    section = server.add_library("Long", "movie", long)
+    server.idle(120)
+    key = server.by_file(section)[str(film)]["ratingKey"]
     session = Hls(server, key, "killed")
     session.segment(0)
-    pids = conversion_of(server, "killed")
+    pids = conversion_of(server)
     check("ffmpeg of the session is found", bool(pids), pids)
     for pid in pids:
         os.kill(pid, signal.SIGKILL)
     count = len(session.listed)
-    first, second = session.segment(count - 2), session.segment(count - 2)
+    first, second = session.segment(count // 2), session.segment(count // 2)
     check("ffmpeg killed: the request answers and the next one works", honest(first) and second.status == 200, f"{first.status} then {second.status}")
     session.stop()
     wait_for(lambda: not server.children(), 10)
 
     session = Hls(server, key, "stopped-signal")
     session.segment(0)
-    frozen = conversion_of(server, "stopped-signal")
+    frozen = conversion_of(server)
     for pid in frozen:
         os.kill(pid, signal.SIGSTOP)
     try:
-        first = session.segment(count - 1, timeout=60)
-        second = session.segment(count - 1, timeout=60)
-        check("ffmpeg frozen: the request ends in time", honest(first) and first.took < REQUEST_LIMIT, f"{first.status} in {first.took:.0f}s")
-        check("ffmpeg frozen: asking again gets the segment", second.status == 200, f"{second.status} in {second.took:.0f}s")
+        if check("the running ffmpeg is found and frozen", bool(frozen), frozen):
+            wanted = finished_segments(server)
+            first = session.segment(wanted, timeout=60)
+            check("ffmpeg frozen: the request ends in time", honest(first) and first.took < REQUEST_LIMIT, f"{first.status} in {first.took:.0f}s")
+            second = session.segment(wanted, timeout=60)
+            check("ffmpeg frozen: asking again gets the segment", second.status == 200, f"segment {wanted}: {second.status} in {second.took:.0f}s")
     finally:
         for pid, _ in server.children():
             if pid in frozen:
                 os.kill(pid, signal.SIGCONT)
         session.stop()
+
+
+def conversion_of(server):
+    """PIDs of this server's ffmpeg runs."""
+    return [pid for pid, command in server.children() if "ffmpeg" in command.split()[0]]
 
 
 STAND_INS = {
@@ -926,7 +940,7 @@ def part_moments(args):
             if wanted("folder"):
                 transcode_folder(part, key)
             if wanted("signal"):
-                signalled_ffmpeg(part, key)
+                signalled_ffmpeg(part)
     if wanted("disk"):
         full_disk(args)
     if wanted("tools") or (args.only or "").startswith("tools"):

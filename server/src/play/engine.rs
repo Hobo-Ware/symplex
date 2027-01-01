@@ -134,6 +134,8 @@ struct Live {
     requested: usize,
     touched: Instant,
     speed: f64,
+    /// When the current run last reported on itself.
+    heard: Instant,
     accel: Accel,
     closed: bool,
 }
@@ -253,6 +255,7 @@ pub fn open(app: &Shared, spec: Spec, admin: bool) -> Result<Arc<Session>, Fail>
         requested: 0,
         touched: Instant::now(),
         speed: 0.0,
+        heard: Instant::now(),
         accel: spec.encoding.accel,
         closed: false,
     };
@@ -390,6 +393,7 @@ impl Session {
         let pid = child.id().map_or(0, |p| p as i32);
         std::fs::write(self.dir.join("ffmpeg.pid"), pid.to_string())?;
         live.run = Some(Run { generation, first, head: first, pid, paused: false, exited: None, dir });
+        live.heard = Instant::now();
         tracing::debug!(session = %self.spec.key, first, "conversion run started");
         tokio::spawn(follow(self.clone(), generation, child.stdout.take(), child));
         tokio::spawn(supervise(app.clone(), self.clone(), generation));
@@ -451,6 +455,12 @@ impl Session {
                 }
             }
             if asked.elapsed() > WAIT_FOR_SEGMENT {
+                let mut live = self.live.lock();
+                // Silent for the whole wait means ffmpeg is stuck, and the next request is better off with a new one.
+                if live.heard < asked {
+                    live.kill();
+                    live.run = None;
+                }
                 return Err(Fail(http::StatusCode::SERVICE_UNAVAILABLE));
             }
             tokio::time::sleep(Duration::from_millis(15)).await;
@@ -519,6 +529,7 @@ async fn follow(session: Arc<Session>, generation: u64, stdout: Option<ChildStdo
             let mut live = session.live.lock();
             if live.generation == generation {
                 live.speed = speed.unwrap_or(live.speed);
+                live.heard = Instant::now();
             }
         }
     }
