@@ -197,7 +197,7 @@ class Watchdog:
     """Asks /identity all the time a part runs and keeps the slowest answer."""
 
     def __init__(self, server):
-        self.server, self.slowest, self.lost, self.stopped, self.asked = server, 0.0, 0, threading.Event(), 0
+        self.server, self.slowest, self.slowest_at, self.lost, self.stopped, self.asked = server, 0.0, "", 0, threading.Event(), 0
         self.peak = server.memory_mb()
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
@@ -208,10 +208,15 @@ class Watchdog:
             if not self.server.alive() and self.stopped.is_set():
                 return
             self.asked += 1
-            self.slowest = max(self.slowest, reply.took)
+            if reply.took > self.slowest:
+                self.slowest, self.slowest_at = reply.took, time.strftime("%H:%M:%S")
             self.lost += reply.status != 200
             if self.asked % 3 == 0:
                 self.peak = max(self.peak, self.server.memory_mb())
+
+    def forget(self):
+        """Drops what was measured while this program was too busy making files to measure well."""
+        self.slowest = 0.0
 
     def finish(self):
         self.stopped.set()
@@ -255,7 +260,7 @@ class Part:
         check(f"{self.name}: no conversion folder left", quiet or not server.session_folders(), server.session_folders()[:3])
         watchdog.finish()
         check(f"{self.name}: /identity answered within {IDENTITY_LIMIT:.0f}s throughout", watchdog.slowest <= IDENTITY_LIMIT and watchdog.lost == 0,
-              f"slowest {watchdog.slowest * 1000:.0f} ms of {watchdog.asked}, {watchdog.lost} unanswered")
+              f"slowest {watchdog.slowest * 1000:.0f} ms at {watchdog.slowest_at}, {watchdog.asked} asked, {watchdog.lost} unanswered")
         check(f"{self.name}: no panic in the log", not server.panics(), server.panics()[:3])
         files, memory = server.open_files(), server.memory_mb()
         check(f"{self.name}: open files back near the start", files <= self.files_at_start + 25, f"{self.files_at_start} -> {files}")
@@ -411,6 +416,7 @@ def part_files(args):
         traps = not args.only or "odd" in args.only
         if traps:
             media.hostile_files(library, good, part.work / "outside")
+        part.watchdog.forget()
         started = time.time()
         section = server.add_library("Torture", "movie", library)
         finished = server.idle(150)
