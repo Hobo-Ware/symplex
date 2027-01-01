@@ -6,6 +6,13 @@ It is one program with a modern web app built in. No account with anyone is need
 
 SymPlex is not made by, connected to or endorsed by Plex, Inc. "Plex" is their trademark. No Plex code or artwork is included: the API was built from the public documentation and by watching how a server answers.
 
+![The home screen: artwork of the film you are watching, with Continue Watching below it](docs/pictures/home.webp)
+
+<p align="center">
+  <img src="docs/pictures/light.webp" width="62%" alt="A film page in the light theme">
+  <img src="docs/pictures/phones.webp" width="35%" alt="The home screen and a film page on a phone">
+</p>
+
 ## Try it
 
 ```sh
@@ -36,17 +43,18 @@ Open <http://localhost:32400/web/>. Coming from Plex? Read [Moving from Plex](do
 
 ## Speed
 
-Both servers in Docker with 4 CPU cores each, the same library of 38,850 items, middle time of repeated requests:
+Both servers in Docker with 4 CPU cores each, the same library of 38,850 items, middle time of many requests:
 
 | Request | SymPlex | Plex 1.43.6 |
 | --- | --- | --- |
-| Home screen rows | 0.7 ms | 3.1 ms |
-| One page of a film library | 1.4 ms | 26 ms |
-| Films sorted by rating | 2.3 ms | 24 ms |
-| One film with all details | 3.6 ms | 623 ms |
-| The same search again | 0.3 ms | 11.5 ms |
+| Home screen rows | 0.8 ms | 3.2 ms |
+| One page of a film library | 1.5 ms | 28 ms |
+| Films sorted by rating | 2.4 ms | 24 ms |
+| One film with all details | 4.0 ms | 625 ms |
+| A search nobody made before | 4.7 ms | 20 ms |
+| The same search again | 0.4 ms | 11 ms |
 
-**The price is memory.** SymPlex keeps the whole library in memory: 890 MB in this test, against 85 MB for Plex. Both numbers include cached files. Run `compat/speed.py` to measure your own.
+**The price is memory.** SymPlex keeps the whole library in memory: 893 MB in this test, against 88 MB for Plex. Both numbers include cached files. Run `compat/speed.py` to measure your own.
 
 ## What does not work
 
@@ -70,3 +78,5 @@ cd ../server && cargo build --release
 ## Licence
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+The pictures show Sintel, Big Buck Bunny, Spring and Caminandes by the [Blender Foundation](https://studio.blender.org/films/), shared under Creative Commons Attribution, and a frame of Night of the Living Dead, which is in the public domain. Film details come from Trakt.

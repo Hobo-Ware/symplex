@@ -6,6 +6,8 @@ SymPlex reads the folder Plex calls "Plex Media Server". It holds `Preferences.x
 
 **Work on a copy.** SymPlex never writes to Plex's database: it imports it once into its own `symplex.db`. It does write to `Preferences.xml` and adds pictures to the folder. With a copy you can always go back.
 
+If `Preferences.xml` is empty or damaged, SymPlex does not start and says so in the log. Starting without it would drop the owner and open the server to everyone on your network. Put a good copy back, or remove the file to begin with fresh settings.
+
 1. Stop Plex, so the database is complete.
 2. Copy the folder. In the official Docker image it is `/config/Library/Application Support/Plex Media Server`.
 3. Mount the copy the same way you did for Plex, and your media under the **same paths** as before.
