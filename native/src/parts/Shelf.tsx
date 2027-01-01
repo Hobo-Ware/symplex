@@ -1,6 +1,7 @@
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { FlatList, useWindowDimensions, View } from 'react-native';
 import Animated, { interpolate, type SharedValue, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { stays } from '../lib/pointer';
 import { card, gutter, rail, size, tv } from '../look/sizes';
 import { GHOST } from './Deck';
 import { GLIDE } from './Target';
@@ -56,7 +57,7 @@ function FarShelf<T>({ items, width, gap = card.gap, keyOf, draw, start = 0 }: P
   const ahead = Math.ceil(window.width / step) + AHEAD;
   const [made, setMade] = useState(start + ahead);
   const reach = (at: number) => {
-    shift.set(withTiming(placeOf(at), { duration: 360, easing: GLIDE }));
+    if (!stays()) shift.set(withTiming(placeOf(at), { duration: 360, easing: GLIDE }));
     if (at + ahead > made && made < items.length) setMade(at + ahead * 2);
   };
   return (

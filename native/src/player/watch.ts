@@ -13,14 +13,19 @@ import { useStore } from '../lib/store';
 import { chooseStream, languageEntries, streamsOf } from '../lib/title';
 import { type Entry, openSheet } from '../parts/Sheet';
 import { toast } from '../parts/Toasts';
+import { UNREACHED } from '../tv/video/engine';
+import { whenClosed } from './closing';
 import { isPicture, playsAsIs } from './plays';
-import { fileAddress, maker, QUALITIES, type Quality, stopAddress, streamAddress } from './source';
+import { fileAddress, maker, panel, QUALITIES, type Quality, stopAddress, streamAddress } from './source';
 
 const TICK = 0.25;
 const REPORT_EVERY = 9500;
 const CLOSE_ENOUGH = 3;
 const END_ZONE = 15;
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+// LG's player has no other speed than normal for an app.
+const SPEED_CHOICE = maker !== 'lg';
+const QUALITY_LABEL = SPEED_CHOICE ? 'Quality and speed' : 'Quality';
 
 const newSession = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
 
@@ -43,7 +48,7 @@ export function useWatch(first: string, from?: string) {
   const { quality: wantedQuality, subtitleSize, autoplay } = useStore(prefs, (now) => now);
   const quality = QUALITIES.find((entry) => entry.label === wantedQuality);
 
-  const run = useRef({ session: newSession(), streamed: false, aim: 0, aimed: false, lastReport: 0, time: 0, length: 0, playing: false, item: undefined as Item | undefined, over: false, start: from === undefined ? undefined : Number(from) / 1000 });
+  const run = useRef({ session: newSession(), streamed: false, aim: 0, aimed: false, lastReport: 0, time: 0, length: 0, playing: false, item: undefined as Item | undefined, over: false, open: false, start: from === undefined ? undefined : Number(from) / 1000 });
   const now = run.current;
 
   const player = useVideoPlayer(null, (made) => {
@@ -56,16 +61,24 @@ export function useWatch(first: string, from?: string) {
   const part = media?.Part[0];
   const subtitle = streamsOf(item, 3).find((stream) => stream.selected);
 
+  const report = (of: Item, state: 'playing' | 'paused' | 'stopped' | 'buffering') => ({ ratingKey: of.ratingKey, key: of.key, state, time: Math.round(now.time * 1000), duration: Math.round(now.length * 1000), 'X-Plex-Session-Identifier': now.session });
+
   function tell(state: 'playing' | 'paused' | 'stopped' | 'buffering') {
-    if (!now.item || !now.length) return;
+    if (!now.open || !now.item || !now.length) return;
     now.lastReport = Date.now();
     const about = now.session;
-    void tellServer({ ratingKey: now.item.ratingKey, key: now.item.key, state, time: Math.round(now.time * 1000), duration: Math.round(now.length * 1000), 'X-Plex-Session-Identifier': now.session }).then((reason) => {
+    void tellServer(report(now.item, state)).then((reason) => {
       if (!reason || about !== now.session) return;
       player.pause();
       endStream();
       setFailure(reason);
     });
+  }
+
+  /** The last word about a session. A late pause or beat would list it as playing again. */
+  function close() {
+    tell('stopped');
+    now.open = false;
   }
 
   function endStream() {
@@ -76,8 +89,10 @@ export function useWatch(first: string, from?: string) {
   async function load(target: Item, at: number, viaServer = false, asked: Quality | undefined = quality) {
     const file = target.Media?.[0];
     if (!file) return setFailure('This title has no file to play.');
+    close();
     endStream();
     if (now.item) now.session = newSession();
+    now.open = true;
     now.item = target;
     now.length = (file.duration ?? target.duration ?? 0) / 1000;
     now.time = at;
@@ -92,7 +107,7 @@ export function useWatch(first: string, from?: string) {
     setFailure('');
     const audio = streamsOf(target, 2).find((stream) => stream.selected) ?? streamsOf(target, 2)[0];
     const read = streamsOf(target, 3).find((stream) => stream.selected);
-    now.streamed = viaServer || !!asked || isPicture(read) || !playsAsIs(file, audio, maker);
+    now.streamed = viaServer || !!asked || isPicture(read) || !playsAsIs(file, audio, maker, panel());
     const uri = now.streamed ? streamAddress(target, { session: now.session, media: 0, quality: asked, subtitle: read, offset: at }) : fileAddress(file);
     const artwork = picture(stillOf(target), 640, 360);
     try {
@@ -121,7 +136,7 @@ export function useWatch(first: string, from?: string) {
   const next = place >= 0 ? queue[place + 1] : undefined;
 
   function change(target: Item) {
-    tell('stopped');
+    close();
     player.pause();
     setCues([]);
     setStayed(false);
@@ -143,8 +158,8 @@ export function useWatch(first: string, from?: string) {
     else router.replace('/');
   }
 
-  const steps = useRef({ finish, tell });
-  steps.current = { finish, tell };
+  const steps = useRef({ finish, tell, close });
+  steps.current = { finish, tell, close };
 
   useEffect(() => {
     void start(first, now.start);
@@ -171,7 +186,7 @@ export function useWatch(first: string, from?: string) {
           }
         }
         if (status !== 'error' || !now.item) return;
-        if (!now.streamed) void load(now.item, now.time, true);
+        if (!now.streamed && error?.message !== UNREACHED) void load(now.item, now.time, true);
         else setFailure(error?.message ?? 'This file did not play.');
       }),
       player.addListener('playToEnd', () => now.aimed && now.time > now.length - END_ZONE && steps.current.finish()),
@@ -180,11 +195,17 @@ export function useWatch(first: string, from?: string) {
       if (Date.now() - now.lastReport > REPORT_EVERY) steps.current.tell(now.playing ? 'playing' : 'paused');
     }, 1000);
     const away = AppState.addEventListener('change', (state) => state === 'background' && steps.current.tell('paused'));
+    const closed = whenClosed(() => {
+      if (!now.open || !now.item || !now.length) return [];
+      now.open = false;
+      return [link('/:/timeline', report(now.item, 'stopped')), ...(now.streamed ? [stopAddress(now.session)] : [])];
+    });
     return () => {
+      closed();
       for (const one of watching) one.remove();
       clearInterval(beat);
       away.remove();
-      steps.current.tell('stopped');
+      steps.current.close();
       endStream();
       setTimeout(expire, 400);
     };
@@ -260,21 +281,24 @@ export function useWatch(first: string, from?: string) {
       setPrefs({ quality: entry?.label ?? '' });
       if (item) void load(item, now.time, false, entry);
     };
+    const speeds: Entry[] = [
+      { heading: 'Speed' },
+      ...SPEEDS.map((value) => ({
+        label: value === 1 ? 'Normal' : `${value}×`,
+        on: speed === value,
+        run: () => {
+          setSpeedNow(value);
+          player.playbackRate = value;
+        },
+      })),
+    ];
     openSheet({
-      title: 'Quality and speed',
+      title: QUALITY_LABEL,
       entries: [
         { heading: 'Quality' },
         { label: 'Original', note: [resolution(media), bitrate(media?.bitrate), now.streamed ? 'through the server' : 'straight from the file'].filter(Boolean).join(' · '), on: !quality, run: choose() },
         ...allowed.map((entry) => ({ label: entry.label, note: entry.note, on: quality?.label === entry.label, run: choose(entry) })),
-        { heading: 'Speed' },
-        ...SPEEDS.map((value) => ({
-          label: value === 1 ? 'Normal' : `${value}×`,
-          on: speed === value,
-          run: () => {
-            setSpeedNow(value);
-            player.playbackRate = value;
-          },
-        })),
+        ...(SPEED_CHOICE ? speeds : []),
       ],
     });
   };
@@ -308,6 +332,7 @@ export function useWatch(first: string, from?: string) {
     retry: () => (item ? void load(item, now.time, now.streamed) : void start(id)),
     openLanguages,
     openQuality,
+    qualityLabel: QUALITY_LABEL,
     openChapters,
     previewAt: part?.indexes ? (seconds: number) => link(`/library/parts/${part.id}/indexes/sd/${Math.floor(seconds / 2) * 2000}`) : undefined,
     chapterAt: (seconds: number) => chapters.findLast((chapter) => chapter.startTimeOffset <= seconds * 1000)?.tag,

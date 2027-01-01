@@ -10,6 +10,7 @@ const config: ExpoConfig = {
   version: '0.1.0',
   orientation: 'default',
   userInterfaceStyle: 'dark',
+  web: { output: 'single' },
   icon: './assets/icon.png',
   ios: {
     bundleIdentifier: 'dev.hoboware.symplex',
@@ -26,7 +27,7 @@ const config: ExpoConfig = {
     adaptiveIcon: { foregroundImage: './assets/icon-front.png', backgroundColor: '#10181a' },
   },
   plugins: [
-    'expo-router',
+    ['expo-router', { asyncRoutes: { web: false } }],
     ['expo-video', { supportsBackgroundPlayback: true, supportsPictureInPicture: true }],
     'expo-font',
     'expo-secure-store',

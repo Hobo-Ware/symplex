@@ -1,0 +1,12 @@
+export * from 'react-native-web/dist/index';
+export { BackHandler } from './backhandler';
+export { Dimensions } from './dimensions';
+export { TVFocusGuideView } from './guide';
+export { Modal } from './Modal';
+export { Platform } from './platform';
+export { Pressable } from './Pressable';
+export { ScrollView } from './ScrollView';
+export { Text } from './Text';
+export { TextInput } from './TextInput';
+export { View } from './View';
+export { TVEventControl, useTVEventHandler } from './remote';

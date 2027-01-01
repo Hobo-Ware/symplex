@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { tablet, tv } from '../look/sizes';
+import type * as Device from '../tv/device';
 import { type Params, withQuery } from './address';
 import { useAgain } from './again';
 import { store, useStore } from './store';
@@ -22,8 +23,9 @@ export const session = store<{ stage: Stage; address: string; token: string; nam
   sections: [],
 });
 
-const PLATFORM = tv ? (Platform.OS === 'ios' ? 'tvOS' : 'Android TV') : Platform.OS === 'ios' ? 'iOS' : 'Android';
-const DEVICE = tv ? (Platform.OS === 'ios' ? 'Apple TV' : 'Android TV') : Platform.OS === 'ios' ? (tablet ? 'iPad' : 'iPhone') : tablet ? 'Android tablet' : 'Android phone';
+const web = Platform.OS === 'web' ? (require('../tv/device') as typeof Device).device : null;
+const PLATFORM = web ? web.platform : tv ? (Platform.OS === 'ios' ? 'tvOS' : 'Android TV') : Platform.OS === 'ios' ? 'iOS' : 'Android';
+const DEVICE = web ? web.name : tv ? (Platform.OS === 'ios' ? 'Apple TV' : 'Android TV') : Platform.OS === 'ios' ? (tablet ? 'iPad' : 'iPhone') : tablet ? 'Android tablet' : 'Android phone';
 const PRODUCT = `SymPlex for ${PLATFORM}`;
 
 let client = '';
@@ -220,6 +222,14 @@ export async function connect(known: Known) {
 export async function signIn(name: string, password: string) {
   const answer = (await ask('POST', `${session.get().address}/symplex/sign-in`, { name, password })) as unknown as { token: string };
   await connect({ address: session.get().address, name: session.get().name, token: answer.token });
+}
+
+export async function askToPair() {
+  return (await ask('POST', `${session.get().address}/symplex/pair`, { name: DEVICE })) as unknown as { code: string; secret: string };
+}
+
+export async function collectSignIn(secret: string) {
+  return ((await ask('POST', `${session.get().address}/symplex/pair/token`, { secret })) as unknown as { token?: string }).token;
 }
 
 export async function needsOwner() {

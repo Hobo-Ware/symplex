@@ -1,9 +1,13 @@
 import type { Item, Media, Stream } from '@web/lib/types';
 import { Platform } from 'react-native';
 import { link } from '../lib/server';
+import type * as Device from '../tv/device';
 import { isPicture, type Maker, piecesFor } from './plays';
 
-export const maker: Maker = Platform.OS === 'ios' ? 'apple' : 'android';
+const web = Platform.OS === 'web' ? (require('../tv/device') as typeof Device) : null;
+
+export const maker: Maker = web ? web.device.kind : Platform.OS === 'ios' ? 'apple' : 'android';
+export const panel = () => web?.panel();
 
 export type Quality = { label: string; note: string; kbps: number; resolution: string };
 
@@ -20,7 +24,7 @@ export const fileAddress = (media: Media) => link(media.Part[0]!.key);
 
 export function streamAddress(item: Item, options: { session: string; media: number; quality?: Quality; subtitle?: Stream; offset: number }) {
   const picture = item.Media?.[options.media]?.Part[0]?.Stream?.find((stream) => stream.streamType === 1)?.codec;
-  const pieces = piecesFor(maker, picture);
+  const pieces = piecesFor(maker, picture, panel());
   return link('/video/:/transcode/universal/start.m3u8', {
     path: item.key,
     mediaIndex: options.media,

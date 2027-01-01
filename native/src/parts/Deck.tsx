@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, use, useEffect, useState } from 'react';
 import { ScrollView, type StyleProp, TVFocusGuideView, View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { pointing } from '../lib/pointer';
 import { tv } from '../look/sizes';
 import { GLIDE } from './Target';
 
@@ -59,6 +60,7 @@ function FarDeck({ rows, anchor = 0, lead, gap, onRow, style }: Props) {
               autoFocus
               trapFocusRight
               onFocusEnter={() => {
+                if (pointing()) return;
                 setActive(n);
                 onRow?.(n);
               }}

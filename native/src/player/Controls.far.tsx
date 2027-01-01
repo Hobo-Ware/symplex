@@ -1,6 +1,6 @@
 import { clock, endsAt } from '@web/lib/format';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, StyleSheet, TVEventControl, TVFocusGuideView, useTVEventHandler, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, Pressable, StyleSheet, TVEventControl, TVFocusGuideView, useTVEventHandler, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, interpolateColor, useAnimatedStyle, useDerivedValue, withTiming } from 'react-native-reanimated';
 import { palette } from '../look/palette';
 import { far, gutter, round } from '../look/sizes';
@@ -76,7 +76,9 @@ export function FarControls({ watch }: { watch: Watch }) {
   useTVEventHandler((event) => {
     if (sheetOpen()) return;
     const { eventType, eventKeyAction } = event;
-    if (eventType === 'playPause') {
+    const web = Platform.OS === 'web';
+    if (web && eventType === 'stop') return watch.leave();
+    if (eventType === 'playPause' || (web && eventType === (watch.playing ? 'pause' : 'play'))) {
       watch.toggle();
       return wake();
     }
@@ -141,7 +143,7 @@ export function FarControls({ watch }: { watch: Watch }) {
       <Animated.View style={[{ position: 'absolute', left: gutter, bottom: far(62) }, veil]}>
         <TVFocusGuideView autoFocus trapFocusLeft trapFocusRight trapFocusDown focusable={shown} style={{ flexDirection: 'row', gap: far(16) }}>
           <Tool label="Audio and subtitles" icon="subtitles" onFocus={() => setZone('tools')} onPress={watch.openLanguages} />
-          <Tool label="Quality and speed" icon="quality" onFocus={() => setZone('tools')} onPress={watch.openQuality} />
+          <Tool label={watch.qualityLabel} icon="quality" onFocus={() => setZone('tools')} onPress={watch.openQuality} />
           {watch.chapters.length > 1 ? <Tool label="Chapters" icon="chapters" onFocus={() => setZone('tools')} onPress={watch.openChapters} /> : null}
           {watch.next ? <Tool label="Next episode" icon="next" onFocus={() => setZone('tools')} onPress={() => watch.change(watch.next!)} /> : null}
         </TVFocusGuideView>

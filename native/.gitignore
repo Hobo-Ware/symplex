@@ -3,3 +3,5 @@ android/
 .expo/
 dist/
 expo-env.d.ts
+dist-tv/
+dist-tv.tmp/
