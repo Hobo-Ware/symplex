@@ -395,7 +395,7 @@ def main():
     options.add_argument("--bin")
     options.add_argument("--discover", action="store_true")
     options.add_argument("--seconds", type=int, default=60)
-    options.add_argument("--port", type=int, default=32515)
+    options.add_argument("--port", type=int, default=32516)
     options.add_argument("--dlna-port", type=int, default=32469)
     options.add_argument("--work")
     args = options.parse_args()

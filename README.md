@@ -26,8 +26,12 @@ Open <http://localhost:32400/web/>. Coming from Plex? Read [Moving from Plex](do
 - Gets film and show details, posters and episode lists from Trakt with a free client ID. Without one, or for titles Trakt does not know, it uses TMDB (with your own key), TVmaze, Wikidata and Wikipedia. Music comes from MusicBrainz
 - Plays the original file when it can, and converts it when it must: HLS and DASH, hardware encoding, HDR to SDR, burned-in subtitles
 - Continue Watching, search, filters, collections, smart collections, playlists, play queues
+- Live TV from an HDHomeRun tuner or an M3U list, with a guide, pause and rewind, and recording of single programmes or whole series
+- Skip buttons for intros and credits, found by comparing episodes
+- DLNA for televisions, off until you switch it on
 - Several people with their own history, and libraries you choose to share with each
 - Webhooks in Plex's format, and two-way Trakt sync with your own Trakt client ID
+- Copes with damaged files: a broken film, subtitle or guide does not take the server down
 - A web app for phones and desktops, light and dark
 
 ## Speed
