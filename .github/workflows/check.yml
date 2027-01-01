@@ -31,6 +31,21 @@ jobs:
           path: web/dist
           retention-days: 1
 
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: native
+      - run: bun run check
+        working-directory: native
+      - run: bun run test
+        working-directory: native
+      - run: bunx expo export --platform android
+        working-directory: native
+
   server:
     needs: web
     runs-on: ubuntu-latest
