@@ -49,9 +49,10 @@ pub struct Prefs {
 impl Prefs {
     pub fn load(path: &Path) -> std::io::Result<Prefs> {
         let values = match std::fs::read_to_string(path) {
-            Ok(text) => parse(&text),
+            // Starting over would drop the server's identity and claim, and an unclaimed server lets the whole network in.
+            Ok(text) => parse(&text).ok_or_else(|| damaged(path, "it holds no settings"))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(e),
+            Err(e) => return Err(damaged(path, &e.to_string())),
         };
         Ok(Prefs { path: path.to_owned(), values: RwLock::new(values), changes: Default::default() })
     }
@@ -116,12 +117,17 @@ impl Prefs {
     }
 }
 
-fn parse(text: &str) -> Vec<(String, String)> {
+fn damaged(path: &Path, why: &str) -> std::io::Error {
+    let advice = "restore it from a backup, or delete it to start afresh";
+    std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{} cannot be read ({why}): {advice}", path.display()))
+}
+
+fn parse(text: &str) -> Option<Vec<(String, String)>> {
     let mut reader = quick_xml::Reader::from_str(text);
     loop {
         match reader.read_event() {
             Ok(Event::Empty(e) | Event::Start(e)) if e.name().as_ref() == b"Preferences" => {
-                return e
+                let values = e
                     .attributes()
                     .flatten()
                     .map(|a| {
@@ -130,8 +136,9 @@ fn parse(text: &str) -> Vec<(String, String)> {
                         (key, value)
                     })
                     .collect();
+                return Some(values);
             }
-            Ok(Event::Eof) | Err(_) => return Vec::new(),
+            Ok(Event::Eof) | Err(_) => return None,
             _ => {}
         }
     }
@@ -140,6 +147,17 @@ fn parse(text: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_file_is_refused_and_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Preferences.xml");
+        for broken in [b"".as_slice(), b"<Preferences FriendlyName=\"De", b"<html></html>", b"\xff\xfe junk"] {
+            std::fs::write(&path, broken).unwrap();
+            assert!(Prefs::load(&path).is_err_and(|e| e.to_string().contains("Preferences.xml")));
+            assert_eq!(std::fs::read(&path).unwrap(), broken);
+        }
+    }
 
     #[test]
     fn keeps_unknown_settings_and_known_case() {
