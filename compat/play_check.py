@@ -5,7 +5,7 @@ The script makes its own data folder, lists the films in its database (no scanne
 and then for each path checks that segments join with continuous timestamps, also after seeking, that they
 decode, and how long the first one takes. It stops only the server it started.
 
-usage: play_check.py --bin server/target/release/symplex [--films DIR] [--port N] [--work DIR]
+usage: play_check.py --bin server/target/release/symplex --films DIR [--port N] [--work DIR]
                      [--plex URL --plex-media DIR] [--only TEXT]
 """
 import argparse
@@ -437,7 +437,7 @@ def plex_comparison(plex, symplex, plex_media, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bin", required=True)
-    parser.add_argument("--films", default=str(pathlib.Path.home() / "Documents/symplex/dl"))
+    parser.add_argument("--films", required=True)
     parser.add_argument("--port", type=int, default=32513)
     parser.add_argument("--work")
     parser.add_argument("--plex", help="a real Plex server to time the same requests against")

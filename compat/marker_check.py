@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build media with known intros and end credits, let an empty SymPlex find them, and compare the times.
 
-usage: marker_check.py [--films DIR] [--work DIR] [--binary PATH] [--port N] [--speed] [--url URL --folders DIR]
+usage: marker_check.py --films DIR [--work DIR] [--binary PATH] [--port N] [--speed] [--url URL --folders DIR]
 
 DIR for --films holds the Blender open movies, one folder each, named "Title (Year)". The episodes are cut from
 their sound, with one stretch of it put in as a title theme at a different place in each.
@@ -13,6 +13,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -20,7 +21,6 @@ import urllib.request
 from typing import NamedTuple
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-HOME = pathlib.Path.home()
 INTRO_SLACK, CREDITS_SLACK = 1.0, 3.0
 # A dead port, so the server under test cannot reach any outside service.
 OFFLINE = {"HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost"}
@@ -284,8 +284,8 @@ def start(binary, work, port):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--films", type=pathlib.Path, default=HOME / "Documents/symplex/dl")
-    parser.add_argument("--work", type=pathlib.Path, default=HOME / "Documents/symplex/run/markers-media")
+    parser.add_argument("--films", type=pathlib.Path, required=True)
+    parser.add_argument("--work", type=pathlib.Path, default=pathlib.Path(tempfile.gettempdir()) / "symplex-markers")
     parser.add_argument("--binary", default=ROOT / "server/target/debug/symplex")
     parser.add_argument("--port", type=int, default=32514)
     parser.add_argument("--url", help="use a server that is already running")

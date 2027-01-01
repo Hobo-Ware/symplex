@@ -23,6 +23,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -1677,7 +1678,7 @@ PARTS = {"files": part_files, "library": part_library, "moments": part_moments, 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bin", required=True, type=pathlib.Path)
-    parser.add_argument("--work", type=pathlib.Path, default=pathlib.Path.home() / "Documents/symplex/run/torture")
+    parser.add_argument("--work", type=pathlib.Path, default=pathlib.Path(tempfile.gettempdir()) / "symplex-torture")
     parser.add_argument("--part", action="append", choices=list(PARTS))
     parser.add_argument("--only", help="only cases whose name has this in it")
     parser.add_argument("--keep", action="store_true", help="keep the work folder")

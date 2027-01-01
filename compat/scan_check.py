@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scan a media folder with an empty SymPlex and compare the result with a Plex server holding the same files.
 
-usage: scan_check.py --plex URL [--binary PATH] [--media DIR] [--port N] [--keep DIR] [--server URL]
+usage: scan_check.py --plex URL [--binary PATH] --media DIR [--port N] [--keep DIR] [--server URL]
 
 Items are paired by the files behind them, so titles that differ still line up and are reported.
 """
@@ -231,7 +231,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plex", default="http://localhost:32410")
     parser.add_argument("--binary", default=ROOT / "server/target/debug/symplex", type=pathlib.Path)
-    parser.add_argument("--media", default=pathlib.Path.home() / "Documents/symplex/media", type=pathlib.Path)
+    parser.add_argument("--media", required=True, type=pathlib.Path)
     parser.add_argument("--port", default=32512, type=int)
     parser.add_argument("--keep", type=pathlib.Path, help="keep the data folder here (must not exist yet, or come from an earlier run)")
     parser.add_argument("--server", help="compare a SymPlex that is already running and scanned")

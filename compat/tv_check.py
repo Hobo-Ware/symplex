@@ -5,7 +5,7 @@ The fake tuner listens on 127.0.0.1 only and broadcasts short pieces of real fil
 generated XMLTV guide. The script makes its own data and library folders, starts the server on 127.0.0.1 and stops
 only the processes it started. A full run takes about five minutes, half of that with --part.
 
-usage: tv_check.py --bin server/target/debug/symplex [--films DIR] [--port N] [--work DIR] [--part watch|record] [--quick] [--big]
+usage: tv_check.py --bin server/target/debug/symplex --films DIR [--port N] [--work DIR] [--part watch|record] [--quick] [--big]
 """
 import argparse
 import http.server
@@ -634,7 +634,7 @@ def measure(server, work, channels=200, days=14):
 def main():
     options = argparse.ArgumentParser()
     options.add_argument("--bin", required=True)
-    options.add_argument("--films", default=str(pathlib.Path.home() / "Documents/symplex/dl"))
+    options.add_argument("--films", required=True)
     options.add_argument("--port", type=int, default=32515)
     options.add_argument("--work")
     options.add_argument("--big", action="store_true", help="only measure a guide of 200 channels and 14 days")
