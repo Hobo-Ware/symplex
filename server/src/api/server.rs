@@ -242,7 +242,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> R {
             if req.get("type") != Some("delegation") || req.get("scope") != Some("all") || !app.is_claimed() {
                 return Err(Fail::BAD);
             }
-            let token = app.issue_token(req.user.id, &req.client(), "delegation");
+            let token = app.issue_token(req.user.id, &req.client(), crate::auth::DELEGATION);
             req.reply(El::container().a("size", 0).a("token", token))
         }
         ["player", "timeline", "poll"] | ["photo", ":", "transcode"] => Err(Fail::BAD),

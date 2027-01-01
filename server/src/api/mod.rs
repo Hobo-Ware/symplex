@@ -86,7 +86,9 @@ fn preflight(headers: &HeaderMap) -> Response {
 }
 
 fn is_open(path: &str) -> bool {
-    matches!(path, "/identity" | "/web" | "/favicon.ico" | "/robots.txt" | "/symplex/setup" | "/symplex/sign-in") || path.starts_with("/web/") || path.starts_with("/:/resources/")
+    matches!(path, "/identity" | "/web" | "/favicon.ico" | "/robots.txt" | "/symplex/setup" | "/symplex/sign-in" | "/symplex/pair" | "/symplex/pair/token")
+        || path.starts_with("/web/")
+        || path.starts_with("/:/resources/")
 }
 
 /// The value of `LocationVisibility` that shows file paths to people who are not in charge.

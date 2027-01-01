@@ -24,11 +24,17 @@ const MOST_DEVICES: usize = 5000;
 pub struct Attempts(HashMap<IpAddr, (u32, Instant)>);
 
 impl Attempts {
-    fn allow(&mut self, peer: IpAddr, now: Instant) -> bool {
+    pub(super) fn allow(&mut self, peer: IpAddr, now: Instant) -> bool {
         self.0.retain(|_, (_, since)| now.duration_since(*since) < WINDOW);
         let slot = self.0.entry(peer).or_insert((0, now));
         slot.0 += 1;
         slot.0 <= ATTEMPTS
+    }
+
+    pub(super) fn give_back(&mut self, peer: IpAddr) {
+        if let Some((tries, _)) = self.0.get_mut(&peer) {
+            *tries = tries.saturating_sub(1);
+        }
     }
 
     fn forget(&mut self, peer: IpAddr) {
@@ -36,11 +42,11 @@ impl Attempts {
     }
 }
 
-fn reply(status: StatusCode, body: Value) -> R {
+pub(super) fn reply(status: StatusCode, body: Value) -> R {
     Ok(bytes_reply(status, "application/json", serde_json::to_vec(&body).map_err(|_| Fail::BROKEN)?))
 }
 
-fn body(req: &Req) -> Result<Value, Fail> {
+pub(super) fn body(req: &Req) -> Result<Value, Fail> {
     serde_json::from_slice::<Value>(&req.body).ok().filter(Value::is_object).ok_or(Fail::BAD)
 }
 
@@ -117,6 +123,7 @@ pub async fn setup(app: &Shared, req: &Req) -> R {
             return Err(Fail::FORBIDDEN);
         }
         rename(app, &mut lib, OWNER, &name);
+        app.revoke_tokens(OWNER);
         app.save_user(LocalUser { id: OWNER, password_hash: Some(hash), admin: true, sections: None });
     }
     let token = app.issue_token(OWNER, &req.client(), &name);

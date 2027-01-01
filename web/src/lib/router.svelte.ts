@@ -1,8 +1,9 @@
 const BASE = '/web';
+const SHORT_FOR_TYPING: Record<string, string> = { '/tv': '/settings/connect' };
 
 function read() {
   const path = location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length) : location.pathname;
-  return { path: path === '' || path === '/index.html' ? '/' : path, query: new URLSearchParams(location.search) };
+  return { path: path === '' || path === '/index.html' ? '/' : (SHORT_FOR_TYPING[path] ?? path), query: new URLSearchParams(location.search) };
 }
 
 const first = read();

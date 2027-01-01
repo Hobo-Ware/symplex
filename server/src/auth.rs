@@ -7,6 +7,7 @@ use rustc_hash::FxHashMap;
 use std::net::{IpAddr, Ipv4Addr};
 
 pub const OWNER: Id = 1;
+pub const DELEGATION: &str = "delegation";
 
 #[derive(Clone, Default)]
 pub struct LocalUser {
@@ -16,10 +17,22 @@ pub struct LocalUser {
     pub sections: Option<Vec<Id>>,
 }
 
+#[derive(Clone, Copy)]
+struct Token {
+    account: Id,
+    needs_no_user: bool,
+}
+
+impl Token {
+    fn new(account: Id, name: &str) -> Token {
+        Token { account, needs_no_user: account == OWNER && name != DELEGATION }
+    }
+}
+
 #[derive(Default)]
 pub struct Tokens {
     pub users: FxHashMap<Id, LocalUser>,
-    by_hash: FxHashMap<String, Id>,
+    by_hash: FxHashMap<String, Token>,
 }
 
 impl Tokens {
@@ -38,9 +51,9 @@ impl Tokens {
         for u in users.flatten() {
             out.users.insert(u.id, u);
         }
-        let mut q = conn.prepare("SELECT token_hash,account_id FROM local_tokens")?;
-        for (h, id) in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Id>(1)?)))?.flatten() {
-            out.by_hash.insert(h, id);
+        let mut q = conn.prepare("SELECT token_hash,account_id,name FROM local_tokens")?;
+        for (h, token) in q.query_map([], |r| Ok((r.get::<_, String>(0)?, Token::new(r.get(1)?, &r.get::<_, String>(2)?))))?.flatten() {
+            out.by_hash.insert(h, token);
         }
         Ok(out)
     }
@@ -58,7 +71,7 @@ pub fn check_password(password: &str, hash: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|h| argon2::Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
 }
 
-fn same(a: &str, b: &str) -> bool {
+pub(crate) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -101,8 +114,13 @@ impl App {
                 return Ok(owner());
             }
             let tokens = self.tokens.read();
-            if let Some(u) = tokens.by_hash.get(&util::sha1_hex(token)).and_then(|id| tokens.users.get(id)) {
-                return Ok(User { id: u.id, admin: u.admin, sections: u.sections.clone() });
+            if let Some(known) = tokens.by_hash.get(&util::sha1_hex(token)) {
+                if let Some(u) = tokens.users.get(&known.account) {
+                    return Ok(User { id: u.id, admin: u.admin, sections: u.sections.clone() });
+                }
+                if known.needs_no_user {
+                    return Ok(owner());
+                }
             }
         }
         let Some(peer) = trusted_peer else {
@@ -121,7 +139,7 @@ impl App {
     pub fn issue_token(&self, account: Id, client: &str, name: &str) -> String {
         let token = util::random_token(24);
         let hash = util::sha1_hex(&token);
-        self.tokens.write().by_hash.insert(hash.clone(), account);
+        self.tokens.write().by_hash.insert(hash.clone(), Token::new(account, name));
         let (client, name) = (client.to_owned(), name.to_owned());
         self.store.db.run(move |t| {
             t.execute("INSERT OR REPLACE INTO local_tokens VALUES (?1,?2,?3,?4,?5,?5)", rusqlite::params![hash, account, client, name, util::now()])?;
@@ -131,7 +149,8 @@ impl App {
     }
 
     pub fn revoke_tokens(&self, account: Id) {
-        self.tokens.write().by_hash.retain(|_, a| *a != account);
+        self.edit.forget_pairs(account);
+        self.tokens.write().by_hash.retain(|_, t| t.account != account);
         self.store.db.run(move |t| t.execute("DELETE FROM local_tokens WHERE account_id=?1", [account]).map(|_| ()));
     }
 

@@ -9,6 +9,7 @@
   import { report, toast } from '../lib/toast.svelte';
   import type { Section, Setting } from '../lib/types';
   import Button from '../parts/Button.svelte';
+  import ConnectTv from '../parts/ConnectTv.svelte';
   import Dialog from '../parts/Dialog.svelte';
   import Icon from '../parts/Icon.svelte';
   import Menu from '../parts/Menu.svelte';
@@ -25,6 +26,7 @@
   type Page = { id: string; label: string; icon: string; groups?: string[]; admin?: boolean };
   const PAGES: Page[] = [
     { id: 'you', label: 'You', icon: 'user' },
+    { id: 'connect', label: 'Connect a TV', icon: 'tv' },
     { id: 'general', label: 'General', icon: 'server', groups: ['general'], admin: true },
     { id: 'libraries', label: 'Libraries', icon: 'library', groups: ['library'], admin: true },
     { id: 'users', label: 'People', icon: 'users', admin: true },
@@ -168,6 +170,8 @@
         <Trakt />
         <div class="line"><div><b>{session.name}</b><p class="numbers">SymPlex, server version {session.version}</p></div></div>
       </section>
+    {:else if shownPage.id === 'connect'}
+      <ConnectTv />
     {:else if shownPage.id === 'users'}
       <Users />
     {:else if shownPage.id === 'tv'}

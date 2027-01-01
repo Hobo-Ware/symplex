@@ -5,6 +5,7 @@ mod fields;
 mod items;
 mod managed;
 mod misc;
+mod pair;
 mod playlists;
 mod queues;
 mod sections;
@@ -27,12 +28,19 @@ pub struct State {
     hubs: parking_lot::Mutex<Option<Vec<managed::Row>>>,
     queues: parking_lot::Mutex<queues::Queues>,
     attempts: parking_lot::Mutex<users::Attempts>,
+    pairs: parking_lot::Mutex<pair::Pairs>,
     setup_code: String,
 }
 
 impl Default for State {
     fn default() -> State {
-        State { hubs: Default::default(), queues: Default::default(), attempts: Default::default(), setup_code: crate::util::random_token(8) }
+        State { hubs: Default::default(), queues: Default::default(), attempts: Default::default(), pairs: Default::default(), setup_code: crate::util::random_token(8) }
+    }
+}
+
+impl State {
+    pub fn forget_pairs(&self, account: Id) {
+        self.pairs.lock().forget(account);
     }
 }
 
@@ -86,6 +94,11 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ["symplex", "sign-in"] if post => users::sign_in(app, req).await,
         ["symplex", "sign-out"] if post => users::sign_out(app, req),
         ["symplex", "me"] if get => users::me(app, req),
+        ["symplex", "pair"] if post => pair::start(app, req),
+        ["symplex", "pair", "token"] if post => pair::token(app, req),
+        ["symplex", "pair", "look"] if post => pair::look(app, req),
+        ["symplex", "pair", "confirm"] if post => pair::confirm(app, req),
+        ["symplex", "pair", "undo"] if post => pair::undo(app, req),
         ["symplex", "users"] if get => users::list(app, req),
         ["symplex", "users"] if post => users::create(app, req).await,
         ["symplex", "users", id] if put => match number(id) {
