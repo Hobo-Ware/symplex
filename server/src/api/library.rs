@@ -465,7 +465,7 @@ fn section_read(app: &App, req: &Req, lib: &Library, s: &Section, rest: &[&str])
             let query = req.get("query").unwrap_or("");
             let kind = requested_kinds(req, s.kind).first().copied().unwrap_or(s.kind);
             let wanted = util::words(query).join(" ");
-            let ids = lib.of_kind(s.id, kind).iter().copied().filter(|i| !wanted.is_empty() && lib.items[i].search_key.contains(&wanted)).collect();
+            let ids = lib.of_kind(s.id, kind).iter().copied().filter(|i| !wanted.is_empty() && lib.items[i].search_key().contains(&wanted)).collect();
             paged(req, not_for_sync(section_container(s, Some(&format!("Search for '{query}'")), kind::name(kind))), ids, &view)
         }
         ["folder"] => {
@@ -616,8 +616,8 @@ fn facets(req: &Req, ctx: &Ctx, s: &Section, field: &str) -> R {
         for i in items {
             seen.extend(lib.tagged(i, tag_kind).take(limit).map(|t| t.id));
         }
-        let mut tags: Vec<&Tag> = seen.iter().filter_map(|t| lib.tags.get(t)).collect();
-        tags.sort_by_cached_key(|t| util::fold(&t.name));
+        let mut tags: Vec<Tag> = seen.iter().filter_map(|t| lib.tags.get(t)).collect();
+        tags.sort_by_cached_key(|t| util::fold(t.name));
         tags.into_iter()
             .map(|t| {
                 let el = facet(s, field, t.id.to_string(), t.name.to_string(), Some(t.card().thumb).filter(|a| !a.is_empty()).map(|a| crate::play::shown(&a)));

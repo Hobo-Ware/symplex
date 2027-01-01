@@ -12,6 +12,7 @@ mod listen;
 mod logs;
 mod model;
 mod names;
+mod owners;
 mod packed;
 mod play;
 mod prefs;
@@ -22,6 +23,7 @@ mod seed;
 mod shelf;
 mod small;
 mod store;
+mod tags;
 mod tls;
 mod tv;
 mod util;
@@ -63,7 +65,33 @@ fn give_back_memory() {
     unsafe { libmimalloc_sys::mi_collect(true) }
 }
 
+/// Linux backs memory with pages of 2 MB and keeps a whole one when only part of it is given back.
+/// This is not a setting of the process, because ffmpeg would take that over.
+#[cfg(target_os = "linux")]
+fn use_small_pages() {
+    let ours = Box::new(0u8);
+    let here = std::ptr::from_ref(std::hint::black_box(&*ours)) as usize;
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+    let ranges = maps.lines().filter_map(|line| line.split_once(' ')?.0.split_once('-'));
+    let mut ranges = ranges.filter_map(|(from, to)| Some((usize::from_str_radix(from, 16).ok()?, usize::from_str_radix(to, 16).ok()?)));
+    if let Some((from, to)) = ranges.find(|(from, to)| (*from..*to).contains(&here)) {
+        // SAFETY: the range is memory of this process, and the advice does not change what it holds.
+        unsafe { libc::madvise(from as *mut libc::c_void, to - from, libc::MADV_NOHUGEPAGE) };
+    }
+}
+
+/// `mi_option_purge_delay` in mimalloc.h, which the bindings leave out.
+const MILLISECONDS_BEFORE_GIVING_BACK: libmimalloc_sys::mi_option_t = 15;
+
+fn give_back_at_once() {
+    // SAFETY: it only changes a number that the allocator reads.
+    unsafe { libmimalloc_sys::mi_option_set(MILLISECONDS_BEFORE_GIVING_BACK, 0) }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    give_back_at_once();
+    #[cfg(target_os = "linux")]
+    use_small_pages();
     tokio::runtime::Builder::new_multi_thread().enable_all().on_thread_park(give_back_memory).build()?.block_on(serve())
 }
 
@@ -75,6 +103,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     shelf::start(&data);
     let app = app::App::open(&data, args.transcode_dir, &args.path_map)?;
     app.obey_settings();
+    give_back_memory();
     let address = SocketAddr::new(args.bind, args.port);
     let listener = tokio::net::TcpListener::bind(address).await.map_err(|e| cannot_listen(&e, address))?;
     tracing::info!("SymPlex {} is ready on http://localhost:{}", app::PRODUCT_VERSION, args.port);

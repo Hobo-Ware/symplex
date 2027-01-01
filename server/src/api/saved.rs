@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 const LONGEST_KEPT: Duration = Duration::from_secs(60);
 const MOST_KEPT: usize = 256;
 const LARGEST_KEPT: usize = 2 * 1024 * 1024;
-const MOST_BYTES: usize = 8 * 1024 * 1024;
+const MOST_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct Answers(Mutex<Kept>);

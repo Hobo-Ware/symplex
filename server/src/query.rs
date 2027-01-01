@@ -8,6 +8,7 @@ pub enum Value<'a> {
     Text(&'a str),
     Long(Str),
     Texts(Vec<String>),
+    Guids,
     Tags(u16),
     Flag(bool),
 }
@@ -87,8 +88,7 @@ impl<'a> Ctx<'a> {
         let num = |v: Option<f64>| Value::Number(v);
         let int = |v: Option<i64>| Value::Number(v.map(|x| x as f64));
         if field == "guid" {
-            let external = self.lib.tagged(i, tag::GUID).map(|t| t.name.to_string());
-            return Value::Texts(std::iter::once(i.guid.to_string()).chain(external).collect());
+            return Value::Guids;
         }
         if let Some(k) = tag_field(field) {
             return Value::Tags(k);
@@ -127,7 +127,7 @@ impl<'a> Ctx<'a> {
             "unviewedLeafCount" | "unwatchedLeafCount" => int(Some(self.unviewed_leaves(i) as i64)),
             "leafCount" | "mediaCount" => int(Some(self.lib.leaves(i.id).len() as i64)),
             "childCount" => int(Some(i.children.len() as i64)),
-            "unmatched" => Value::Flag(i.guid.starts_with("local://") || i.guid.is_empty()),
+            "unmatched" => Value::Flag(i.unmatched),
             "duplicate" => Value::Flag(i.facts.copies > 1),
             "trash" => Value::Flag(i.deleted_at.is_some() || i.facts.trashed),
             "hdr" => Value::Flag(i.facts.hdr),
@@ -408,6 +408,10 @@ fn run(t: &Test, ctx: &Ctx, i: &Item) -> bool {
             let hit = t.values.iter().any(|v| have.iter().any(|h| h.eq_ignore_ascii_case(v)));
             hit != negative
         }
+        Value::Guids => {
+            let hit = t.values.iter().any(|v| i.has_guid(v) || ctx.lib.has_tag(i, tag::GUID, v));
+            hit != negative
+        }
         Value::Text(have) => text_matches(t, have) != negative,
         Value::Long(have) => text_matches(t, &have) != negative,
         Value::Number(have) => {
@@ -495,8 +499,9 @@ fn sort_value<'a>(ctx: &Ctx<'a>, i: &'a Item, k: &SortKey) -> Key<'a> {
         Value::Text(s) => Key::Text(util::fold(s).into()),
         Value::Long(s) => Key::Text(util::fold(&s).into()),
         Value::Flag(b) => Key::Number(b as u8 as f64),
+        Value::Guids => Key::Text(target.guid().to_string().into()),
         Value::Texts(v) => v.into_iter().next().map_or(Key::Missing, |s| Key::Text(s.into())),
-        Value::Tags(kind) => ctx.lib.tagged(target, kind).next().map_or(Key::Missing, |t| Key::Text(util::fold(&t.name).into())),
+        Value::Tags(kind) => ctx.lib.tagged(target, kind).next().map_or(Key::Missing, |t| Key::Text(util::fold(t.name).into())),
     }
 }
 
@@ -538,18 +543,9 @@ mod tests {
     fn library() -> Library {
         let mut lib = Library::default();
         for (id, title, year, rating) in [(1, "Heat", 1995, 8.3), (2, "The Matrix", 1999, 8.7), (3, "Dune", 2021, 7.9)] {
-            let item = Item {
-                id,
-                section: 1,
-                kind: kind::MOVIE,
-                guid: format!("local://{id}").into(),
-                title: title.into(),
-                year: Some(year).into(),
-                rating: Some(rating).into(),
-                ..Default::default()
-            };
-            let mut full = Full { item, title_sort: util::default_title_sort(title, "en").into(), ..Default::default() };
-            full.sort_key = crate::store::sort_key(&full);
+            let item = Item { id, section: 1, kind: kind::MOVIE, title: title.into(), year: Some(year).into(), rating: Some(rating).into(), ..Default::default() };
+            let mut full = Full { item, guid: format!("local://{id}").into(), title_sort: util::default_title_sort(title, "en").into(), ..Default::default() };
+            crate::store::set_keys(&mut full);
             lib.items.insert(full.pack());
         }
         lib.reindex();

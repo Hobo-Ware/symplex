@@ -78,6 +78,13 @@ impl Shelf {
         Ok(Piece::Kept(self.number << PLACE_BITS | at))
     }
 
+    /// Stops the request when the disk fails, because carrying on with an empty item could save it that way.
+    fn bytes(&self, at: u64, len: u32) -> Vec<u8> {
+        let mut bytes = vec![0; len as usize];
+        self.file.read_exact_at(&mut bytes, at).expect("the scratch file can be read");
+        bytes
+    }
+
     fn copies(&self, pieces: &[(&mut Piece, u32)]) -> std::io::Result<Vec<Piece>> {
         let mut copies = Vec::with_capacity(pieces.len());
         for some in pieces.chunks(COPIED_AT_ONCE) {
@@ -100,10 +107,6 @@ impl Piece {
         shelf.and_then(|s| s.put(&bytes).ok()).unwrap_or_else(|| Piece::Held(bytes.into()))
     }
 
-    pub fn lasting(all: &[Vec<u8>]) -> Vec<Piece> {
-        Piece::split(Piece::put(all.concat(), SHELVES.read().as_ref().map(|s| s.lasting.clone())), all)
-    }
-
     fn split(whole: Piece, all: &[Vec<u8>]) -> Vec<Piece> {
         match whole {
             Piece::Kept(start) => all
@@ -118,7 +121,6 @@ impl Piece {
         }
     }
 
-    /// Stops the request when the disk fails, because carrying on with an empty item could save it that way.
     pub fn read(&self, from: u32, len: u32) -> Cow<'_, [u8]> {
         if len == 0 {
             return Cow::Borrowed(&[]);
@@ -128,9 +130,7 @@ impl Piece {
             Piece::Kept(place) => {
                 let number = place >> PLACE_BITS;
                 let shelf = shelf(number).expect("the shelf of a piece is open");
-                let mut bytes = vec![0; len as usize];
-                shelf.file.read_exact_at(&mut bytes, (place & ((1 << PLACE_BITS) - 1)) + u64::from(from)).expect("the scratch file can be read");
-                Cow::Owned(bytes)
+                Cow::Owned(shelf.bytes((place & ((1 << PLACE_BITS) - 1)) + u64::from(from), len))
             }
         }
     }
@@ -149,6 +149,19 @@ pub fn is_mostly_waste() -> bool {
         let waste = s.waste.load(Relaxed);
         waste > WASTE_ALLOWED && waste > s.end.load(Relaxed) / 2
     })
+}
+
+/// Where the bytes are on the lasting shelf. None without such a shelf, or when its disk is full.
+pub fn put_lasting(bytes: &[u8]) -> Option<u32> {
+    let shelf = SHELVES.read().as_ref()?.lasting.clone();
+    let at = shelf.end.fetch_add(bytes.len() as u64, Relaxed);
+    let fits = u32::try_from(at + bytes.len() as u64).is_ok();
+    (fits && shelf.file.write_all_at(bytes, at).is_ok()).then_some(at as u32)
+}
+
+pub fn read_lasting(at: u32, len: u32) -> Vec<u8> {
+    let shelf = SHELVES.read().as_ref().map(|s| s.lasting.clone()).expect("the lasting shelf stays open");
+    shelf.bytes(at.into(), len)
 }
 
 /// Moves pieces of the given lengths to a new shelf. They all stay where they are when that fails.
@@ -180,12 +193,12 @@ mod tests {
         start(folder.path());
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
         let one = Piece::new(b"hello world".to_vec());
-        let many = Piece::lasting(&[b"a".to_vec(), Vec::new(), b"bcd".to_vec()]);
+        let lasting = put_lasting(b"abcd").unwrap();
         let mut moved = [one.clone(), Piece::Held((*b"!").into()), Piece::default()];
         clean_up(moved.iter_mut().zip([11, 1, 0]).collect());
         assert!(moved[..2].iter().all(|p| matches!(p, Piece::Kept(place) if place >> PLACE_BITS == 2)));
         assert_eq!((&*one.read(0, 5), &*moved[0].read(6, 5), &*moved[1].read(0, 1)), (&b"hello"[..], &b"world"[..], &b"!"[..]));
-        assert_eq!((&*many[0].read(0, 1), &*many[2].read(1, 2)), (&b"a"[..], &b"cd"[..]));
+        assert_eq!(read_lasting(lasting + 1, 3), b"bcd");
     }
 
     #[test]

@@ -1,7 +1,9 @@
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
+pub use crate::owners::Owners;
 pub use crate::small::{Maybe, Str, Word};
+pub use crate::tags::{Tag, TagCard, TagNames, Tags, WholeTag};
 pub type Id = u32;
 
 pub mod kind {
@@ -207,46 +209,6 @@ impl Tagging {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct Tag {
-    pub id: Id,
-    pub kind: u16,
-    pub name: Str,
-    pub item: Option<Id>,
-    pub key_hash: GuidKey,
-    pub card: crate::shelf::Piece,
-    pub card_size: u32,
-}
-
-/// What only a tag's own entry shows, so it is read when needed.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct TagCard {
-    pub thumb: Str,
-    pub key: Str,
-    pub value: Option<i64>,
-    pub parent: Option<Id>,
-    pub extra: Extra,
-    pub created_at: i64,
-}
-
-impl Tag {
-    pub fn card(&self) -> TagCard {
-        if self.card_size == 0 { TagCard::default() } else { postcard::from_bytes(&self.card.read(0, self.card_size)).expect("written by with_cards") }
-    }
-
-    pub fn set_card(&mut self, card: &TagCard) {
-        *self = Tag::with_cards(vec![(std::mem::take(self), card.clone())]).remove(0);
-    }
-
-    pub fn with_cards(tags: Vec<(Tag, TagCard)>) -> Vec<Tag> {
-        let cards: Vec<Vec<u8>> = tags.iter().map(|(_, card)| postcard::to_stdvec(card).expect("plain data can be written")).collect();
-        let places = crate::shelf::Piece::lasting(&cards);
-        let key_hash = |key: &str| if key.is_empty() { 0 } else { guid_key(key) };
-        let filled = tags.into_iter().zip(cards).zip(places);
-        filled.map(|(((tag, card), bytes), place)| Tag { key_hash: key_hash(&card.key), card: place, card_size: bytes.len() as u32, ..tag }).collect()
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stream {
     pub id: Id,
@@ -315,11 +277,14 @@ pub struct Item {
     pub section: Id,
     pub parent: Id,
     pub kind: u8,
-    pub guid: Str,
     pub guid_key: GuidKey,
+    pub guid_has_capitals: bool,
+    pub unmatched: bool,
+    pub guid_has_outside_id: bool,
+    pub guid_is_from_symplex: bool,
     pub title: Str,
     pub sort_key: Str,
-    pub search_key: Str,
+    pub search_key_unless_sort_key: Str,
     pub original_title: Str,
     pub studio: Word,
     pub content_rating: Word,
@@ -348,11 +313,42 @@ pub struct Item {
     pub packed: crate::packed::Packed,
 }
 
+const NO_WORDS: &str = " ";
+
+impl Item {
+    pub fn guid(&self) -> Str {
+        self.words().guid
+    }
+
+    pub fn has_guid(&self, guid: &str) -> bool {
+        let same = [guid, &guid.to_ascii_lowercase()].iter().any(|g| guid_key(g) == self.guid_key);
+        same || self.guid_has_capitals && self.guid().eq_ignore_ascii_case(guid)
+    }
+
+    pub fn search_key(&self) -> &str {
+        match &*self.search_key_unless_sort_key {
+            "" => &self.sort_key,
+            words => words,
+        }
+    }
+
+    pub fn set_keys(&mut self, sort: String, search: &str) {
+        self.search_key_unless_sort_key = match search {
+            same if same == sort => "",
+            "" => NO_WORDS,
+            words => words,
+        }
+        .into();
+        self.sort_key = sort.into();
+    }
+}
+
 /// Everything about an item. Changes go here and come back through `Library::put`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Full {
     #[serde(skip)]
     pub item: Item,
+    pub guid: Str,
     pub slug: Str,
     pub title_sort: Str,
     pub tagline: Str,
@@ -584,132 +580,92 @@ pub type GuidKey = u64;
 
 pub fn guid_key(guid: &str) -> GuidKey {
     use sha1::Digest;
+    if guid.is_empty() {
+        return 0;
+    }
     let hash: [u8; 20] = sha1::Sha1::digest(guid).into();
     u64::from_le_bytes(hash[..8].try_into().expect("eight bytes"))
 }
 
-/// Every item by its number. Boxed, because a table that grows keeps up to half of its places empty.
+const TOGETHER: usize = 128;
+
 #[derive(Default)]
-pub struct Items(FxHashMap<Id, Box<Item>>);
+pub struct Items {
+    blocks: Vec<Vec<Item>>,
+    places: FxHashMap<Id, u32>,
+}
 
 impl Items {
+    fn split(place: u32) -> (usize, usize) {
+        (place as usize / TOGETHER, place as usize % TOGETHER)
+    }
+
     pub fn get(&self, id: &Id) -> Option<&Item> {
-        self.0.get(id).map(|i| &**i)
+        let (block, at) = Self::split(*self.places.get(id)?);
+        Some(&self.blocks[block][at])
     }
 
     pub fn get_mut(&mut self, id: &Id) -> Option<&mut Item> {
-        self.0.get_mut(id).map(|i| &mut **i)
+        let (block, at) = Self::split(*self.places.get(id)?);
+        Some(&mut self.blocks[block][at])
     }
 
     pub fn insert(&mut self, item: Item) {
-        self.0.insert(item.id, Box::new(item));
+        if let Some(old) = self.get_mut(&item.id) {
+            *old = item;
+            return;
+        }
+        self.places.insert(item.id, self.places.len() as u32);
+        match self.blocks.last_mut().filter(|b| b.len() < TOGETHER) {
+            Some(block) => block.push(item),
+            None => {
+                let mut block = Vec::with_capacity(TOGETHER);
+                block.push(item);
+                self.blocks.push(block);
+            }
+        }
     }
 
     pub fn remove(&mut self, id: &Id) -> Option<Item> {
-        self.0.remove(id).map(|i| *i)
+        let place = self.places.remove(id)?;
+        let block = self.blocks.last_mut().expect("a place is in a block");
+        let last = block.pop().expect("no block is empty");
+        if block.is_empty() {
+            self.blocks.pop();
+        }
+        if last.id == *id {
+            return Some(last);
+        }
+        self.places.insert(last.id, place);
+        let (block, at) = Self::split(place);
+        Some(std::mem::replace(&mut self.blocks[block][at], last))
     }
 
     pub fn contains_key(&self, id: &Id) -> bool {
-        self.0.contains_key(id)
+        self.places.contains_key(id)
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &Id> {
-        self.0.keys()
+        self.values().map(|i| &i.id)
     }
 
     pub fn values(&self) -> impl Iterator<Item = &Item> {
-        self.0.values().map(|i| &**i)
+        self.blocks.iter().flatten()
     }
 
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Item> {
-        self.0.values_mut().map(|i| &mut **i)
+        self.blocks.iter_mut().flatten()
     }
 
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.places.len()
     }
 }
 
 impl std::ops::Index<&Id> for Items {
     type Output = Item;
     fn index(&self, id: &Id) -> &Item {
-        &self.0[id]
-    }
-}
-
-/// Every tag by its number. The records stand side by side, because a table of them would be half empty.
-#[derive(Default)]
-pub struct Tags {
-    all: Vec<Tag>,
-    places: FxHashMap<Id, u32>,
-}
-
-impl Tags {
-    pub fn get(&self, id: &Id) -> Option<&Tag> {
-        self.places.get(id).map(|at| &self.all[*at as usize])
-    }
-
-    pub fn get_mut(&mut self, id: &Id) -> Option<&mut Tag> {
-        self.places.get(id).map(|at| &mut self.all[*at as usize])
-    }
-
-    pub fn insert(&mut self, tag: Tag) {
-        match self.places.get(&tag.id) {
-            Some(at) => self.all[*at as usize] = tag,
-            None => {
-                self.places.insert(tag.id, self.all.len() as u32);
-                self.all.push(tag);
-            }
-        }
-    }
-
-    pub fn expect_more(&mut self, count: usize) {
-        self.all.reserve_exact(count);
-        self.places.reserve(count);
-    }
-
-    pub fn values(&self) -> std::slice::Iter<'_, Tag> {
-        self.all.iter()
-    }
-
-    pub fn len(&self) -> usize {
-        self.all.len()
-    }
-}
-
-/// Finds tags by name. It holds only their numbers, as the tags have the names.
-#[derive(Default)]
-pub struct TagNames(hashbrown::HashTable<Id>);
-
-impl TagNames {
-    fn hash(kind: u16, lower: &str) -> u64 {
-        use std::hash::BuildHasher;
-        rustc_hash::FxBuildHasher.hash_one((kind, lower))
-    }
-
-    fn is(tags: &Tags, id: Id, kind: u16, lower: &str) -> bool {
-        tags.get(&id).is_some_and(|t| t.kind == kind && t.name.to_lowercase() == lower)
-    }
-
-    pub fn find(&self, tags: &Tags, kind: u16, name: &str) -> Option<Id> {
-        let lower = name.to_lowercase();
-        self.0.find(Self::hash(kind, &lower), |id| Self::is(tags, *id, kind, &lower)).copied()
-    }
-
-    /// The first tag with a name keeps it.
-    pub fn add(&mut self, tags: &Tags, tag: Id) {
-        let Some(t) = tags.get(&tag) else { return };
-        if self.find(tags, t.kind, &t.name).is_none() {
-            let hash_of = |id: &Id| tags.get(id).map_or(0, |t| Self::hash(t.kind, &t.name.to_lowercase()));
-            self.0.insert_unique(hash_of(&tag), tag, hash_of);
-        }
-    }
-
-    pub fn remove(&mut self, tags: &Tags, kind: u16, name: &str) {
-        let lower = name.to_lowercase();
-        if let Ok(entry) = self.0.find_entry(Self::hash(kind, &lower), |id| Self::is(tags, *id, kind, &lower)) {
-            entry.remove();
-        }
+        self.get(id).expect("the item exists")
     }
 }
 
@@ -723,10 +679,10 @@ pub struct Library {
     pub searched: FxHashMap<u16, crate::names::Names>,
     pub collected: FxHashMap<Id, Vec<Id>>,
     pub by_section: FxHashMap<(Id, u8), Vec<Id>>,
-    pub by_guid: FxHashMap<GuidKey, Vec<Id>>,
-    pub part_owner: FxHashMap<Id, Id>,
-    pub media_owner: FxHashMap<Id, Id>,
-    pub stream_owner: FxHashMap<Id, Id>,
+    pub by_guid: hashbrown::HashTable<Id>,
+    pub part_owner: Owners,
+    pub media_owner: Owners,
+    pub stream_owner: Owners,
     pub directories: FxHashMap<Id, Directory>,
     pub watches: FxHashMap<(Id, GuidKey), Watch>,
     pub views: Vec<View>,
@@ -756,5 +712,39 @@ mod tests {
         assert_eq!(&*i.user_fields, "lockedFields=");
         i.set_lock("nonsense", true);
         assert_eq!(&*i.user_fields, "lockedFields=");
+    }
+
+    #[test]
+    fn items_keep_their_places_when_others_go() {
+        let mut items = Items::default();
+        let count = TOGETHER as Id * 2 + 3;
+        (1..=count).for_each(|id| items.insert(Item { id, parent: id + 1, ..Default::default() }));
+        items.insert(Item { id: 5, parent: 99, ..Default::default() });
+        let gone: Vec<Id> = (1..=count).filter(|id| id % 3 == 0 || *id > count - 4).collect();
+        assert!(gone.iter().all(|id| items.remove(id).is_some_and(|i| i.id == *id) && items.remove(id).is_none()));
+        let left: Vec<Id> = (1..=count).filter(|id| !gone.contains(id)).collect();
+        assert!(left.iter().all(|id| items[id].id == *id && items[id].parent == if *id == 5 { 99 } else { id + 1 }));
+        assert_eq!((items.len(), items.values().count()), (left.len(), left.len()));
+        left.iter().for_each(|id| drop(items.remove(id)));
+        assert_eq!((items.len(), items.blocks.len()), (0, 0));
+    }
+
+    #[test]
+    fn a_guid_is_found_whatever_its_capitals() {
+        let item = |guid: &str| Full { guid: guid.into(), ..Default::default() }.pack();
+        let (small, large, none) = (item("plex://movie/ab"), item("imdb://TT1"), item(""));
+        assert!(small.has_guid("plex://movie/ab") && small.has_guid("PLEX://movie/AB") && !small.has_guid("plex://movie/a"));
+        assert!(large.has_guid("imdb://TT1") && large.has_guid("IMDB://tt1") && !large.has_guid("imdb://tt2"));
+        assert!(none.has_guid("") && !none.has_guid("imdb://tt2") && !small.has_guid(""));
+        assert_eq!((&*small.guid(), &*large.guid(), &*none.guid()), ("plex://movie/ab", "imdb://TT1", ""));
+    }
+
+    #[test]
+    fn search_words_are_kept_only_when_they_differ() {
+        let mut item = Item::default();
+        for (sort, search) in [("matrix", "the matrix"), ("heat", "heat"), ("abc", ""), ("", "")] {
+            item.set_keys(sort.into(), search);
+            assert_eq!((&*item.sort_key, item.search_key().trim()), (sort, search));
+        }
     }
 }

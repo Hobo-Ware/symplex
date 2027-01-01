@@ -1,7 +1,7 @@
 //! Everything that tells other programs what happens here: Trakt, webhooks and network discovery.
 
 mod discovery;
-mod ids;
+pub mod ids;
 pub mod trakt;
 mod webhooks;
 

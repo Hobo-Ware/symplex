@@ -28,11 +28,11 @@ pub fn resolve(app: &App, i: &Item, url: &str) -> Option<Source> {
         return Some(Source::Remote(url.to_owned()));
     }
     if let Some(rest) = url.strip_prefix("metadata://") {
-        let base = app.dirs.bundle(i.kind, &i.guid).join("Contents");
+        let base = app.dirs.bundle(i.kind, &i.guid()).join("Contents");
         return ["_combined", "_stored"].iter().map(|d| base.join(d).join(rest)).find(|p| p.exists()).map(Source::File);
     }
     if let Some(rest) = url.strip_prefix("upload://") {
-        let path = app.dirs.bundle(i.kind, &i.guid).join("Uploads").join(rest);
+        let path = app.dirs.bundle(i.kind, &i.guid()).join("Uploads").join(rest);
         return path.exists().then_some(Source::File(path));
     }
     if let Some(rest) = url.strip_prefix("media://") {

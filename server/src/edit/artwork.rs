@@ -121,7 +121,7 @@ pub async fn upload(app: &Shared, req: &Req, id: Id, element: Element) -> R {
     let bundle = {
         let lib = app.store.lib.read();
         let i = visible_item(&lib, req, id)?;
-        app.dirs.bundle(i.kind, &i.guid)
+        app.dirs.bundle(i.kind, &i.guid())
     };
     let name = util::sha1_hex(&bytes);
     let folder = bundle.join("Uploads").join(element.folder);

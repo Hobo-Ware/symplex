@@ -169,7 +169,7 @@ fn edit_tags(app: &App, lib: &mut Library, item: &mut Full, kind: u16, edit: &Ta
         chosen.push(tagging);
     }
     let gone: Vec<Str> = edit.remove.iter().map(|n| tag_lookup_key(n)).collect();
-    let dropped = |t: &Tagging| lib.tags.get(&t.tag).is_some_and(|g| gone.contains(&tag_lookup_key(&g.name)));
+    let dropped = |t: &Tagging| lib.tags.get(&t.tag).is_some_and(|g| gone.contains(&tag_lookup_key(g.name)));
     if kind == tag::COLLECTION {
         let mut last = mine.iter().map(|t| t.index).max().unwrap_or(0);
         for t in chosen {
@@ -213,13 +213,13 @@ fn reparent(app: &App, lib: &mut Library, item: &mut Full, to: &NewParent) {
                     section: item.section,
                     parent: lib.parent(item).filter(|p| p.kind == wanted).map_or(0, |p| p.parent),
                     kind: wanted,
-                    guid: format!("local://{id}").into(),
                     title: title.as_str().into(),
                     added_at: now,
                     created_at: now,
                     updated_at: now,
                     ..Default::default()
                 },
+                guid: format!("local://{id}").into(),
                 title_sort: util::default_title_sort(title, &language).into(),
                 ..Default::default()
             };

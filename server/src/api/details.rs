@@ -123,7 +123,7 @@ pub fn recently_added(app: &Shared, req: &Req) -> R {
     req.list(el, "Metadata", list)
 }
 
-pub fn tag_el(t: &Tag) -> El {
+pub fn tag_el(t: Tag) -> El {
     let card = t.card();
     El::new("Directory")
         .a("id", t.id)
@@ -139,14 +139,14 @@ pub fn tags(app: &Shared, req: &Req) -> R {
     let lib = app.store.lib.read();
     let used: Option<rustc_hash::FxHashSet<Id>> =
         req.user.sections.as_ref().map(|_| lib.items.values().filter(|i| i.section != 0 && req.user.can_see(i.section)).flat_map(|i| i.tag_ids()).collect());
-    let mut found: Vec<&Tag> = lib.tags.values().filter(|t| t.kind == kind && used.as_ref().is_none_or(|u| u.contains(&t.id))).collect();
+    let mut found: Vec<Tag> = lib.tags.values().filter(|t| t.kind == kind && used.as_ref().is_none_or(|u| u.contains(&t.id))).collect();
     found.sort_by_key(|t| t.id);
     req.list(El::container().a("identifier", LIBRARY_ID), "Directory", found.into_iter().map(tag_el).collect())
 }
 
 pub fn person(app: &Shared, req: &Req, id: &str, rest: &[&str]) -> R {
     let lib = app.store.lib.read();
-    let tag = id.parse::<Id>().ok().and_then(|id| lib.tags.get(&id)).or_else(|| lib.tags.values().find(|t| t.key_hash == guid_key(id)));
+    let tag = id.parse::<Id>().ok().and_then(|id| lib.tags.get(&id)).or_else(|| lib.tags.with_key(id).next());
     let tag = tag.ok_or(Fail::MISSING)?;
     let el = El::container().a("identifier", LIBRARY_ID);
     match rest {
@@ -156,7 +156,8 @@ pub fn person(app: &Shared, req: &Req, id: &str, rest: &[&str]) -> R {
             req.list(el, "Directory", vec![el2])
         }
         ["media"] => {
-            let keys: Vec<Id> = lib.tags.values().filter(|t| t.id == tag.id || (tag.key_hash != 0 && t.key_hash == tag.key_hash)).map(|t| t.id).collect();
+            let key = tag.card().key;
+            let keys: Vec<Id> = std::iter::once(tag.id).chain(lib.tags.with_key(&key).map(|t| t.id)).collect();
             let mut ids: Vec<Id> = lib
                 .items
                 .values()
@@ -233,15 +234,15 @@ pub fn categories(req: &Req, ctx: &Ctx, s: &Section, el: El) -> R {
             }
         }
     }
-    let mut genres: Vec<&Tag> = ids.iter().filter_map(|t| ctx.lib.tags.get(t)).collect();
+    let mut genres: Vec<Tag> = ids.iter().filter_map(|t| ctx.lib.tags.get(t)).collect();
     const DRAWN: &[&str] = &["action", "animation", "comedy", "crime", "documentary", "drama", "history", "horror", "musical", "romance", "science-fiction", "thriller", "western"];
-    let mut others: Vec<Id> = genres.iter().filter(|t| !DRAWN.contains(&util::slugify(&t.name).as_str())).map(|t| t.id).collect();
+    let mut others: Vec<Id> = genres.iter().filter(|t| !DRAWN.contains(&util::slugify(t.name).as_str())).map(|t| t.id).collect();
     others.sort_unstable();
     let picture_of = |t: &Tag| match others.iter().position(|o| *o == t.id) {
         Some(n) => format!("extra-{:02}", n + 1),
-        None => util::slugify(&t.name),
+        None => util::slugify(t.name),
     };
-    genres.sort_by_cached_key(|t| util::fold(&t.name));
+    genres.sort_by_cached_key(|t| util::fold(t.name));
     let list = genres
         .iter()
         .map(|t| {
@@ -360,7 +361,8 @@ pub fn route(app: &Shared, req: &Req, lib: &Library, i: &Item, rest: &[&str]) ->
         }
         ["users", "top"] => {
             let mut counts: std::collections::BTreeMap<Id, i64> = Default::default();
-            for v in lib.views.iter().filter(|v| req.user.admin || v.account == req.user.id).filter(|v| v.guid == i.guid || v.grandparent_guid == i.guid) {
+            let guid = i.guid();
+            for v in lib.views.iter().filter(|v| req.user.admin || v.account == req.user.id).filter(|v| v.guid == guid || v.grandparent_guid == guid) {
                 *counts.entry(v.account).or_default() += 1;
             }
             let counts_empty = counts.is_empty();
@@ -386,7 +388,7 @@ fn tree(lib: &Library, i: &Item, only: Option<&Item>) -> El {
     let mut el = El::new("MetadataItem")
         .a("id", i.id)
         .a("title", i.title.to_string())
-        .a("guid", i.guid.to_string())
+        .a("guid", i.guid().to_string())
         .a("parentTitle", "")
         .a("instanceRatingKey", "")
         .opt("index", i.index.get())

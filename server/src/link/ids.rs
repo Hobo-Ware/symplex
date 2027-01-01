@@ -8,6 +8,12 @@ pub struct Ids {
     pub tvdb: Option<i64>,
 }
 
+pub fn is_outside_id(guid: &str) -> bool {
+    let mut ids = Ids::default();
+    ids.take(guid);
+    !ids.is_empty()
+}
+
 impl Ids {
     fn take(&mut self, guid: &str) {
         let Some((scheme, rest)) = guid.split_once("://") else { return };
@@ -23,10 +29,13 @@ impl Ids {
     pub fn of(lib: &Library, i: &Item) -> Ids {
         let mut ids = Ids::default();
         let is_part_of_show = matches!(i.kind, kind::SEASON | kind::EPISODE);
-        if !(is_part_of_show && i.guid.starts_with("com.plexapp.agents.")) {
-            ids.take(&i.guid);
+        if i.guid_has_outside_id {
+            let guid = i.guid();
+            if !(is_part_of_show && guid.starts_with("com.plexapp.agents.")) {
+                ids.take(&guid);
+            }
         }
-        lib.tagged(i, tag::GUID).for_each(|t| ids.take(&t.name));
+        lib.tagged(i, tag::GUID).for_each(|t| ids.take(t.name));
         ids
     }
 

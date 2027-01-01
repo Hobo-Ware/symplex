@@ -411,8 +411,8 @@ async fn sync(app: &Shared, id: Id) -> Result<(), Trouble> {
 
 /// Marks what Trakt has as watched. Returns what only this library has, when `both_ways` is set.
 fn take_watched(app: &App, account: Id, movies: &Value, shows: &Value, both_ways: bool) -> Vec<(Reference, i64)> {
+    let there = watched_there(&app.store.lib.read(), movies, shows);
     let mut lib = app.store.lib.write();
-    let there = watched_there(&lib, movies, shows);
     let new: Vec<(Id, i64)> = there.iter().filter(|(id, _)| lib.items.get(id).is_some_and(|i| !lib.is_watched(account, i))).map(|(id, at)| (*id, *at)).collect();
     for (id, at) in &new {
         app.store.set_watch(&mut lib, account, *id, |w| {
@@ -427,6 +427,7 @@ fn take_watched(app: &App, account: Id, movies: &Value, shows: &Value, both_ways
     if !both_ways {
         return Vec::new();
     }
+    let lib = parking_lot::RwLockWriteGuard::downgrade(lib);
     lib.items
         .values()
         .filter(|i| matches!(i.kind, kind::MOVIE | kind::EPISODE) && !there.contains_key(&i.id) && lib.is_watched(account, i))
@@ -435,7 +436,7 @@ fn take_watched(app: &App, account: Id, movies: &Value, shows: &Value, both_ways
 }
 
 fn take_ratings(app: &App, account: Id, lists: &[Value]) {
-    let mut lib = app.store.lib.write();
+    let lib = app.store.lib.read();
     let index = index(&lib);
     let mut found: Vec<(Id, f64, i64)> = Vec::new();
     for r in lists.iter().filter_map(Value::as_array).flatten() {
@@ -449,6 +450,8 @@ fn take_ratings(app: &App, account: Id, lists: &[Value]) {
             found.push((id, rating, r["rated_at"].as_str().and_then(epoch).unwrap_or(0)));
         }
     }
+    drop(lib);
+    let mut lib = app.store.lib.write();
     for (id, rating, at) in found {
         let newer = lib.items.get(&id).and_then(|i| lib.watch(account, i)).is_none_or(|w| w.rating.is_none() || w.last_rated_at.unwrap_or(0) < at);
         if newer {

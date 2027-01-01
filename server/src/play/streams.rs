@@ -225,7 +225,7 @@ pub async fn upload(app: &Shared, req: &Req, id: &str) -> R {
         let lib = app.store.lib.read();
         let item = library::item_for(&lib, req, id)?;
         let media = item.media().into_iter().find(|m| wanted_media.is_none_or(|w| w == m.id)).ok_or(Fail::MISSING)?;
-        (item.kind, item.guid.clone(), media.parts.first().map(|p| p.id).ok_or(Fail::MISSING)?)
+        (item.kind, item.guid(), media.parts.first().map(|p| p.id).ok_or(Fail::MISSING)?)
     };
     let folder = if language.is_empty() { "unknown" } else { language };
     let relative = format!("subtitles/{folder}/{}.{}", util::sha1_hex(&req.body), format.extension());

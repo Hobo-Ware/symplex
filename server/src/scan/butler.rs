@@ -173,7 +173,7 @@ fn expire_metadata(app: &Shared) {
     let before = util::now() - STALE_METADATA;
     let stale: Vec<Id> = {
         let lib = app.store.lib.read();
-        lib.items.values().filter(|i| i.guid.starts_with("symplex://") && i.refreshed_at > 0 && i.refreshed_at < before).map(|i| i.id).collect()
+        lib.items.values().filter(|i| i.guid_is_from_symplex && i.refreshed_at > 0 && i.refreshed_at < before).map(|i| i.id).collect()
     };
     for id in stale {
         app.store.update(id, |_, item| item.refreshed_at = 0);

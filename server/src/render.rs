@@ -390,7 +390,7 @@ impl<'a> View<'a> {
             (tag::SUBFORMAT, "Subformat", "subformat"),
             (tag::PHOTO_TAG, "Tag", "tag"),
         ];
-        let mine: Vec<&Tag> = i.tag_ids().filter_map(|t| self.lib.tags.get(&t)).collect();
+        let mine: Vec<Tag> = i.tag_ids().filter_map(|t| self.lib.tags.get(&t)).collect();
         for (kind, name, filter, most) in LISTED {
             if self.rich {
                 self.full_tags(el, i, *kind, name, filter);

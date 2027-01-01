@@ -42,7 +42,6 @@ fn start(app: &App, lib: &mut Library, section: Id, title: &str, content: u8, ta
             id,
             section,
             kind: kind::COLLECTION,
-            guid: format!("collection://{}", uuid::Uuid::new_v4()).into(),
             title: title.into(),
             index: i32::try_from(tag).ok().into(),
             rating_count: Some(content.into()).into(),
@@ -51,6 +50,7 @@ fn start(app: &App, lib: &mut Library, section: Id, title: &str, content: u8, ta
             updated_at: now,
             ..Default::default()
         },
+        guid: format!("collection://{}", uuid::Uuid::new_v4()).into(),
         title_sort: util::default_title_sort(title, &language).into(),
         ..Default::default()
     };
@@ -134,13 +134,12 @@ pub fn rename(app: &App, lib: &mut Library, c: &mut Full) {
     let shared = lib.items.values().any(|o| o.id != c.id && o.kind == kind::COLLECTION && lib.collection_tag(o) == Some(old));
     let taken = lib.tag_names.find(&lib.tags, tag::COLLECTION, &c.title).filter(|t| *t != old);
     if !shared && taken.is_none() {
-        let Some(former) = lib.tags.get(&old).map(|t| t.name.clone()) else { return };
-        lib.tag_names.remove(&lib.tags, tag::COLLECTION, &former);
-        let Some(tag) = lib.tags.get_mut(&old) else { return };
+        let Some(mut tag) = lib.tags.get(&old).map(|t| t.whole()) else { return };
+        lib.tag_names.remove(&lib.tags, tag::COLLECTION, &tag.name);
         tag.name = c.title.clone();
-        let copy = tag.clone();
+        lib.tags.insert_or_replace(std::slice::from_ref(&tag));
         lib.tag_names.add(&lib.tags, old);
-        app.store.db.run(move |t| crate::db::save_tag(t, &copy));
+        app.store.db.run(move |t| crate::db::save_tag(t, &tag));
         return;
     }
     let new = app.store.tag_id(lib, &NewTag::named(tag::COLLECTION, &c.title));

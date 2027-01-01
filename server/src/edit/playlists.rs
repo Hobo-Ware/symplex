@@ -204,7 +204,6 @@ fn start(app: &App, lib: &mut Library, req: &Req, new: New) -> Id {
         item: Item {
             id,
             kind: kind::PLAYLIST,
-            guid: new.guid.unwrap_or_else(|| format!("com.plexapp.agents.none://{}", uuid::Uuid::new_v4())).into(),
             title: new.title.into(),
             index: Some(new.smart.into()).into(),
             absolute_index: Some(new.content).into(),
@@ -213,6 +212,7 @@ fn start(app: &App, lib: &mut Library, req: &Req, new: New) -> Id {
             updated_at: now,
             ..Default::default()
         },
+        guid: new.guid.unwrap_or_else(|| format!("com.plexapp.agents.none://{}", uuid::Uuid::new_v4())).into(),
         title_sort: new.title.into(),
         extra,
         ..Default::default()
@@ -467,7 +467,8 @@ pub async fn upload(app: &Shared, req: &Req) -> R {
         wanted.iter().filter_map(|w| files.get(w.as_str()).copied()).collect()
     };
     let guid = format!("file://{path}");
-    let previous: Vec<Id> = lib.of_kind(0, kind::PLAYLIST).iter().copied().filter(|p| *lib.items[p].guid == *guid && may_see(&lib, &lib.items[p], &req.user)).collect();
+    let previous: Vec<Id> =
+        lib.of_kind(0, kind::PLAYLIST).iter().copied().filter(|p| lib.items[p].guid_key == guid_key(&guid) && may_see(&lib, &lib.items[p], &req.user)).collect();
     let content = found.first().map_or(kind::TRACK.into(), |i| i32::from(lib.items[i].kind));
     let id = match previous.first() {
         Some(id) => {

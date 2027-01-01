@@ -305,18 +305,8 @@ impl<'a> Builder<'a> {
         };
         let sorted = util::default_title_sort(title, &self.section.language);
         Full {
-            item: Item {
-                id,
-                section: self.section.id,
-                parent,
-                kind,
-                guid: guid.into(),
-                title: title.into(),
-                added_at: self.now,
-                created_at: self.now,
-                updated_at: self.now,
-                ..Default::default()
-            },
+            item: Item { id, section: self.section.id, parent, kind, title: title.into(), added_at: self.now, created_at: self.now, updated_at: self.now, ..Default::default() },
+            guid: guid.into(),
             title_sort: sorted.into(),
             ..Default::default()
         }

@@ -31,6 +31,12 @@ impl Names {
         }
     }
 
+    pub fn shrink(&mut self) {
+        self.text.shrink_to_fit();
+        self.starts.shrink_to_fit();
+        self.ids.shrink_to_fit();
+    }
+
     /// Names that may match all words. None that does is left out.
     pub fn candidates(&self, words: &[&str]) -> Vec<(Id, &str)> {
         let Some(rarest) = words.iter().map(|w| must_contain(w)).max_by_key(String::len) else { return Vec::new() };

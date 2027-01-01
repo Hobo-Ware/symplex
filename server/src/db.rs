@@ -279,8 +279,7 @@ impl<'c> Reader<'c> {
                     p.streams = gather(streams, p.id, stream_from)?;
                 }
             }
-            full.sort_key = crate::store::sort_key(&full);
-            full.search_key = crate::store::search_key(&full);
+            crate::store::set_keys(&mut full);
             f(full);
         }
         Ok(())
@@ -437,10 +436,6 @@ fn load_items(conn: &Connection) -> rusqlite::Result<Vec<Item>> {
     Ok(shares.into_iter().collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect())
 }
 
-fn keep_tags(lib: &mut Library, tags: Vec<(Tag, TagCard)>) {
-    Tag::with_cards(tags).into_iter().for_each(|tag| lib.insert_tag(tag));
-}
-
 pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
     let started = Instant::now();
     let mut lib = Library::default();
@@ -483,15 +478,17 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
     let tags: i64 = conn.query_row("SELECT count(*) FROM tags", [], |r| r.get(0))?;
     lib.tags.expect_more(tags as usize);
     let mut waiting = Vec::new();
-    each(conn, "SELECT id,tag_type,tag,metadata_item_id,user_thumb_url,key,tag_value,parent_id,extra_data,created_at FROM tags", |mut c| {
-        let tag = Tag { id: c.id(), kind: c.int() as u16, name: c.text(), item: c.next(), ..Default::default() };
+    each(conn, "SELECT id,tag_type,tag,metadata_item_id,user_thumb_url,key,tag_value,parent_id,extra_data,created_at FROM tags ORDER BY id", |mut c| {
+        let tag = WholeTag { id: c.id(), kind: c.int() as u16, name: c.text(), item: c.next(), ..Default::default() };
         let card = TagCard { thumb: c.text(), key: c.text(), value: c.next(), parent: c.next(), extra: c.extra(), created_at: c.int() };
-        waiting.push((tag, card));
+        waiting.push(WholeTag { card, ..tag });
         if waiting.len() == crate::store::TAGS_AT_ONCE {
-            keep_tags(&mut lib, std::mem::take(&mut waiting));
+            lib.insert_tags(&waiting);
+            waiting.clear();
         }
     })?;
-    keep_tags(&mut lib, waiting);
+    lib.insert_tags(&waiting);
+    drop(waiting);
     for item in load_items(conn)? {
         lib.change = lib.change.max(item.changed_at);
         lib.items.insert(item);
@@ -502,6 +499,7 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Library> {
         lib.extras.entry(r.0).or_default().push(r.1);
     })?;
     lib.reindex();
+    lib.shrink();
 
     each(
         conn,
@@ -653,8 +651,8 @@ pub fn delete_item(t: &Transaction, id: Id) -> rusqlite::Result<()> {
     Ok(())
 }
 
-pub fn save_tag(t: &Transaction, g: &Tag) -> rusqlite::Result<()> {
-    let card = g.card();
+pub fn save_tag(t: &Transaction, g: &WholeTag) -> rusqlite::Result<()> {
+    let card = &g.card;
     t.prepare_cached(
         "INSERT OR REPLACE INTO tags (id,metadata_item_id,tag,tag_type,user_thumb_url,created_at,tag_value,extra_data,key,parent_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
     )?

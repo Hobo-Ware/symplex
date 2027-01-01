@@ -186,11 +186,9 @@ pub fn empty_trash(app: &Shared, req: &Req, id: Id) -> R {
 
 pub async fn delete_unused_artwork(app: &Shared, req: &Req) -> R {
     req.admin()?;
-    let live: std::collections::HashSet<String> = {
-        let lib = app.store.lib.read();
-        lib.items.values().map(|i| util::sha1_hex(&*i.guid)).collect()
-    };
+    let mut live: std::collections::HashSet<GuidKey> = app.store.lib.read().items.values().map(|i| i.guid_key).collect();
     if !live.is_empty() {
+        live.extend(bundle_key(&util::sha1_hex("")));
         let root = app.dirs.data.join("Metadata");
         let done = tokio::task::spawn_blocking(move || orphans(&root, &live).iter().try_for_each(std::fs::remove_dir_all));
         if let Ok(Err(e)) = done.await {
@@ -200,8 +198,12 @@ pub async fn delete_unused_artwork(app: &Shared, req: &Req) -> R {
     empty()
 }
 
+fn bundle_key(sha1: &str) -> Option<GuidKey> {
+    Some(GuidKey::from_str_radix(sha1.get(..16)?, 16).ok()?.swap_bytes())
+}
+
 /// Bundles are stored as `<group>/<first hex digit>/<other digits>.bundle`.
-fn orphans(root: &std::path::Path, live: &std::collections::HashSet<String>) -> Vec<std::path::PathBuf> {
+fn orphans(root: &std::path::Path, live: &std::collections::HashSet<GuidKey>) -> Vec<std::path::PathBuf> {
     const GROUPS: &[&str] = &["Movies", "TV Shows", "Artists", "Albums", "Collections", "Playlists"];
     let mut out = Vec::new();
     for group in GROUPS {
@@ -210,7 +212,7 @@ fn orphans(root: &std::path::Path, live: &std::collections::HashSet<String>) -> 
                 let name = bundle.file_name().to_string_lossy().into_owned();
                 let Some(rest) = name.strip_suffix(".bundle") else { continue };
                 let hash = format!("{}{rest}", first.file_name().to_string_lossy());
-                if hash.len() == 40 && !live.contains(&hash) {
+                if hash.len() == 40 && bundle_key(&hash).is_some_and(|key| !live.contains(&key)) {
                     out.push(bundle.path());
                 }
             }
@@ -256,4 +258,25 @@ pub fn delete_intros(app: &Shared, req: &Req, id: Id) -> R {
         app.store.save(&mut lib, i);
     }
     empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_artwork_of_missing_items_is_unused() {
+        let root = tempfile::tempdir().unwrap();
+        let bundle = |guid: &str| {
+            let hash = util::sha1_hex(guid);
+            let path = root.path().join("Movies").join(&hash[..1]).join(format!("{}.bundle", &hash[1..]));
+            std::fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let guids: Vec<String> = (0..50).map(|n| format!("plex://movie/{n}")).collect();
+        let paths: Vec<_> = guids.iter().map(|g| bundle(g)).collect();
+        std::fs::create_dir_all(root.path().join("Movies/a/notes.bundle")).unwrap();
+        let live = guids.iter().skip(1).map(|g| guid_key(g)).collect();
+        assert_eq!(orphans(root.path(), &live), [paths[0].clone()]);
+    }
 }

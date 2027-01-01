@@ -259,6 +259,10 @@ impl Item {
     }
 
     /// For lists, which show no more of the cast than names. It is not a `Full`, so that nobody saves it.
+    pub fn words(&self) -> Full {
+        self.unpack(&self.packed.words_files_cast.read(0, self.packed.words))
+    }
+
     pub fn without_cast(&self) -> WithoutCast {
         WithoutCast(self.unpack(&self.packed.words_files_cast.read(0, self.packed.words + self.packed.files)))
     }
@@ -299,6 +303,10 @@ impl Full {
             facts: Facts::of(media),
             folder: folder_of(media),
             guid_key: guid_key(&self.guid),
+            guid_has_capitals: self.guid.contains(|c: char| c.is_ascii_uppercase()),
+            unmatched: self.guid.is_empty() || self.guid.starts_with("local://"),
+            guid_has_outside_id: crate::link::ids::is_outside_id(&self.guid),
+            guid_is_from_symplex: self.guid.starts_with("symplex://"),
             length: media.first().and_then(|m| m.duration).or(self.duration.get()).into(),
             bytes: media.iter().flat_map(|m| &m.parts).map(|p| p.size).sum(),
             bitrate: media.iter().filter_map(|m| m.bitrate).max().into(),
@@ -392,7 +400,8 @@ mod tests {
         let media = |id, parts| Media { id, duration: Some(60_000), height: Some(1080), width: Some(1920), parts, ..Default::default() };
         let tagging = |id, tag, text: &str| Tagging { id, tag, index: 3 - id as i32, text: text.into(), created_at: 1_700_000_000 - i64::from(id), more: None };
         let mut full = Full {
-            item: Item { id, title: "Amélie".into(), guid: format!("plex://movie/{id}").into(), rating: Some(8.3).into(), ..Default::default() },
+            item: Item { id, title: "Amélie".into(), rating: Some(8.3).into(), ..Default::default() },
+            guid: format!("plex://movie/{id}").into(),
             summary: "A shy waitress decides to change the lives of those around her. ".repeat(4).into(),
             tags: vec![tagging(9, 400_000, "Nino"), tagging(2, 7, ""), tagging(5, 4_000_000_000, "日本語")],
             media: vec![media(1, vec![part(1, "/films/a.mkv", 5), part(2, "/films/b.mkv", 9)]), media(2, vec![part(3, "/films/c.mkv", 7)])],
@@ -405,7 +414,7 @@ mod tests {
 
     fn told(full: &Full) -> String {
         let item = &full.item;
-        format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?}", item.title, item.guid, item.rating, full.summary, full.tags, full.media, full.extra)
+        format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?}", item.title, full.guid, item.rating, full.summary, full.tags, full.media, full.extra)
     }
 
     #[test]

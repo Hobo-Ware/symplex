@@ -299,7 +299,7 @@ fn day_seed(ctx: &Ctx, section: Id) -> usize {
 /// Tag numbers below this are counted in a plain list, which takes 2 MB for a moment.
 const LOW_TAGS: usize = 1 << 19;
 
-fn busiest_tag<'a>(ctx: &Ctx<'a>, s: &Section, kind: u16, least: usize) -> Option<&'a Tag> {
+fn busiest_tag<'a>(ctx: &Ctx<'a>, s: &Section, kind: u16, least: usize) -> Option<Tag<'a>> {
     let items = ctx.lib.of_kind(s.id, s.kind);
     let mut low = vec![0u32; LOW_TAGS];
     let mut high: rustc_hash::FxHashMap<Id, u32> = Default::default();
@@ -314,7 +314,7 @@ fn busiest_tag<'a>(ctx: &Ctx<'a>, s: &Section, kind: u16, least: usize) -> Optio
     let low = low.into_iter().enumerate().map(|(tag, count)| (count, tag as Id));
     let mut common: Vec<(u32, Id)> = low.chain(high.into_iter().map(|(tag, count)| (count, tag))).filter(|(count, _)| *count as usize >= least).collect();
     common.sort_unstable_by(|a, b| b.cmp(a));
-    let common: Vec<&Tag> = common.iter().filter_map(|(_, t)| ctx.lib.tags.get(t)).filter(|t| t.kind == kind).take(12).collect();
+    let common: Vec<Tag> = common.iter().filter_map(|(_, t)| ctx.lib.tags.get(t)).filter(|t| t.kind == kind).take(12).collect();
     common.get(day_seed(ctx, s.id) % common.len().max(1)).copied()
 }
 

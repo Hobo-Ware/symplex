@@ -96,7 +96,7 @@ pub fn dismiss(app: &Shared, req: &Req) -> R {
 struct HistoryFilter {
     account: Option<Id>,
     section: Option<Id>,
-    guids: Option<HashSet<Str>>,
+    guids: Option<HashSet<GuidKey>>,
     from: Option<i64>,
     after: Option<i64>,
     until: Option<i64>,
@@ -106,7 +106,7 @@ impl HistoryFilter {
     fn matches(&self, v: &View) -> bool {
         self.account.is_none_or(|a| v.account == a)
             && self.section.is_none_or(|s| v.section == Some(s))
-            && self.guids.as_ref().is_none_or(|g| g.contains(&v.guid))
+            && self.guids.as_ref().is_none_or(|g| g.contains(&guid_key(&v.guid)))
             && self.from.is_none_or(|t| v.viewed_at >= t)
             && self.after.is_none_or(|t| v.viewed_at > t)
             && self.until.is_none_or(|t| v.viewed_at <= t)
@@ -120,7 +120,7 @@ fn filter(lib: &Library, req: &Req) -> HistoryFilter {
         let mut pending = vec![item];
         while let Some(next) = pending.pop() {
             if let Some(i) = lib.items.get(&next) {
-                out.insert(i.guid.clone());
+                out.insert(i.guid_key);
                 pending.extend(&i.children);
             }
         }
@@ -137,7 +137,7 @@ fn filter(lib: &Library, req: &Req) -> HistoryFilter {
 }
 
 fn entry(lib: &Library, v: &View) -> crate::el::El {
-    let item = lib.by_guid.get(&guid_key(&v.guid)).and_then(|ids| ids.iter().filter_map(|i| lib.items.get(i)).find(|i| Some(i.section) == v.section.or(Some(0))));
+    let item = lib.with_guid(&v.guid).find(|i| Some(i.section) == v.section.or(Some(0)));
     let parent = item.and_then(|i| lib.parent(i));
     let grandparent = item.and_then(|i| lib.grandparent(i));
     let tag = match v.kind {
