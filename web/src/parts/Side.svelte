@@ -24,6 +24,7 @@
   <a class="brand" href={href('/')}><img src="/web/logo.svg" alt="" width="30" height="30" /><span class="name" title={session.name}>{session.name}</span></a>
   <div class="links">
     {#each main as entry}{@render link(entry.path, entry.label, entry.icon)}{/each}
+    {#if session.tv.length}{@render link('/live', 'Live TV', 'radio-tower')}{/if}
     <p class="caps">Libraries</p>
     {#each session.sections as section (section.key)}{@render link(`/library/${section.key}`, section.title, sectionIcon(section.type), section.refreshing)}{/each}
   </div>
@@ -35,7 +36,7 @@
 
 <nav class="tabs" aria-label="Main">
   {#each [...main.slice(0, 2), { path: '/libraries', label: 'Libraries', icon: 'library' }, main[2]!, { path: '/settings', label: 'Settings', icon: 'settings' }] as entry}
-    {const on = $derived(here(entry.path) || (entry.path === '/libraries' && /^\/(library|item|album|person|collection)\//.test(route.path)) || (entry.path === '/playlists' && route.path.startsWith('/playlist/')) || (entry.path === '/settings' && route.path === '/activity'))}
+    {const on = $derived(here(entry.path) || (entry.path === '/libraries' && /^\/(library|item|album|person|collection|live)(\/|$)/.test(route.path)) || (entry.path === '/playlists' && route.path.startsWith('/playlist/')) || (entry.path === '/settings' && route.path === '/activity'))}
     <a href={href(entry.path)} class={{ here: on }} aria-current={on ? 'page' : undefined} aria-label={entry.label}><Icon name={entry.icon} size={24} /></a>
   {/each}
 </nav>

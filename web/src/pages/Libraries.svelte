@@ -11,8 +11,9 @@
 <svelte:head><title>Libraries · {session.name}</title></svelte:head>
 
 <h1>Libraries</h1>
-{#if session.sections.length}
+{#if session.sections.length || session.tv.length}
   <ul>
+    {#if session.tv.length}<li><a href={href('/live')}><Icon name="radio-tower" size={24} /><span class="clip">Live TV</span><Icon name="chevron-right" /></a></li>{/if}
     {#each session.sections as section (section.key)}
       <li><a href={href(`/library/${section.key}`)}><Icon name={sectionIcon(section.type)} size={24} /><span class="clip">{section.title}</span><Icon name="chevron-right" /></a></li>
     {/each}

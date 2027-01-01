@@ -1,4 +1,5 @@
 import { get, identity, setToken, whenSignedOut, ApiError } from './api';
+import type { Dvr } from './tv.svelte';
 import type { Section } from './types';
 
 export type Me = { id: number; name: string; admin: boolean };
@@ -11,10 +12,15 @@ export const session = $state<{
   claimed: boolean;
   me: Me | null;
   sections: Section[];
-}>({ stage: 'starting', name: 'SymPlex', machine: '', version: '', claimed: false, me: null, sections: [] });
+  tv: Dvr[];
+}>({ stage: 'starting', name: 'SymPlex', machine: '', version: '', claimed: false, me: null, sections: [], tv: [] });
 
 export async function loadSections() {
   session.sections = ((await get('/library/sections')).Directory ?? []) as Section[];
+}
+
+export async function loadTv() {
+  session.tv = ((await get('/livetv/dvrs')).Dvr as Dvr[] | undefined) ?? [];
 }
 
 export async function start() {
@@ -31,7 +37,7 @@ export async function start() {
     session.me = await get('/symplex/me')
       .then((me) => me as unknown as Me)
       .catch(() => ({ id: 1, name: 'Owner', admin: true }));
-    await loadSections();
+    await Promise.all([loadSections(), loadTv().catch(() => {})]);
     session.stage = 'ready';
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {

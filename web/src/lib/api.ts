@@ -73,6 +73,12 @@ export function whenSignedOut(run: () => void) {
   onSignedOut = run;
 }
 
+async function reasonOf(reply: Response): Promise<string | undefined> {
+  if (!reply.headers.get('content-type')?.includes('json')) return;
+  const said = (await reply.json().catch(() => null)) as { MediaContainer?: { message?: string } } | null;
+  return said?.MediaContainer?.message;
+}
+
 async function call(method: string, url: string, body?: unknown, signal?: AbortSignal) {
   const json = body !== undefined && !(body instanceof Blob);
   let reply: Response;
@@ -89,7 +95,7 @@ async function call(method: string, url: string, body?: unknown, signal?: AbortS
     throw new ApiError(0, 'The server is not answering');
   }
   if (reply.status === 401) onSignedOut();
-  if (!reply.ok) throw new ApiError(reply.status, reply.status === 404 ? 'Not found' : `The server answered with an error (${reply.status})`);
+  if (!reply.ok) throw new ApiError(reply.status, (await reasonOf(reply)) || (reply.status === 404 ? 'Not found' : `The server answered with an error (${reply.status})`));
   return reply;
 }
 

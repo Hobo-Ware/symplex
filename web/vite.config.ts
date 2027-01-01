@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 const server = process.env.SYMPLEX_URL ?? 'http://localhost:32500';
 const paths = ['library', 'hubs', 'photo', 'video', 'music', 'media', 'playlists', 'playQueues', 'status', 'activities', 'butler', 'symplex', 'identity', 'transcode', 'accounts', 'devices', 'services', 'search', 'actions', 'livetv', 'system'];
 
-const proxied = Object.fromEntries([...paths.map((p) => `/${p}`), '^/:/', '^/$'].map((p) => [p, { target: server, ws: p.startsWith('^') }]));
+const proxied = Object.fromEntries([...paths.map((p) => `/${p}`), '^/:/', '^/$', '^/tv\\.plex\\.'].map((p) => [p, { target: server, ws: p.startsWith('^') }]));
 
 export default defineConfig({
   base: '/web/',

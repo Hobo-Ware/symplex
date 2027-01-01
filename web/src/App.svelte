@@ -13,6 +13,7 @@
   import Detail from './pages/Detail.svelte';
   import Home from './pages/Home.svelte';
   import Libraries from './pages/Libraries.svelte';
+  import Live from './pages/Live.svelte';
   import Library from './pages/Library.svelte';
   import List from './pages/List.svelte';
   import Lists from './pages/Lists.svelte';
@@ -21,6 +22,7 @@
   import Search from './pages/Search.svelte';
   import Settings from './pages/Settings.svelte';
   import SignIn from './pages/SignIn.svelte';
+  import LiveWatch from './player/LiveWatch.svelte';
   import MusicBar from './player/MusicBar.svelte';
   import Watch from './player/Watch.svelte';
 
@@ -72,6 +74,8 @@
       {:else if parts[0] === 'playlists'}<Lists />
       {:else if (parts[0] === 'playlist' || parts[0] === 'collection') && parts[1]}<List id={parts[1]} kind={parts[0]} />
       {:else if parts[0] === 'person' && parts[1]}<Person id={parts[1]} />
+      {:else if parts[0] === 'live'}<Live view={parts[1]} />
+      {:else if parts[0] === 'watch' && parts[1] === 'live' && parts[2]}<LiveWatch start={decodeURIComponent(parts[2])} />
       {:else if parts[0] === 'watch' && parts[1]}<Watch id={parts[1]} />
       {:else if parts[0] === 'album' && parts[1]}<Album id={parts[1]} />
       {:else if parts[0] === 'photo' && parts[1]}<Photo id={parts[1]} />

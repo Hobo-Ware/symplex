@@ -11,7 +11,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 
 export function setPageGlow(colors: Colors | undefined, strength = 1) {
   page = colors ?? RESTING;
-  pageStrength = colors ? strength : 0.7;
+  pageStrength = colors ? strength : 0.7 * strength;
   clearTimeout(timer);
   glow.colors = page;
   glow.strength = pageStrength;

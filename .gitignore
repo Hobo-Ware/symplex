@@ -5,3 +5,4 @@ web/.svelte-kit/
 *.log
 .DS_Store
 /dev-data/
+__pycache__/

@@ -15,6 +15,7 @@
   import Notice from '../parts/Notice.svelte';
   import SettingRow from '../parts/SettingRow.svelte';
   import Trakt from '../parts/Trakt.svelte';
+  import TvSettings from '../parts/tv/TvSettings.svelte';
   import Switch from '../parts/Switch.svelte';
   import LibraryForm from '../parts/panels/LibraryForm.svelte';
   import Users from '../parts/Users.svelte';
@@ -28,6 +29,7 @@
     { id: 'libraries', label: 'Libraries', icon: 'library', groups: ['library'], admin: true },
     { id: 'users', label: 'People', icon: 'users', admin: true },
     { id: 'playback', label: 'Playback', icon: 'gauge', groups: ['transcoder', 'extras'], admin: true },
+    { id: 'tv', label: 'Live TV', icon: 'radio-tower', admin: true },
     { id: 'network', label: 'Network', icon: 'network', groups: ['network', 'dlna'], admin: true },
     { id: 'upkeep', label: 'Upkeep', icon: 'wrench', groups: ['butler'], admin: true },
     { id: 'services', label: 'Services', icon: 'link', groups: ['symplex'], admin: true },
@@ -168,6 +170,8 @@
       </section>
     {:else if shownPage.id === 'users'}
       <Users />
+    {:else if shownPage.id === 'tv'}
+      <TvSettings />
     {:else}
       {#if shownPage.id === 'libraries'}
         <section>
