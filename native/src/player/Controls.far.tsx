@@ -1,5 +1,5 @@
 import { clock, endsAt } from '@web/lib/format';
-import { type ComponentRef, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, type Ref, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, Pressable, StyleSheet, TVEventControl, TVFocusGuideView, useTVEventHandler, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, interpolateColor, useAnimatedStyle, useDerivedValue, withTiming } from 'react-native-reanimated';
 import { palette } from '../look/palette';
@@ -26,6 +26,7 @@ const DARKENS = 500;
 const LIFT_TIME = far(96);
 const LIFT_PICTURE = far(320);
 const WIDTH = far(1920) - gutter * 2;
+const appleTV = Platform.OS === 'ios';
 
 export function FarControls({ watch }: { watch: Watch }) {
   const [awake, setAwake] = useState(true);
@@ -37,10 +38,12 @@ export function FarControls({ watch }: { watch: Watch }) {
   const run = useRef({ aim: null as number | null, way: 0, since: 0, at: 0 });
   const [titleWidth, setTitleWidth] = useState(0);
   const line = useRef<ComponentRef<typeof Pressable>>(null);
+  const tool = useRef<ComponentRef<typeof View>>(null);
   const shown = !watch.over && (awake || aim !== null || !watch.playing || zone === 'tools');
   const offer = watch.over ? null : watch.ending && watch.next ? 'next' : watch.marker ? 'skip' : null;
 
-  const backToLine = () => (line.current as unknown as { requestTVFocus?: () => void } | null)?.requestTVFocus?.();
+  const focusOn = (view: unknown) => (view as { requestTVFocus?: () => void } | null)?.requestTVFocus?.();
+  const backToLine = () => focusOn(line.current);
 
   const wake = () => {
     setAwake(true);
@@ -125,6 +128,8 @@ export function FarControls({ watch }: { watch: Watch }) {
     }
     if (eventType === 'rewind' || eventType === 'fastForward') return wind(eventType === 'rewind' ? -1 : 1);
     if (['left', 'right', 'up', 'down', 'select'].includes(eventType)) wake();
+    // tvOS drops the focus somewhere unseen when down is pressed while the buttons are faded out.
+    if (appleTV && zone === 'line' && eventType === 'down') focusOn(shown ? tool.current : line.current);
     if (zone === 'line' && (eventType === 'left' || eventType === 'right')) move(eventType === 'left' ? -1 : 1);
   });
 
@@ -191,7 +196,7 @@ export function FarControls({ watch }: { watch: Watch }) {
       </TVFocusGuideView>
       <Animated.View style={[{ position: 'absolute', left: gutter, bottom: far(62) }, veil]}>
         <TVFocusGuideView autoFocus trapFocusLeft trapFocusRight trapFocusDown focusable={shown} style={{ flexDirection: 'row', gap: far(16) }}>
-          <Tool label="Audio and subtitles" icon="subtitles" onFocus={() => setZone('tools')} onPress={watch.openLanguages} />
+          <Tool ref={tool} label="Audio and subtitles" icon="subtitles" onFocus={() => setZone('tools')} onPress={watch.openLanguages} />
           <Tool label={watch.qualityLabel} icon="quality" onFocus={() => setZone('tools')} onPress={watch.openQuality} />
           {watch.chapters.length > 1 ? <Tool label="Chapters" icon="chapters" onFocus={() => setZone('tools')} onPress={watch.openChapters} /> : null}
           {watch.next ? <Tool label="Next episode" icon="next" onFocus={() => setZone('tools')} onPress={() => watch.change(watch.next!)} /> : null}
@@ -208,8 +213,8 @@ export function FarControls({ watch }: { watch: Watch }) {
   );
 }
 
-function Tool({ label, icon, onFocus, onPress }: { label: string; icon: IconName; onFocus: () => void; onPress: () => void }) {
-  return <Target label={label} lift={1} onFocus={onFocus} onPress={onPress}>{(reach) => <Face label={label} icon={icon} reach={reach} />}</Target>;
+function Tool({ ref, label, icon, onFocus, onPress }: { ref?: Ref<ComponentRef<typeof View>>; label: string; icon: IconName; onFocus: () => void; onPress: () => void }) {
+  return <Target ref={ref} label={label} lift={1} onFocus={onFocus} onPress={onPress}>{(reach) => <Face label={label} icon={icon} reach={reach} />}</Target>;
 }
 
 function Face({ label, icon, reach, open }: { label: string; icon: IconName; reach: Reach; open?: boolean }) {

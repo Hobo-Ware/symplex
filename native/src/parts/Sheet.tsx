@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { BackHandler, Modal, ScrollView, TVFocusGuideView, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Modal, Platform, ScrollView, TVFocusGuideView, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,10 +15,11 @@ export type Entry = { heading: string } | { label: string; note?: string; icon?:
 type Open = { title: string; note?: string; body?: ReactNode; entries: Entry[] };
 type Level = { open: Open; row: number };
 
-const sheet = store<{ open: Open | null; leaving: boolean; under: Level[]; row?: number }>({ open: null, leaving: false, under: [] });
+const sheet = store<{ open: Open | null; leaving: boolean; under: Level[]; row?: number; again: number }>({ open: null, leaving: false, under: [], again: 0 });
 const COMES = 300;
 const GOES = 200;
 const WIDE = size(440, 680);
+const appleTV = tv && Platform.OS === 'ios';
 
 let deeper: Level | null = null;
 
@@ -39,15 +40,16 @@ async function goDeeper(from: Level, run: () => unknown) {
 }
 
 function back() {
-  const { under } = sheet.get();
+  const { under, again } = sheet.get();
   const last = under[under.length - 1];
-  if (last) sheet.set({ open: last.open, row: last.row, under: under.slice(0, -1) });
+  // tvOS has already taken the modal down when it asks to close it, so the level above needs a new one.
+  if (last) sheet.set({ open: last.open, row: last.row, under: under.slice(0, -1), again: appleTV ? again + 1 : again });
   else closeSheet();
 }
 
 /** One list of choices. It rises from the bottom in the hand and slides in from the right on a television. */
 export function Sheet() {
-  const { open, leaving, under, row } = useStore(sheet, (now) => now);
+  const { open, leaving, under, row, again } = useStore(sheet, (now) => now);
   const window = useWindowDimensions();
   const edge = useSafeAreaInsets();
   const shown = useSharedValue(0);
@@ -92,7 +94,7 @@ export function Sheet() {
   const first = chosen >= 0 ? chosen : open.entries.findIndex((entry) => 'run' in entry);
   const centred = !side && (tablet || window.width > 600);
   return (
-    <Modal transparent visible animationType="none" onRequestClose={back} statusBarTranslucent navigationBarTranslucent supportedOrientations={['portrait', 'landscape']}>
+    <Modal key={again} transparent visible animationType="none" onRequestClose={back} statusBarTranslucent navigationBarTranslucent supportedOrientations={['portrait', 'landscape']}>
       <GestureHandlerRootView style={{ flex: 1, flexDirection: side ? 'row' : 'column', justifyContent: 'flex-end', alignItems: centred ? 'center' : undefined }}>
         <Animated.View style={[{ position: 'absolute', inset: 0, backgroundColor: 'rgba(4, 7, 8, 0.6)' }, veil]}>{tv ? null : <View style={{ flex: 1 }} onTouchEnd={closeSheet} accessibilityRole="button" accessibilityLabel="Close" />}</Animated.View>
         <Animated.View

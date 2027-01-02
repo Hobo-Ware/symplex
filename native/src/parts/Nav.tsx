@@ -79,6 +79,8 @@ export function FarPage({ name, children }: { name: string; children: ReactNode 
 }
 
 const OPEN = far(330);
+const RETRY = 200;
+const TRIES = 25;
 const DRIFT = far(18);
 
 // Solid to 420 of the 1920, past the labels, then eased (smoothstep) down to the dimming of the rest of the page.
@@ -96,11 +98,21 @@ function FarRail({ at, names, go }: Props) {
   const beside = useStore(page, (now) => now.view);
   const shown = useStore(page, (now) => now.name);
   const entering = useRef('');
+  const inside = useRef(false);
   useEffect(() => {
     if (!beside || entering.current !== shown) return;
     entering.current = '';
+    // tvOS hands the focus back to the rail when it is asked into a page that has nothing to hold it yet.
+    let left = Platform.OS === 'ios' ? TRIES : 0;
+    const timer = setInterval(() => {
+      if (!inside.current || !left--) clearInterval(timer);
+      else focusOn(beside);
+    }, RETRY);
     const frame = requestAnimationFrame(() => focusOn(beside));
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearInterval(timer);
+    };
   }, [beside, shown]);
   const enter = (name: string) => {
     if (name === names[at]) return focusOn(beside);
@@ -109,6 +121,7 @@ function FarRail({ at, names, go }: Props) {
   };
   const wide = useSharedValue(0);
   const slide = (to: boolean) => {
+    inside.current = to;
     setOpen(to);
     wide.set(withTiming(to ? 1 : 0, { duration: 280, easing: GLIDE }));
   };

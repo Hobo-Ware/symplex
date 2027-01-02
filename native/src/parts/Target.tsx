@@ -1,5 +1,5 @@
-import { type ComponentRef, type ReactNode, type Ref, useState } from 'react';
-import { type AccessibilityState, Pressable, type StyleProp, View, type ViewStyle } from 'react-native';
+import { type ComponentRef, type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { type AccessibilityState, Platform, Pressable, type StyleProp, View, type ViewStyle } from 'react-native';
 import Animated, { Easing, type SharedValue, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { tv } from '../look/sizes';
 
@@ -24,6 +24,8 @@ type Props = {
 };
 
 const PRESSED = 0.965;
+const nativeTV = tv && Platform.OS !== 'web';
+const LAID_OUT = 50;
 export const GLIDE = Easing.bezier(0.22, 0.8, 0.24, 1);
 
 /** Everything a person can press. A finger makes it give way, and a remote lifts it towards them. */
@@ -31,10 +33,18 @@ export function Target({ children, label, hint, state, role = 'button', onPress,
   const [focused, setFocused] = useState(false);
   const focus = useSharedValue(0);
   const press = useSharedValue(0);
+  const own = useRef<ComponentRef<typeof View>>(null);
+  useImperativeHandle(ref, () => own.current!, []);
+  // tvOS drops a preferred focus asked for before the view has a size, and Android one asked for on a screen that is not shown. Neither asks again.
+  useEffect(() => {
+    if (!nativeTV || !first) return;
+    const timer = setTimeout(() => (own.current as unknown as { requestTVFocus?: () => void } | null)?.requestTVFocus?.(), LAID_OUT);
+    return () => clearTimeout(timer);
+  }, [first]);
   const moving = useAnimatedStyle(() => ({ transform: [{ scale: (1 + (lift - 1) * focus.value) * (1 - (1 - PRESSED) * press.value) }] }));
   return (
     <Pressable
-      ref={ref}
+      ref={own}
       accessible
       accessibilityRole={role}
       accessibilityLabel={label}
