@@ -3,42 +3,101 @@
 use crate::app::{App, Shared};
 use crate::auth::{LocalUser, OWNER, check_password, hash_password};
 use crate::http::{Fail, R, Req, bytes_reply};
+use crate::listen::Peer;
 use crate::model::*;
 use crate::store::next;
 use crate::util;
 use http::StatusCode;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::hash::Hash;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 /// Sign-in attempts one address may make before it has to wait out the window.
 const ATTEMPTS: u32 = 10;
 const WINDOW: Duration = Duration::from_secs(300);
+/// Wrong passwords one account may take, from any number of addresses. Twenty in a quarter of an hour
+/// is under two thousand guesses a day.
+const ACCOUNT_ATTEMPTS: u32 = 20;
+const ACCOUNT_SECONDS: u64 = 900;
+const MOST_COUNTED: usize = 4096;
+/// Passwords from strangers checked at once. Each check takes about 20 MB and a processor core.
+pub const STRANGERS_AT_ONCE: usize = 2;
 const SHORTEST_PASSWORD: usize = 8;
 const LONGEST_PASSWORD: usize = 1024;
 const MOST_DEVICES: usize = 5000;
 
-#[derive(Default)]
-pub struct Attempts(HashMap<IpAddr, (u32, Instant)>);
+/// Who is counted: an address, and whether it is only the relay's word for it, so that a stranger who
+/// claims an address of the home network does not use up its tries.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Door(IpAddr, bool);
 
-impl Attempts {
-    pub(super) fn allow(&mut self, peer: IpAddr, now: Instant) -> bool {
-        self.0.retain(|_, (_, since)| now.duration_since(*since) < WINDOW);
-        let slot = self.0.entry(peer).or_insert((0, now));
+impl Door {
+    /// One IPv6 household holds a whole /64, so away from home it counts as one address.
+    pub fn of(peer: Peer) -> Door {
+        let ip = match peer.ip() {
+            IpAddr::V6(v) if !peer.at_home() => IpAddr::V6(Ipv6Addr::from_bits(v.to_bits() & (u128::MAX << 64))),
+            other => other,
+        };
+        Door(ip, peer.outside)
+    }
+}
+
+/// Tries counted for each key within a window.
+pub struct Tally<K, const MOST: u32, const SECONDS: u64>(HashMap<K, (u32, Instant)>);
+
+impl<K, const MOST: u32, const SECONDS: u64> Default for Tally<K, MOST, SECONDS> {
+    fn default() -> Self {
+        Tally(HashMap::new())
+    }
+}
+
+pub type Attempts = Tally<Door, ATTEMPTS, { WINDOW.as_secs() }>;
+/// Which way someone came: from the home network, straight from elsewhere, or through the relay.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Way {
+    Home,
+    Direct,
+    Relay,
+}
+
+impl Way {
+    fn of(peer: Peer) -> Way {
+        match (peer.outside, peer.at_home()) {
+            (true, _) => Way::Relay,
+            (false, true) => Way::Home,
+            (false, false) => Way::Direct,
+        }
+    }
+}
+
+/// Wrong passwords for each name, counted apart for each way in, so that guessing through the relay
+/// never keeps the owner out at home, whatever address they have there.
+pub type Accounts = Tally<(String, Way), ACCOUNT_ATTEMPTS, ACCOUNT_SECONDS>;
+
+impl<K: Hash + Eq + Clone, const MOST: u32, const SECONDS: u64> Tally<K, MOST, SECONDS> {
+    pub(super) fn allow(&mut self, key: K, now: Instant) -> bool {
+        self.0.retain(|_, (_, since)| now.duration_since(*since) < Duration::from_secs(SECONDS));
+        if self.0.len() >= MOST_COUNTED && !self.0.contains_key(&key) {
+            if let Some(least) = self.0.iter().min_by_key(|(_, count)| **count).map(|(key, _)| key.clone()) {
+                self.0.remove(&least);
+            }
+        }
+        let slot = self.0.entry(key).or_insert((0, now));
         slot.0 += 1;
-        slot.0 <= ATTEMPTS
+        slot.0 <= MOST
     }
 
-    pub(super) fn give_back(&mut self, peer: IpAddr) {
-        if let Some((tries, _)) = self.0.get_mut(&peer) {
+    pub(super) fn give_back(&mut self, key: &K) {
+        if let Some((tries, _)) = self.0.get_mut(key) {
             *tries = tries.saturating_sub(1);
         }
     }
 
-    fn forget(&mut self, peer: IpAddr) {
-        self.0.remove(&peer);
+    fn forget(&mut self, key: &K) {
+        self.0.remove(key);
     }
 }
 
@@ -105,9 +164,12 @@ pub async fn setup(app: &Shared, req: &Req) -> R {
     if !needed(app) {
         return Err(Fail::FORBIDDEN);
     }
+    if req.peer.outside {
+        return Err(Fail::FORBIDDEN);
+    }
     let v = body(req)?;
     if !req.user.admin {
-        if !app.edit.attempts.lock().allow(req.peer, Instant::now()) {
+        if !app.edit.attempts.lock().allow(Door::of(req.peer), Instant::now()) {
             return Err(Fail(StatusCode::TOO_MANY_REQUESTS));
         }
         if v["code"].as_str().map(str::trim) != Some(app.edit.setup_code.as_str()) {
@@ -131,7 +193,8 @@ pub async fn setup(app: &Shared, req: &Req) -> R {
 }
 
 pub async fn sign_in(app: &Shared, req: &Req) -> R {
-    if !app.edit.attempts.lock().allow(req.peer, Instant::now()) {
+    let door = Door::of(req.peer);
+    if !app.edit.attempts.lock().allow(door, Instant::now()) {
         return Err(Fail(StatusCode::TOO_MANY_REQUESTS));
     }
     let v = body(req)?;
@@ -139,6 +202,14 @@ pub async fn sign_in(app: &Shared, req: &Req) -> R {
     if password.len() > LONGEST_PASSWORD {
         return Err(Fail::DENIED);
     }
+    let account = (name.to_lowercase().chars().take(100).collect::<String>(), Way::of(req.peer));
+    if !app.edit.accounts.lock().allow(account.clone(), Instant::now()) {
+        return Err(Fail(StatusCode::TOO_MANY_REQUESTS));
+    }
+    let turn = match req.peer.at_home() {
+        true => None,
+        false => Some(app.edit.strangers.clone().acquire_owned().await.map_err(|_| Fail::BROKEN)?),
+    };
     let found = {
         let lib = app.store.lib.read();
         let tokens = app.tokens.read();
@@ -146,6 +217,7 @@ pub async fn sign_in(app: &Shared, req: &Req) -> R {
     };
     // An unknown name is checked against a spare hash, so that it takes as long as a wrong password.
     let right = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
         static SPARE: LazyLock<String> = LazyLock::new(|| hash_password(&util::random_token(24)).unwrap_or_default());
         let spare = SPARE.as_str();
         match found {
@@ -159,7 +231,8 @@ pub async fn sign_in(app: &Shared, req: &Req) -> R {
     .await
     .map_err(|_| Fail::BROKEN)?;
     let id = right.ok_or(Fail::DENIED)?;
-    app.edit.attempts.lock().forget(req.peer);
+    app.edit.attempts.lock().forget(&door);
+    app.edit.accounts.lock().give_back(&account);
     let token = app.issue_token(id, &req.client(), &name);
     reply(StatusCode::OK, json!({"token": token}))
 }
@@ -328,16 +401,53 @@ pub fn note_client(app: &Shared, req: &Req) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::SocketAddr;
 
     #[test]
     fn too_many_tries_wait_out_the_window() {
         let mut a = Attempts::default();
-        let peer: IpAddr = "10.0.0.2".parse().unwrap();
+        let door = |ip: &str| Door::of(Peer::direct(SocketAddr::new(ip.parse().unwrap(), 50000)));
+        let peer = door("10.0.0.2");
         let start = Instant::now();
         assert!((0..ATTEMPTS).all(|_| a.allow(peer, start)));
         assert!(!a.allow(peer, start));
-        assert!(a.allow("10.0.0.3".parse().unwrap(), start));
+        assert!(a.allow(door("10.0.0.3"), start));
         assert!(a.allow(peer, start + WINDOW));
+    }
+
+    #[test]
+    fn a_stranger_who_claims_a_home_address_has_tries_of_their_own() {
+        let mut a = Attempts::default();
+        let address = "192.168.1.20:50000".parse().unwrap();
+        let start = Instant::now();
+        assert!((0..ATTEMPTS).all(|_| a.allow(Door::of(Peer::relayed(address)), start)));
+        assert!(!a.allow(Door::of(Peer::relayed(address)), start));
+        assert!(a.allow(Door::of(Peer::direct(address)), start));
+    }
+
+    #[test]
+    fn a_full_list_keeps_the_counts_of_the_guessed_ones() {
+        let mut a = Accounts::default();
+        let start = Instant::now();
+        let guessed = ("owner".to_owned(), Way::Relay);
+        assert!((0..ACCOUNT_ATTEMPTS).all(|_| a.allow(guessed.clone(), start)));
+        (0..2 * MOST_COUNTED).for_each(|n| {
+            a.allow((format!("other {n}"), Way::Relay), start);
+        });
+        assert_eq!(a.0.len(), MOST_COUNTED);
+        assert!(!a.allow(guessed, start));
+    }
+
+    #[test]
+    fn guessing_through_the_relay_leaves_every_other_way_in_open() {
+        let mut a = Accounts::default();
+        let start = Instant::now();
+        let from = |ip: &str| SocketAddr::new(ip.parse().unwrap(), 50000);
+        let owner = |peer: Peer| ("owner".to_owned(), Way::of(peer));
+        assert!((0..ACCOUNT_ATTEMPTS).all(|_| a.allow(owner(Peer::relayed(from("203.0.113.9"))), start)));
+        assert!(!a.allow(owner(Peer::relayed(from("192.168.1.20"))), start));
+        assert!(a.allow(owner(Peer::direct(from("192.168.1.20"))), start));
+        assert!(a.allow(owner(Peer::direct(from("2001:db8::7"))), start));
     }
 
     #[test]

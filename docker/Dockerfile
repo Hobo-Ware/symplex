@@ -7,6 +7,7 @@ RUN bun run build
 
 FROM rust:1-alpine AS server
 RUN apk add --no-cache build-base cmake perl
+COPY relay/ /src/relay/
 WORKDIR /src/server
 COPY server/Cargo.toml server/Cargo.lock ./
 RUN mkdir src && echo 'fn main() {}' > src/main.rs && cargo build --release && rm -r src

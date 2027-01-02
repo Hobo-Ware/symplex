@@ -33,7 +33,7 @@ fn request(account: Id, path: &str, query: &str) -> Req {
         query: parse_query(query),
         headers: Default::default(),
         body: Default::default(),
-        peer: std::net::Ipv4Addr::LOCALHOST.into(),
+        peer: crate::listen::Peer::direct((std::net::Ipv4Addr::LOCALHOST, 0).into()),
         user: User { id: account, admin: true, sections: None },
         wants_json: false,
         shows_files: true,

@@ -1660,5 +1660,49 @@
 "advanced": false,
 "summary": "Told when something plays, is rated or is added. Separate several addresses with commas.",
 "enum": null
+},
+{
+"id": "SymPlexRelayEnabled",
+"label": "Use a relay",
+"type": "bool",
+"default": false,
+"group": "network",
+"hidden": true,
+"advanced": false,
+"summary": "Reach this server from anywhere, with no open port. The relay passes your connection on without reading it. Turning this on gets a certificate from Let's Encrypt: you accept its terms, and the address shows in public certificate logs.",
+"enum": null
+},
+{
+"id": "SymPlexRelayAddress",
+"label": "Relay address",
+"type": "text",
+"default": "",
+"group": "network",
+"hidden": true,
+"advanced": false,
+"summary": "The relay to go through, such as relay.example.com. Only use one you trust: it decides where that name leads.",
+"enum": null
+},
+{
+"id": "SymPlexRelayInvite",
+"label": "Invite word",
+"type": "text",
+"default": "",
+"group": "network",
+"hidden": true,
+"advanced": false,
+"summary": "The word you got from whoever runs the relay.",
+"enum": null
+},
+{
+"id": "SymPlexAcmeDirectory",
+"label": "Certificate service",
+"type": "text",
+"default": "https://acme-v02.api.letsencrypt.org/directory",
+"group": "network",
+"hidden": true,
+"advanced": false,
+"summary": "The ACME service that gives the server its certificate.",
+"enum": null
 }
 ]

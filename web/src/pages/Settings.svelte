@@ -14,6 +14,7 @@
   import Icon from '../parts/Icon.svelte';
   import Menu from '../parts/Menu.svelte';
   import Notice from '../parts/Notice.svelte';
+  import Outside from '../parts/Outside.svelte';
   import SettingRow from '../parts/SettingRow.svelte';
   import Trakt from '../parts/Trakt.svelte';
   import TvSettings from '../parts/tv/TvSettings.svelte';
@@ -205,6 +206,7 @@
       {:else if settings === null}
         {#each { length: 5 } as _}<div class="bone"></div>{/each}
       {:else}
+        {#if shownPage.id === 'network'}<Outside {settings} {save} />{/if}
         {#each parts as part (part.name)}
           <section>
             {#if parts.length > 1 || shownPage.id === 'libraries'}<h3>{part.name === 'library' ? 'Scanning and history' : (TITLES[part.name] ?? shownPage.label)}</h3>{/if}

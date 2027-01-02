@@ -23,18 +23,30 @@ use crate::app::{App, LIBRARY_ID, Shared};
 use crate::http::{Fail, R, Req};
 use crate::model::*;
 use http::Method;
+use std::sync::Arc;
 
 pub struct State {
     hubs: parking_lot::Mutex<Option<Vec<managed::Row>>>,
     queues: parking_lot::Mutex<queues::Queues>,
     attempts: parking_lot::Mutex<users::Attempts>,
+    accounts: parking_lot::Mutex<users::Accounts>,
+    /// A password check holds its turn until it ends, even when its request is dropped.
+    strangers: Arc<tokio::sync::Semaphore>,
     pairs: parking_lot::Mutex<pair::Pairs>,
     setup_code: String,
 }
 
 impl Default for State {
     fn default() -> State {
-        State { hubs: Default::default(), queues: Default::default(), attempts: Default::default(), pairs: Default::default(), setup_code: crate::util::random_token(8) }
+        State {
+            hubs: Default::default(),
+            queues: Default::default(),
+            attempts: Default::default(),
+            accounts: Default::default(),
+            strangers: Arc::new(tokio::sync::Semaphore::new(users::STRANGERS_AT_ONCE)),
+            pairs: Default::default(),
+            setup_code: crate::util::random_token(8),
+        }
     }
 }
 
@@ -94,6 +106,7 @@ pub async fn route(app: &Shared, req: &Req, path: &[&str]) -> Option<R> {
         ["symplex", "sign-in"] if post => users::sign_in(app, req).await,
         ["symplex", "sign-out"] if post => users::sign_out(app, req),
         ["symplex", "me"] if get => users::me(app, req),
+        ["symplex", "relay"] if get => crate::relay::status(app, req),
         ["symplex", "pair"] if post => pair::start(app, req),
         ["symplex", "pair", "token"] if post => pair::token(app, req),
         ["symplex", "pair", "look"] if post => pair::look(app, req),

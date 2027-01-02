@@ -27,7 +27,7 @@ pub fn definition(id: &str) -> Option<&'static Definition> {
 }
 
 pub fn is_secret(id: &str) -> bool {
-    ["SymPlexTraktClientSecret", "SymPlexTmdbToken", "PlexOnlineToken"].iter().any(|s| s.eq_ignore_ascii_case(id))
+    ["SymPlexTraktClientSecret", "SymPlexTmdbToken", "SymPlexRelayInvite", "PlexOnlineToken"].iter().any(|s| s.eq_ignore_ascii_case(id))
 }
 
 pub fn plain(v: &serde_json::Value) -> String {

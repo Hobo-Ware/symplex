@@ -17,6 +17,7 @@ mod packed;
 mod play;
 mod prefs;
 mod query;
+mod relay;
 mod render;
 mod scan;
 mod seed;
@@ -50,6 +51,8 @@ struct Args {
     path_map: Vec<String>,
     #[arg(long, env = "SYMPLEX_DLNA_PORT", default_value_t = 32469, help = "Port of the DLNA server, used while it is switched on")]
     dlna_port: u16,
+    #[arg(long, env = "SYMPLEX_RELAY_CA", help = "Extra certificate authorities to trust for your relay and certificate service, as a PEM file")]
+    relay_ca: Option<PathBuf>,
 }
 
 fn default_data_dir() -> PathBuf {
@@ -120,7 +123,9 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         play::shutdown(&stopping);
         dlna::shutdown(&stopping);
     };
-    axum::serve(listen::Doors::new(listener, app.clone()), service).with_graceful_shutdown(stop).await?;
+    let doors = listen::Doors::new(listener, app.clone());
+    relay::start(&app, doors.entrance(), args.relay_ca);
+    axum::serve(doors, service).with_graceful_shutdown(stop).await?;
     app.store.db.flush().await;
     if let Err(e) = db::empty_journal(&data.join("symplex.db")) {
         tracing::warn!("the database journal was not emptied: {e}");

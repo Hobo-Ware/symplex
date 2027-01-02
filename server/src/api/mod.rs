@@ -46,7 +46,7 @@ fn header_or_query(headers: &HeaderMap, query: &[(String, String)], name: &str) 
     query.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone()).or_else(|| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned))
 }
 
-async fn entry(State(app): State<Shared>, ConnectInfo(Peer(peer)): ConnectInfo<Peer>, request: Request) -> Response {
+async fn entry(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<Peer>, request: Request) -> Response {
     let started = std::time::Instant::now();
     let (method, path) = (request.method().clone(), request.uri().path().to_owned());
     let origin = request.headers().get(header::ORIGIN).cloned();
@@ -61,7 +61,8 @@ async fn entry(State(app): State<Shared>, ConnectInfo(Peer(peer)): ConnectInfo<P
             Err(f) => f.response(),
         }
     };
-    tracing::debug!("{} {method} {path} for {} in {:.1?}", response.status().as_u16(), peer.ip().to_canonical(), started.elapsed());
+    let through = if peer.outside { " through the relay" } else { "" };
+    tracing::debug!("{} {method} {path} for {}{through} in {:.1?}", response.status().as_u16(), peer.ip(), started.elapsed());
     let h = response.headers_mut();
     h.insert("X-Plex-Protocol", HeaderValue::from_static("1.0"));
     if !h.contains_key(header::CACHE_CONTROL) {
@@ -94,7 +95,7 @@ fn is_open(path: &str) -> bool {
 /// The value of `LocationVisibility` that shows file paths to people who are not in charge.
 const EVERYONE: i64 = 2;
 
-async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
+async fn handle(app: Shared, from: Peer, request: Request) -> R {
     let (mut parts, body) = request.into_parts();
     let path = parts.uri.path().to_owned();
     let query = parse_query(parts.uri.query().unwrap_or(""));
@@ -103,10 +104,10 @@ async fn handle(app: Shared, peer: SocketAddr, request: Request) -> R {
         Some(v) => v.contains("json"),
         None => parts.headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("json")),
     };
-    let peer = peer.ip().to_canonical();
-    let person = origin::behind_proxy(&parts.headers, peer, crate::auth::is_private(peer));
+    let person =
+        if from.outside { Some(from) } else { origin::behind_proxy(&parts.headers, from.ip(), from.at_home()).map(|ip| Peer::direct(SocketAddr::new(ip, from.address.port()))) };
     let trusted = origin::may_skip_sign_in(&parts.headers, &app.prefs.get("customConnections")) && !origin::may_be_planted(&parts.headers, &path);
-    let peer = person.unwrap_or(peer);
+    let peer = person.unwrap_or(from);
     let user = match app.identify(token.as_deref(), person.filter(|_| trusted)) {
         Ok(u) => u,
         Err(_) if is_open(&path) || (path == "/" && !wants_json) => crate::http::User { id: 0, admin: false, sections: Some(Vec::new()) },

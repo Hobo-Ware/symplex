@@ -3,15 +3,14 @@
 use super::engine::{self, Session};
 use super::{notify, reply};
 use crate::app::Shared;
-use crate::auth::is_private;
 use crate::el::{El, V};
 use crate::http::{Fail, R, Req, empty};
 use crate::link as signals;
+use crate::listen::Peer;
 use crate::model::*;
 use crate::render::View;
 use parking_lot::Mutex;
 use std::collections::VecDeque;
-use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -77,7 +76,7 @@ fn watched_at(kind: u8, duration: i64, percent: i64) -> i64 {
 
 #[derive(Clone)]
 pub struct Player {
-    address: IpAddr,
+    address: Peer,
     identifier: String,
     fields: Vec<(&'static str, String)>,
 }
@@ -106,7 +105,7 @@ impl Player {
     }
 
     fn local(&self) -> bool {
-        is_private(self.address)
+        self.address.at_home()
     }
 }
 
@@ -151,7 +150,7 @@ fn news(told: &mut Told, state: &str) -> Option<signals::Playing> {
 
 fn signal(app: &Shared, p: &Playing, what: signals::Playing) {
     let title = p.player.fields.iter().find(|(name, _)| *name == "title").map(|(_, v)| v.clone()).unwrap_or_default();
-    let player = signals::Player { id: p.player.identifier.clone(), title, address: p.player.address.to_string(), local: p.player.local() };
+    let player = signals::Player { id: p.player.identifier.clone(), title, address: p.player.address.ip().to_string(), local: p.player.local() };
     app.signal(signals::Signal::Playback { what, account: p.account, item: p.item, offset: p.time, player });
 }
 
@@ -446,11 +445,11 @@ fn entry(app: &Shared, playing: &Playing) -> Option<El> {
 pub fn watched_by(video: El, (account, name): (Id, &str), player: &Player, state: &str, session: &str, kbps: i64) -> El {
     let user = El::new("User").a("id", account.to_string()).non_empty("title", name);
     let local = player.local();
-    let mut on = El::new("Player").a("address", player.address.to_string()).a("machineIdentifier", player.identifier.clone());
+    let mut on = El::new("Player").a("address", player.address.ip().to_string()).a("machineIdentifier", player.identifier.clone());
     for (field, value) in &player.fields {
         on = on.a(field, value.clone());
     }
-    let on = on.a("state", state.to_owned()).a("local", local).a("relayed", false).a("secure", false).a("userID", i64::from(account));
+    let on = on.a("state", state.to_owned()).a("local", local).a("relayed", player.address.outside).a("secure", false).a("userID", i64::from(account));
     let session = El::new("Session").a("id", session.to_owned()).a("bandwidth", kbps).a("location", if local { "lan" } else { "wan" });
     video.json_object("User", user).json_object("Player", on).json_object("Session", session)
 }

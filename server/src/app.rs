@@ -93,6 +93,7 @@ pub struct App {
     pub link: crate::link::State,
     pub tv: crate::tv::State,
     pub dlna: crate::dlna::State,
+    pub relay: crate::relay::State,
     pub answers: crate::api::saved::Answers,
 }
 
@@ -149,6 +150,7 @@ impl App {
             answers: Default::default(),
             tv: Default::default(),
             dlna: Default::default(),
+            relay: Default::default(),
             link,
         }))
     }
@@ -162,6 +164,7 @@ impl App {
     pub fn obey_settings(&self) {
         crate::logs::set_detail(self.prefs.flag("logDebug"), self.prefs.flag("LogVerbose"));
         crate::scan::be_gentle(self.prefs.flag("ScannerLowPriority"));
+        self.relay.look_again();
     }
 
     pub fn real_path(&self, stored: &str) -> PathBuf {

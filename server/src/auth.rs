@@ -1,5 +1,6 @@
 use crate::app::App;
 use crate::http::{Fail, User};
+use crate::listen::Peer;
 use crate::model::Id;
 use crate::util;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng};
@@ -108,7 +109,7 @@ impl App {
         self.tokens.read().is_claimed() || self.prefs.raw("PlexOnlineToken").is_some_and(|t| !t.is_empty())
     }
 
-    pub fn identify(&self, token: Option<&str>, trusted_peer: Option<IpAddr>) -> Result<User, Fail> {
+    pub fn identify(&self, token: Option<&str>, trusted_peer: Option<Peer>) -> Result<User, Fail> {
         if let Some(token) = token.filter(|t| !t.is_empty()) {
             if self.prefs.raw("PlexOnlineToken").is_some_and(|t| !t.is_empty() && same(&t, token)) {
                 return Ok(owner());
@@ -123,7 +124,7 @@ impl App {
                 }
             }
         }
-        let Some(peer) = trusted_peer else {
+        let Some(peer) = trusted_peer.filter(|p| !p.outside).map(Peer::ip) else {
             return Err(Fail::DENIED);
         };
         let trusted = self.prefs.get("allowedNetworks");

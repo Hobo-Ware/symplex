@@ -1,10 +1,10 @@
 use crate::el::El;
+use crate::listen::Peer;
 use crate::model::Id;
 use crate::util;
 use axum::body::Body;
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
-use std::net::IpAddr;
 
 pub type Response = http::Response<Body>;
 pub type R = Result<Response, Fail>;
@@ -69,7 +69,7 @@ pub struct Req {
     pub query: Vec<(String, String)>,
     pub headers: HeaderMap,
     pub body: Bytes,
-    pub peer: IpAddr,
+    pub peer: Peer,
     pub user: User,
     pub wants_json: bool,
     pub shows_files: bool,

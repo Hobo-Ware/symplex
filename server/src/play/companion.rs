@@ -1,7 +1,6 @@
 //! Remote control: finding players on the network and passing commands on to them.
 
 use crate::app::Shared;
-use crate::auth::is_private;
 use crate::el::El;
 use crate::http::{Fail, R, Req};
 use axum::body::Body;
@@ -89,7 +88,7 @@ async fn players(app: &Shared) -> Vec<Player> {
 
 /// Players sit on the home network, so only the owner or someone already on it may see and drive them.
 fn allowed(req: &Req) -> Result<(), Fail> {
-    if req.user.admin || is_private(req.peer) { Ok(()) } else { Err(Fail::DENIED) }
+    if req.user.admin || req.peer.at_home() { Ok(()) } else { Err(Fail::DENIED) }
 }
 
 pub async fn clients(app: &Shared, req: &Req) -> R {

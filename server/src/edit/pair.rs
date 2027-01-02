@@ -1,6 +1,6 @@
 //! Signing in a television without typing on it: it shows a short code, and someone who is signed in confirms it.
 
-use super::users::{Attempts, body, reply};
+use super::users::{Attempts, Door, body, reply};
 use crate::app::Shared;
 use crate::auth::{OWNER, same};
 use crate::http::{Fail, R, Req};
@@ -81,8 +81,7 @@ impl Pairs {
         Some((code, secret))
     }
 
-    fn find(&mut self, typed: &str, by: IpAddr, now: Instant) -> Result<&mut Waiting, Fail> {
-        let by = household(by);
+    fn find(&mut self, typed: &str, by: Door, now: Instant) -> Result<&mut Waiting, Fail> {
         if !self.guesses.allow(by, now) {
             return Err(Fail(StatusCode::TOO_MANY_REQUESTS));
         }
@@ -90,7 +89,7 @@ impl Pairs {
         let typed: String = typed.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect();
         let found = self.list.iter().enumerate().fold(None, |found, (at, w)| if same(&w.code, &typed) && w.account.is_none() { Some(at) } else { found });
         let at = found.ok_or(Fail::MISSING)?;
-        self.guesses.give_back(by);
+        self.guesses.give_back(&by);
         Ok(&mut self.list[at])
     }
 
@@ -128,15 +127,23 @@ fn described(w: &Waiting) -> R {
     reply(StatusCode::OK, json!({"name": w.name, "address": w.address.to_string()}))
 }
 
+/// A code is read off a television in the same room. One asked for from outside is how a stranger would
+/// talk someone into letting them in, so those are refused and the app asks for a password instead.
+fn from_home_only(req: &Req) -> Result<(), Fail> {
+    if req.peer.outside { Err(Fail::FORBIDDEN) } else { Ok(()) }
+}
+
 pub fn start(app: &Shared, req: &Req) -> R {
+    from_home_only(req)?;
     let name: String = field(&body(req)?, "name")?.chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect();
     let name = Some(name.trim()).filter(|n| !n.is_empty()).unwrap_or("Television").to_owned();
     let client = req.client().chars().take(LONGEST_CLIENT).collect();
-    let (code, secret) = app.edit.pairs.lock().start(req.peer, client, name, Instant::now()).ok_or(Fail(StatusCode::TOO_MANY_REQUESTS))?;
+    let (code, secret) = app.edit.pairs.lock().start(req.peer.ip(), client, name, Instant::now()).ok_or(Fail(StatusCode::TOO_MANY_REQUESTS))?;
     reply(StatusCode::CREATED, json!({"code": code, "secret": secret, "expiresIn": LIFE.as_secs()}))
 }
 
 pub fn token(app: &Shared, req: &Req) -> R {
+    from_home_only(req)?;
     let v = body(req)?;
     let collected = app.edit.pairs.lock().collect(field(&v, "secret")?, Instant::now(), |account, client, name| {
         let still_there = account == OWNER || app.tokens.read().users.contains_key(&account);
@@ -154,7 +161,7 @@ pub fn look(app: &Shared, req: &Req) -> R {
         return Err(Fail::DENIED);
     }
     let v = body(req)?;
-    described(app.edit.pairs.lock().find(field(&v, "code")?, req.peer, Instant::now())?)
+    described(app.edit.pairs.lock().find(field(&v, "code")?, Door::of(req.peer), Instant::now())?)
 }
 
 /// A form on another website can be sent without `Origin` by an old browser, but never with a header of its own.
@@ -166,7 +173,7 @@ pub fn confirm(app: &Shared, req: &Req) -> R {
     asked_by_a_person(req)?;
     let v = body(req)?;
     let mut pairs = app.edit.pairs.lock();
-    let w = pairs.find(field(&v, "code")?, req.peer, Instant::now())?;
+    let w = pairs.find(field(&v, "code")?, Door::of(req.peer), Instant::now())?;
     w.account = Some(req.user.id);
     described(w)
 }
@@ -198,6 +205,10 @@ mod tests {
         text.parse().unwrap()
     }
 
+    fn door(text: &str) -> Door {
+        Door::of(Peer::direct(std::net::SocketAddr::new(ip(text), 50000)))
+    }
+
     fn ask(pairs: &mut Pairs, address: &str, client: &str, now: Instant) -> (String, String) {
         pairs.start(ip(address), client.into(), "Samsung TV".into(), now).unwrap()
     }
@@ -207,7 +218,7 @@ mod tests {
     }
 
     fn confirm_as(pairs: &mut Pairs, code: &str, account: Id, now: Instant) -> Result<(), StatusCode> {
-        pairs.find(code, ip(PHONE), now).map(|w| w.account = Some(account)).map_err(|f| f.0)
+        pairs.find(code, door(PHONE), now).map(|w| w.account = Some(account)).map_err(|f| f.0)
     }
 
     #[test]
@@ -275,10 +286,10 @@ mod tests {
         }
         assert_eq!(pairs.list.len(), EACH_ADDRESS);
         for n in 0..10 {
-            assert!(pairs.find("AAAAA", ip(&format!("2001:db8:0:2::{n}")), now).is_err());
+            assert!(pairs.find("AAAAA", door(&format!("2001:db8:0:2::{n}")), now).is_err());
         }
         let (code, _) = ask(&mut pairs, TV, "b", now);
-        assert_eq!(pairs.find(&code, ip("2001:db8:0:2::ff"), now).map(|_| ()).map_err(|f| f.0), Err(StatusCode::TOO_MANY_REQUESTS));
+        assert_eq!(pairs.find(&code, door("2001:db8:0:2::ff"), now).map(|_| ()).map_err(|f| f.0), Err(StatusCode::TOO_MANY_REQUESTS));
     }
 
     #[test]
@@ -287,12 +298,12 @@ mod tests {
         let now = Instant::now();
         let (code, _) = ask(&mut pairs, TV, "a", now);
         for _ in 0..30 {
-            assert!(pairs.find(&code, ip(PHONE), now).is_ok());
+            assert!(pairs.find(&code, door(PHONE), now).is_ok());
         }
         let wrong: Vec<_> = (0..10).map(|_| confirm_as(&mut pairs, "AAAAA", 1, now)).collect();
         assert!(wrong.iter().all(|r| *r == Err(StatusCode::NOT_FOUND)));
         assert_eq!(confirm_as(&mut pairs, &code, 1, now), Err(StatusCode::TOO_MANY_REQUESTS));
-        assert!(pairs.find(&code, ip("192.168.1.41"), now).is_ok());
+        assert!(pairs.find(&code, door("192.168.1.41"), now).is_ok());
         assert_eq!(confirm_as(&mut pairs, &code, 1, now + Duration::from_secs(300)), Ok(()));
     }
 
@@ -330,7 +341,7 @@ mod tests {
         }
 
         async fn send(&self, from: &str, path: &str, headers: &[(&str, &str)], body: Value) -> (StatusCode, Value) {
-            let mut request = http::Request::post(path).header("host", "192.168.1.4:32400").extension(ConnectInfo(Peer(std::net::SocketAddr::new(ip(from), 50000))));
+            let mut request = http::Request::post(path).header("host", "192.168.1.4:32400").extension(ConnectInfo(Peer::direct(std::net::SocketAddr::new(ip(from), 50000))));
             for (name, value) in headers {
                 request = request.header(*name, *value);
             }
@@ -381,6 +392,35 @@ mod tests {
         let text = String::from_utf8(logs.0.lock().clone()).unwrap();
         assert!(text.contains("/symplex/pair/token"));
         assert!(!text.contains(&secret) && !text.contains(&token));
+    }
+
+    #[tokio::test]
+    async fn a_viewer_from_outside_is_a_stranger_whatever_address_they_have() {
+        let server = Server::new();
+        server.app.prefs.set(&[("allowedNetworks".into(), "0.0.0.0/0,::/0".into())]).unwrap();
+        let ask = async |from: &str, outside: bool, method: &str, path: &str, headers: &[(&str, &str)]| {
+            let address = std::net::SocketAddr::new(ip(from), 50000);
+            let peer = if outside { Peer::relayed(address) } else { Peer::direct(address) };
+            let mut request = http::Request::builder().method(method).uri(path).header("host", "192.168.1.4:32400").extension(ConnectInfo(peer));
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            let body = Body::from(json!({"name": "Eve", "password": "eveeveeve", "secret": "x"}).to_string());
+            crate::api::service(server.app.clone()).oneshot(request.body(body).unwrap()).await.unwrap().status()
+        };
+        for from in ["127.0.0.1", "192.168.1.5", "10.0.0.7", "203.0.113.9", "0.0.0.0", "::1"] {
+            assert_eq!(ask(from, false, "GET", "/:/prefs", &[]).await, StatusCode::OK, "{from} at home");
+            assert_eq!(ask(from, true, "GET", "/:/prefs", &[]).await, StatusCode::UNAUTHORIZED, "{from} outside");
+            let forged: &[(&str, &str)] = &[("x-forwarded-for", "127.0.0.1"), ("x-real-ip", "192.168.1.2"), ("forwarded", "for=127.0.0.1")];
+            assert_eq!(ask(from, true, "GET", "/symplex/users", forged).await, StatusCode::UNAUTHORIZED, "{from} outside");
+        }
+        for path in ["/symplex/setup", "/symplex/pair", "/symplex/pair/token"] {
+            assert_eq!(ask("127.0.0.1", true, "POST", path, &[]).await, StatusCode::FORBIDDEN, "{path}");
+        }
+        assert!(!server.app.is_claimed());
+        let home = Peer::direct("192.168.1.5:50000".parse().unwrap());
+        assert!(server.app.identify(None, Some(home)).is_ok_and(|u| u.admin));
+        assert!(server.app.identify(None, Some(Peer::relayed(home.address))).is_err());
     }
 
     #[tokio::test]

@@ -5,11 +5,11 @@ use super::{ask, burn, command, decide::Protocol, files, reply, tonemap, univers
 use crate::app::Shared;
 use crate::el::El;
 use crate::http::{Fail, R, Req, User};
+use crate::listen::Peer;
 use crate::model::Id;
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use parking_lot::Mutex;
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use tokio::io::AsyncReadExt;
@@ -51,7 +51,7 @@ struct Order {
     query: Vec<(String, String)>,
     headers: HeaderMap,
     user: User,
-    peer: IpAddr,
+    peer: Peer,
 }
 
 impl Order {

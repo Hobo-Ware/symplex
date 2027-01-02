@@ -3,11 +3,12 @@ use crate::tls::Certificate;
 use axum::extract::connect_info::Connected;
 use axum::serve::{IncomingStream, Listener};
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
+use symplex_relay::tunnel::Tunnel;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{Receiver, Sender, channel};
@@ -27,12 +28,17 @@ const TLS_HANDSHAKE: u8 = 0x16;
 pub struct Doors {
     port: TcpListener,
     certificate: Arc<Certificate>,
-    greeted: (Sender<(Tolerant, SocketAddr)>, Receiver<(Tolerant, SocketAddr)>),
+    greeted: (Sender<(Tolerant, Peer)>, Receiver<(Tolerant, Peer)>),
 }
 
 impl Doors {
     pub fn new(port: TcpListener, app: Shared) -> Doors {
         Doors { port, certificate: Arc::new(Certificate::new(app)), greeted: channel(64) }
+    }
+
+    /// Where connections that did not come in through the port are handed over.
+    pub fn entrance(&self) -> Sender<(Tolerant, Peer)> {
+        self.greeted.0.clone()
     }
 }
 
@@ -51,6 +57,7 @@ async fn greet(stream: TcpStream, tls: TlsAcceptor) -> Option<Tolerant> {
 enum Wire {
     Plain(TcpStream),
     Secure(Box<TlsStream<TcpStream>>),
+    Relayed(Box<TlsStream<Tunnel>>),
 }
 
 macro_rules! on_wire {
@@ -58,30 +65,56 @@ macro_rules! on_wire {
         match $wire {
             Wire::Plain($stream) => $what,
             Wire::Secure($stream) => $what,
+            Wire::Relayed($stream) => $what,
         }
     };
 }
 
-#[derive(Clone, Copy)]
-pub struct Peer(pub SocketAddr);
+/// Who is at the other end of a request. An `outside` one came through the relay: they are a stranger
+/// whose address is only the relay's word, good for logs and for slowing guesses, never for trust.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Peer {
+    pub address: SocketAddr,
+    pub outside: bool,
+}
+
+impl Peer {
+    pub fn direct(address: SocketAddr) -> Peer {
+        Peer { address, outside: false }
+    }
+
+    pub fn relayed(address: SocketAddr) -> Peer {
+        Peer { address, outside: true }
+    }
+
+    pub fn ip(self) -> IpAddr {
+        self.address.ip().to_canonical()
+    }
+
+    /// Whether they are on the home network, as far as this server can tell for itself.
+    pub fn at_home(self) -> bool {
+        !self.outside && crate::auth::is_private(self.ip())
+    }
+}
 
 impl Connected<IncomingStream<'_, Doors>> for Peer {
     fn connect_info(stream: IncomingStream<'_, Doors>) -> Self {
-        Peer(*stream.remote_addr())
+        *stream.remote_addr()
     }
 }
 
 impl Listener for Doors {
     type Io = Tolerant;
-    type Addr = SocketAddr;
+    type Addr = Peer;
 
-    async fn accept(&mut self) -> (Tolerant, SocketAddr) {
+    async fn accept(&mut self) -> (Tolerant, Peer) {
         loop {
             let (stream, peer) = tokio::select! {
                 new = Listener::accept(&mut self.port) => new,
                 Some(ready) = self.greeted.1.recv() => return ready,
             };
             let _ = stream.set_nodelay(true);
+            let peer = Peer::direct(peer);
             let Some(tls) = self.certificate.current() else {
                 return (Tolerant::new(Wire::Plain(stream)), peer);
             };
@@ -94,8 +127,8 @@ impl Listener for Doors {
         }
     }
 
-    fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.port.local_addr()
+    fn local_addr(&self) -> io::Result<Peer> {
+        self.port.local_addr().map(Peer::direct)
     }
 }
 
@@ -138,6 +171,11 @@ fn blank_after(mut blank: Blank, input: &[u8]) -> Blank {
 }
 
 impl Tolerant {
+    /// A viewer's TLS connection that arrived through the relay.
+    pub fn relayed(stream: TlsStream<Tunnel>) -> Tolerant {
+        Tolerant::new(Wire::Relayed(Box::new(stream)))
+    }
+
     fn new(stream: Wire) -> Tolerant {
         Tolerant { stream, line: Line::Method(0), ready: Vec::new(), sent: 0, awaited: Some(Box::pin(sleep(HEAD_LIMIT))), blank: Blank::No }
     }

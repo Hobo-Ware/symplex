@@ -4,7 +4,6 @@ use super::decide::{self, Action, Decision, Facts, Protocol, SubtitleMode, Wish}
 use super::library::{self, Source};
 use super::profile;
 use crate::app::App;
-use crate::auth::is_private;
 use crate::http::{Fail, Req};
 use crate::model::*;
 
@@ -40,7 +39,7 @@ pub fn client_name(req: &Req) -> String {
 }
 
 pub fn wish(app: &App, req: &Req, protocol: Protocol, direct_play_unset: bool) -> Wish {
-    let remote = matches!(req.get("location"), Some("wan" | "cellular")) || !is_private(req.peer);
+    let remote = matches!(req.get("location"), Some("wan" | "cellular")) || !req.peer.at_home();
     let size = text(req, &["videoResolution"]).and_then(|r| r.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
     let limit = app.prefs.int("WanPerStreamMaxUploadRate");
     Wish {
