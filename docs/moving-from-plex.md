@@ -21,6 +21,8 @@ The image uses the same `/config`, `/data` and `/transcode` folders as `plexinc/
 
 SymPlex listens on port 32400, the same as Plex. A port forward on your router, a reverse proxy or a firewall rule made for Plex keeps working.
 
+With no open port, people outside can come in through a [relay](remote.md).
+
 Both servers cannot use the port at once, so stop Plex first. To try SymPlex next to a running Plex, give it another port with `--port 32500` or `SYMPLEX_PORT=32500`.
 
 ## The first owner

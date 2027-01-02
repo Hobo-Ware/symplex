@@ -36,6 +36,7 @@ Open <http://localhost:32400/web/>. Coming from Plex? Read [Moving from Plex](do
 - Live TV from an HDHomeRun tuner or an M3U list, with a guide, pause and rewind, and recording of single programmes or whole series
 - Skip buttons for intros and credits, found by comparing episodes
 - DLNA for televisions, off until you switch it on
+- Watching from outside with no open port at home, through a [relay you or a friend runs](docs/remote.md). New, and not tried over the real internet yet
 - Several people with their own history, and libraries you choose to share with each
 - Webhooks in Plex's format, and two-way Trakt sync with your own Trakt client ID
 - Copes with damaged files: a broken film, subtitle or guide does not take the server down

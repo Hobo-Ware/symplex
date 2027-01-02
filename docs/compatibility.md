@@ -23,7 +23,7 @@ Most of the remaining differences are about the machine (paths, platform, time z
 ## Not available
 
 - Plex's own apps, which need plex.tv to find a server
-- Remote access relay, Discover, Watchlist, Plex's streaming channels
+- Plex's own remote access relay ([SymPlex has its own](remote.md)), Discover, Watchlist, Plex's streaming channels
 - Live TV: Plex's own guide, DASH for live channels, skipping ads, deleting old recordings by itself, replacing a recording with a better one, and taking over tuners already set up in Plex. Add the tuner again in SymPlex
 - DLNA: subtitles, the second and later parts of films split over several files, and the Xbox 360
 - Loudness analysis and sonic analysis for music
