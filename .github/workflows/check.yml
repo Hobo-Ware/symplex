@@ -69,7 +69,15 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: server
+          workspaces: |
+            server
+            relay
+      - run: cargo fmt --check
+        working-directory: relay
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: relay
+      - run: cargo test
+        working-directory: relay
       - run: cargo fmt --check
         working-directory: server
       - run: cargo clippy --all-targets -- -D warnings
@@ -82,3 +90,16 @@ jobs:
         run: |
           python3 compat/torture_check.py --bin server/target/debug/symplex --part data
           python3 compat/torture_check.py --bin server/target/debug/symplex --part clients
+
+  relay:
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: web/dist
+      - name: Watching from outside, between two networks
+        run: python3 compat/relay_check.py
